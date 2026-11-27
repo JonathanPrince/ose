@@ -1,11 +1,13 @@
 #!/bin/sh
 # OSE-004 host build: CC/370 toolchain in the ADR-0003 container, then hello.
 # Usage: scripts/build.sh [toolchain|libc|probes|hello|all]   (default: all)
+#        scripts/build.sh package DIR   (OSE-014: an MVP package from DIR/package.ini)
 #   toolchain  cc370/as370/ld370 + libcc370rt from source, maclib370 into the sysroot
 #   libc       libc370 built with that toolchain, installed into the sysroot
 #   probes     OSE-012 C dialect probes (PROBE_DIR, compile only)
 #   hello      compile, assemble and link src/utils/hello into a load module
 #   all        toolchain, libc, hello (probes too when PROBE_DIR has sources)
+#   package    build DIR (relative to the repository) into artifacts/packages/<NAME>
 # Exit codes: 0 ok, 1 build/verification failure, 2 usage.
 set -eu
 
@@ -132,7 +134,16 @@ hello() {
     cat "$EVID/hello/sha256.txt"
 }
 
+package() { # DIR relative to the repository
+    need_toolchain
+    [ -f "$OUT/cc370/lib/libc.a" ] || die "run 'scripts/build.sh libc' first"
+    [ -f "$ROOT/$1/package.ini" ] || die "no $1/package.ini"
+    case "$1" in /*|*..*) die "package DIR must be a path inside the repository: $1" ;; esac
+    drun "python3 -I scripts/pkg/pkg.py build '$1'" || die "package build failed: $1"
+}
+
 case "${1:-all}" in
+    package) [ $# -eq 2 ] || { echo "usage: $0 package DIR" >&2; exit 2; }; package "$2" ;;
     toolchain) toolchain ;;
     libc) libc ;;
     probes) probes ;;
@@ -140,5 +151,5 @@ case "${1:-all}" in
     all) toolchain; libc
          if ls "$ROOT/${PROBE_DIR:-tests/host/c-probes}"/p*.c >/dev/null 2>&1; then probes; fi
          hello ;;
-    *) echo "usage: $0 [toolchain|libc|probes|hello|all]" >&2; exit 2 ;;
+    *) echo "usage: $0 [toolchain|libc|probes|hello|all|package DIR]" >&2; exit 2 ;;
 esac

@@ -63,3 +63,27 @@ Planned work, in order: (a) P-02 with pin/patch verification and tests; (b) pack
 - Fourth decision (human): a platform writer around xmit370, recorded in ADR-0007 decision 4. **`scripts/lib/pkgxmit.py` done**: in the toolchain image, a package of `#001JCL` (text) and `LOAD` (HELLO.xmit, binary) built twice gave byte-identical output (`40c0d7d0…`). `file370 -v` decodes `MVP.STAGING` FB/80 with both members (LOAD 1090 lines), and all 1090 binary records are present in order. Host tests `tests/host/test_pkgxmit.py`: 12 pass.
 - Next: package configuration and the shared harness (build → package → register with offline UPDATE → `EXEC MVP,INSTALL=` as MVSCE01 → runtime checks as MVSCE02), then the two examples on disposable leased guests.
 
+### Progress — 2026-11-27 (author): harness and both examples, guest-verified
+- **Package harness** (spec §4.1: shared code apart from package configuration):
+  - `examples/<pkg>/package.ini` holds everything package-specific: MVP name, version, description, sources, module, target library and volume, expected batch and TSO results.
+  - `scripts/build.sh package DIR` runs `scripts/pkg/pkg.py` in the pinned toolchain image. It produces the load module and its XMIT, the install job from the shared template `scripts/pkg/install.jcl`, the MVP `cache` line, `desc/NAME` and the `packages/NAME` payload (`pkgxmit`), plus `manifest.json` with every sha256.
+  - `scripts/pkg-guest.sh install|check-absent NAME` takes the OSE-009 lease and runs `scripts/guest/mvp_guest.py` via `guest_run`, with verified evidence export. Credentials are read at run time and redacted.
+- **Examples:**
+  - `examples/mvp-hello` (HELLOC, `SYSGEN.HELLOC.LOAD`, from `src/utils/hello/hello.c`);
+  - `examples/mvp-tally` (TALLY, `SYSGEN.TALLY.LOAD`, its own `src/tally.c`: prints `TALLY WORDS=<n>`, RC = n).
+
+  Built through the harness, HELLO and HELLO.xmit reproduce OSE-004's recorded hashes (`81757408…`, `0e69e9fa…`), and a TALLY rebuild is byte-identical.
+- **End to end:** `BASE_SNAPSHOT=h009-base-20261127t165549z-1614 sh tests/integration/mvp/mvp_e2e.sh` → **RC 0, 10/10 RESULT ok, 38/38 CHECK ok** (`artifacts/evidence/ose-014/e2e/20261127T191811Z-697/`, `SHA256SUMS` 12 entries, `febb3860228f51409095eea15f8af3db36049c1b96dd606065b97d9aa84b9f5d`). For each example: build; clean guest from the baseline; then the install.
+  - Install: P-02 applied to the guest's pinned MVP clone. `EXEC MVP,ACTION='UPDATE'` printed `MVP103I - git pull skipped` and the clone stayed at the pin. `EXEC MVP,INSTALL=NAME` ran as MVSCE01.
+  - Every job MVP submitted (receive job and `#001JCL`) ran in this install with all steps 00000. The module is in the target library, the package is in `MVP.PACKAGES`, and there is exactly one `MVP.MVPDB` record.
+  - Runtime as MVSCE02: batch RC and exact output (HELLOC `0004` / `OSE-004 HELLO RC=4`; TALLY `0003` / `TALLY WORDS=3`), and TSO CALL output (`RC=7`; `WORDS=5`).
+  - A repeat install left one record and the module.
+  - Then restore of the baseline (the recovery path, since MVP has no uninstall), after which the library is not cataloged and there is no `MVP.MVPDB` record.
+- **Upstream MVP defect found** (research note): `MVP999E - ERROR - CANNOT CHECK JOB LOG` on every install, 3 of 3. `GET_JOBNUM` returns -1 without a retry, so MVP checks `#001JCL` against job number -1 and could accept a stale job of the same name. The install step still ends RC 0000. The harness tolerates only this exact text, and only when its own check of the MVP-submitted jobs passes. Any other `MVP999E` fails. Reporting upstream needs human approval.
+- Errors of mine, caught and fixed before acceptance:
+  - job-name reuse would have matched an earlier `$HASP395`;
+  - spool slicing by job name lost output;
+  - `members_listed` read into the next LISTDS block, which made both first "absent" checks fail until fixed (regression test from that spool);
+  - a whole-environment patch in a new test (R09-6 repeat), replaced.
+- Host: `python -I scripts/check_repo.py` RC 0; `python -I -m unittest discover -s tests/host` RC 0 (158 tests).
+- Next: (d) runbook for package projects; extraction manifest and standalone export tree; provenance, notices, host/toolchain matrix and known limitations; then (e) independent review and the human M0a acceptance.

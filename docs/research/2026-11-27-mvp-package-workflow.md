@@ -32,3 +32,14 @@ The pinned toolchain cannot build that form. `xmit370 create` makes an FB/80 PDS
 ## Open items (need a guest run)
 - The force/reinstall semantics on a second install.
 - Whether `RX MVP` is reachable in batch for the admin user without TSO profile setup.
+
+## Observed on the guest (2026-11-27, first install of HELLOC)
+- The whole path worked through upstream MVP on `ose-g014-a`:
+  - `EXEC MVP,ACTION='UPDATE'` printed `MVP103I - git pull skipped`, and the clone stayed at the pin;
+  - `EXEC MVP,INSTALL='HELLOC'` ran the receive job `HELLOC` (RECV370 into `MVP.WORK`), then `#001JCL` (RECV370 of the nested `LOAD` member into `SYSGEN.HELLOC.LOAD`), each step CC 00000;
+  - `MVP.MVPDB` got exactly one `HELLOC 1.0.0` record.
+
+  The nested-XMIT form built by `pkgxmit` is therefore received correctly by RECV370. *observed*.
+- **Upstream defect, MVP `GET_JOBNUM`.** Between the receive job and `#001JCL`, MVP printed `+MVP999E - ERROR - CANNOT CHECK JOB LOG` on **every** install: 3 of 3 (HELLOC twice, TALLY once, 2026-11-27). It is reproducible, not a one-off. `MTT()` returned no lines, and `GET_JOBNUM` returned -1 without retrying (`MVP.rexx` GET_JOBNUM). `SUBMIT_WORK_JCL` still submitted `#001JCL` and called `CHECK_JOB #001JCL -1`. With -1, `CHECK_JOB` accepts the newest `#001JCL` in the trace table. That was the right job here, but every package's install job is named `#001JCL`, so after an earlier install MVP could validate a stale job. The install step still ends RC 0000. *observed* (console) and *observed in source*.
+  - Platform handling: this one message is tolerated only when the harness's own check passes. Every job MVP submitted must appear in the console after the install started, have ended, and have all steps CC 00000. Any other `MVP999E` fails the install.
+  - Upstream: a retry in `GET_JOBNUM` (or a failure when it returns -1) would close it. Reporting it needs human approval.

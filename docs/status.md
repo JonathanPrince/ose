@@ -53,7 +53,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
 | OSE-012 | C subset and libc POSIX inventory | MERGED (VERIFIED, static inventory and compile probes) | economy, standard review | — |
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
-| OSE-014 | Reusable MVP platform and M0a export gate | CLAIMED (2026-11-27; MVP workflow researched, design decisions taken, ADR-0007 proposed) | standard + independent/human gate | coordinator |
+| OSE-014 | Reusable MVP platform and M0a export gate | CLAIMED (harness and two MVP examples guest-verified 2026-11-27: e2e 38/38; export, provenance and review still open) | standard + independent/human gate | coordinator |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
