@@ -34,7 +34,7 @@ import time
 from pathlib import Path
 
 LIB = Path("/ose/scripts/lib")
-HELLO_GUEST = Path("/ose/tests/guest/hello/hello_guest.py")
+GUESTJOB = Path(__file__).resolve().parents[2] / "scripts" / "lib" / "guestjob.py"   # shared job helpers
 MVPDIR = Path("/work/sysgen/MVSCE/MVP")
 JOB_TIMEOUT = 900
 
@@ -282,7 +282,7 @@ def main():
         return ok
 
     smoke = load("mvs_smoke", LIB / "mvs-smoke.py")
-    hg = load("hello_guest", HELLO_GUEST)
+    hg = load("guestjob", GUESTJOB)
     pkg = load_package(args.pkg)
     c = pkg["package"]
     name, lib, module, ver = c["name"], c["library"], c["module"], c["version"]

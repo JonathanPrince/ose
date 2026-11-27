@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 LIB = Path("/ose/scripts/lib")
-HELLO_GUEST = Path("/ose/tests/guest/hello/hello_guest.py")
+GUESTJOB = Path(__file__).resolve().parents[3] / "scripts" / "lib" / "guestjob.py"   # shared job helpers
 
 CREATE = """//OSEMARK  JOB (OSE),'OSE-009 MARKER',CLASS=A,MSGCLASS=A,
 //             MSGLEVEL=(1,1),USER={USER},PASSWORD={PASS}
@@ -75,7 +75,7 @@ def main():
     ev = args.evidence
     ev.mkdir(parents=True, exist_ok=True)
     smoke = load("mvs_smoke", LIB / "mvs-smoke.py")
-    hg = load("hello_guest", HELLO_GUEST)
+    hg = load("guestjob", GUESTJOB)
     values = {"USER": user, "PASS": pw, "DSN": f"{user}.OSE009.MARKER"}
     result = {"mode": args.mode, "dsn": values["DSN"]}
     ok = True

@@ -237,7 +237,7 @@ class MainReplay(unittest.TestCase):
             s.loader.exec_module(m)
             return m
         smoke = real("mvs_smoke", ROOT / "scripts" / "lib" / "mvs-smoke.py")
-        hg = real("hello_guest", ROOT / "tests" / "guest" / "hello" / "hello_guest.py")
+        hg = real("guestjob", ROOT / "scripts" / "lib" / "guestjob.py")
         hg.submit_ebcdic = lambda data, port=3506: None
         shutdown = ["$HASP099 ALL AVAILABLE FUNCTIONS COMPLETE", "$HASP085 JES2 TERMINATION COMPLETE",
                     "IEE334I HALT     EOD SUCCESSFUL"]
@@ -261,7 +261,7 @@ class MainReplay(unittest.TestCase):
         smoke.Herc = FakeHerc
         mod = real("run_listing", ROOT / "tests" / "guest" / "audit" / "run_listing.py")
         mod.JCL = ROOT / "jcl" / "audit" / "list-libraries.jcl"
-        mod.load = lambda name, path: {"mvs_smoke": smoke, "hello_guest": hg}[name]
+        mod.load = lambda name, path: {"mvs_smoke": smoke, "guestjob": hg}[name]
         argv = ["run_listing.py", "--mvsce", str(tmp), "--evidence", str(tmp / "ev")]
         with mock.patch.object(sys, "argv", argv), only_keys(GUEST_USER=USER, GUEST_PASS="SECRET1"):
             try:

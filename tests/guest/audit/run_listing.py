@@ -22,7 +22,7 @@ from pathlib import Path
 
 LIB = Path("/ose/scripts/lib")
 JCL = Path("/ose/jcl/audit/list-libraries.jcl")
-HELLO_GUEST = Path("/ose/tests/guest/hello/hello_guest.py")   # OSE-004 deck and spool helpers
+GUESTJOB = Path(__file__).resolve().parents[3] / "scripts" / "lib" / "guestjob.py"   # shared job helpers
 CANDIDATES = {"command": ["OMVS", "OSH"], "hlq": ["OSE"], "stc": ["OSE", "OSED"], "subsystem": ["OSE1", "OSES"]}
 CFG_STEPS = ["CFGLNK", "CFGAPF", "CFGSSN", "CFGJES", "CFGTSO", "CFGLOG"]
 
@@ -209,7 +209,7 @@ def main():
     ev = args.evidence
     ev.mkdir(parents=True, exist_ok=True)
     smoke = load("mvs_smoke", LIB / "mvs-smoke.py")
-    hg = load("hello_guest", HELLO_GUEST)
+    hg = load("guestjob", GUESTJOB)
     template = qualify_user_libraries(JCL.read_text(encoding="ascii"), user)
     dsns = listds_commands(template)
     result = {"user": user, "jcl": str(JCL), "listds": dsns}
