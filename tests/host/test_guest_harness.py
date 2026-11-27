@@ -405,6 +405,7 @@ esac
 exit 0
 """
 FAKE_GIT = r"""#!/bin/sh
+echo "$*" >> "$FAKE_STATE/gitlog"
 case "$*" in
   *rev-parse*) echo "$FAKE_GIT_HEAD" ;;
   *clone*) for last; do :; done; mkdir -p "$last/.git" ;;
@@ -437,6 +438,7 @@ class ShellLeases(unittest.TestCase):
                    OSE_DOCKER=json.dumps([BASH, posix(self.bin / "docker")]), FAKE_STATE=posix(self.state),
                    PYTHON=posix(Path(sys.executable)), GUEST_STOP_TRIES="2", FAKE_GIT_HEAD=self.sysgen_commit,
                    OSE011_EVIDENCE_ROOT=posix(self.tmp / "ev11"), OSE003_EVIDENCE_DIR=posix(self.tmp / "ev3"),
+                   OSE_CACHE_DIR=posix(self.tmp / "cache"),     # never touch the real source cache
                    **env_extra)
         cmd = (f'PATH="$(cygpath -u "{posix(self.bin)}" 2>/dev/null || echo "{posix(self.bin)}"):$PATH" '
                f'sh "{posix(ROOT / script)}" ' + " ".join(args))
@@ -533,6 +535,11 @@ class ShellLeases(unittest.TestCase):
         self.assertRegex(log, r"run -d --name ose-sysgen-run-fake-vol-negpin --user 1000:1000 --label ose\.lease=")
         self.assertLess(log.index("ps -q --filter volume=fake-vol-negpin"), log.index("volume rm"))
         self.assertEqual(list(self.leases.glob("*.lease")), [], "a lease was left behind")
+        # hermetic: the fake clone went to this test's own cache, never into the repository
+        # (2026-11-27: before OSE_CACHE_DIR this left an empty .git in a fresh tree's cache)
+        gitlog = (self.state / "gitlog").read_text()
+        self.assertIn(posix(self.tmp / "cache"), gitlog)
+        self.assertNotIn(posix(ROOT / "artifacts" / "cache"), gitlog)
 
 
 if __name__ == "__main__":

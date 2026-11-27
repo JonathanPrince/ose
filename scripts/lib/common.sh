@@ -3,7 +3,7 @@
 # it by scripts/doctor.sh, so a lock change that is not mirrored here fails.
 
 ROOT=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
-CACHE="$ROOT/artifacts/cache/src"
+CACHE="${OSE_CACHE_DIR:-$ROOT/artifacts/cache/src}"   # source clones; tests point this elsewhere
 EVID="${OSE003_EVIDENCE_DIR:-$ROOT/artifacts/evidence/ose-003}"   # tests point this elsewhere
 
 IMAGE_BASE="debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"  # ADR-0003, as OSE-004
