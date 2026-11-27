@@ -15,11 +15,14 @@ Spec §5.1 item 2 requires packages built "using the pinned MVP format and tooli
 2. **Install identity: MVSCE01** (upstream's default ADMIN user). Credentials are read at run time from the guest volume's `users.conf` and redacted from all evidence, as for MVSCE02 today. Runtime checks of an installed program still run as the non-admin MVSCE02.
 3. **Two C examples, both XMI packages.** Example 1 repackages HELLO as an MVP XMI package (nested load-library XMIT plus `#001JCL`). Example 2 is a separate small C program with its own name, target library and expected output. Both go through build, package, install and run with the same shared harness.
 
+4. **Package XMITs with binary members: platform writer around xmit370** (chosen by the human 2026-11-27, after research found that the pinned `xmit370` refuses binary members). `scripts/lib/pkgxmit.py` has `xmit370 create` build the whole package, giving each binary member as a numbered text placeholder of the same record count. It then overwrites those placeholder records in the NETDATA stream, in place, with the binary records. No length or structure field changes, so the format is still entirely xmit370's. Checked: two builds byte-identical; `file370 -v` decodes the FB/80 PDS with both members; every binary record present in order (OSE-014 card). Still to check: RECV370 and the MVP install on a guest.
+
 ## Alternatives considered
 - A platform-generated catalogue job (MVP untouched): duplicates MVP's UPDATE JCL, which can drift from upstream.
 - Allowing `git pull` on disposable guests: simplest, but those guests no longer run the pinned MVP, so results are not reproducible.
 - MVP's own account, or IBMUSER, as install identity: the MVP account's password lives in `MVP.ini` on each guest; IBMUSER has broader rights than needed.
 - A JCL-only second example: faster, but it would not exercise the build path in the second project.
+- For the packager: a raw-member option in upstream xmit370 (blocks OSE-014 on an upstream release), or building the package on MVS with TSO TRANSMIT and bringing it back (slower, more moving parts).
 
 ## Consequences (incl. what would make us revisit)
 - The platform carries one more upstream patch; if upstream accepts an offline UPDATE, P-02 is dropped and the pin bumped (ADR-0004 §7).

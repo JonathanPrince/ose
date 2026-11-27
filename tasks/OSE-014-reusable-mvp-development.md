@@ -57,3 +57,9 @@ Claimed at 874dbcc on `task/OSE-014-reusable-mvp-development`. Research `docs/re
 
 Planned work, in order: (a) P-02 with pin/patch verification and tests; (b) package configuration and the shared build/package/install/test harness, generalised from the OSE-004 tooling; (c) the two examples, installed through MVP on disposable guests under OSE-009 leases, with repeat-install and snapshot-restore recovery; (d) the extraction manifest, standalone export tree, provenance and host matrix; (e) independent review and human M0a acceptance.
 
+### Progress — 2026-11-27 (author)
+- (a) **MVP patch P-02 done** (080d001): `upstream/mvp/patches/0001-offline-update-without-git-pull.patch` and `upstream/mvp/MANIFEST.md`; the `mvp` lock entry lists it. Host tests T-MVP-001..004 run the real MVP script at the pin with subprocess stubbed: patched with `git_pull = no` makes no git call, while the default and the unpatched script still pull.
+- Research: REVIEW's payload decoded. An MVP XMI package with a load module is an XMIT of an FB/80 PDS whose `LOAD` member is a nested binary XMIT, which `#001JCL` RECV370s into its target. The pinned `xmit370` cannot build binary members.
+- Fourth decision (human): a platform writer around xmit370, recorded in ADR-0007 decision 4. **`scripts/lib/pkgxmit.py` done**: in the toolchain image, a package of `#001JCL` (text) and `LOAD` (HELLO.xmit, binary) built twice gave byte-identical output (`40c0d7d0…`). `file370 -v` decodes `MVP.STAGING` FB/80 with both members (LOAD 1090 lines), and all 1090 binary records are present in order. Host tests `tests/host/test_pkgxmit.py`: 12 pass.
+- Next: package configuration and the shared harness (build → package → register with offline UPDATE → `EXEC MVP,INSTALL=` as MVSCE01 → runtime checks as MVSCE02), then the two examples on disposable leased guests.
+
