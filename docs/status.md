@@ -22,9 +22,9 @@ Merged to main after independent review (2026-11-26):
 |---|---|---|
 | Pinned host/guest builds; repeated IPL/JES/TSO; reproducible HELLO deploy and runtime | 002, 003, 004, 012, 013 | accepted baseline evidence retained; independent clean-checkout platform repeat still required by 014 |
 | Generic leases, isolated ports/volumes, snapshot/restore and corruption rejection | 009 | met: 6f13967 VERIFIED; all six findings closed; independent 15-check recovery repeat passes |
-| Package configuration and shared harness; real MVP package install/runtime/recovery | 014 | BACKLOG, waits for 009; XMIT RECEIVE alone is insufficient |
-| Second independent example through unchanged shared harness | 014 | not run |
-| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | not run; no publication authorization implied |
+| Package configuration and shared harness; real MVP package install/runtime/recovery | 014 | independent normal workflow passes; R14-1 negative verification gap open |
+| Second independent example through unchanged shared harness | 014 | independently built/installed/run/recovered HELLOC and TALLY through one standalone harness |
+| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | export/build tests pass; R14-2..R14-5 open; no publication authorization |
 | Independent review and human M0a acceptance | 014 | pending; required before new OSE-specific work |
 
 ## M0b OSE gate → owning tasks (after M0a)
@@ -53,7 +53,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
 | OSE-012 | C subset and libc POSIX inventory | MERGED (VERIFIED, static inventory and compile probes) | economy, standard review | — |
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
-| OSE-014 | Reusable MVP platform and M0a export gate | REVIEW REQUESTED (harness and two MVP examples guest-verified; standalone export 0.1.1 validated from scratch RC 0, e2e 38/38; independent review and human M0a acceptance open) | standard + independent/human gate | coordinator |
+| OSE-014 | Reusable MVP platform and M0a export gate | REVIEW (bf08b98: independent package workflow passes; changes R14-1..R14-5; human gate open) | high rework + independent/human gate | coordinator |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
@@ -149,3 +149,7 @@ Reviewed dc83bd5 on `review/OSE-009-r1`: changes requested R09-1..R09-6 (negativ
 ## OSE-014 standalone export validation — 2026-11-27
 
 The first export (0.1.0, a7dcdd7) failed at sysgen. A host test had written an empty `.git` into the real source cache; fixed in 13bf9cc. The second export (0.1.1, 13bf9cc) was validated from scratch, inside the exported tree only, with RC 0 at every step: host tests, toolchain, libc, both packages, the Hercules image, doctor, a full sysgen, a leased snapshot, and the two-example e2e (10/10 results, 38/38 checks). Every package file is byte-identical to OSE's build. The export skipped 13 cache-dependent host tests; that is fixed in ce332cd (`make test-sources`), and in a 0.1.2 export 106 of 110 host tests now run and pass (the 4 skips are OSE-only audit tests). Evidence: `artifacts/evidence/ose-014/export-validation/`. Open: independent review, the licence and provenance review, and the human's M0a acceptance, plus the open decisions on ADR-0007 and on export destination and publication. No merge, push or publication.
+
+## OSE-014 independent review — 2026-11-27
+
+Reviewed bf08b98 on `review/OSE-014-r1`: changes requested R14-1..R14-5 (absence test accepts a failed DB read; export credential guard misses quoted/lowercase literals; toolchain apt uses live mirrors; generic build defaults to fixed HELLO; required version/OSE consumption plan absent). Independent positive standalone toolchain/libc/two-package builds and full MVP install/runtime/recovery pass (10/10 RESULT, 38/38 CHECK); all 12 package-file hashes match author output. OSE host169/169 pass; standalone106 pass/4 OSE-only skips. Export manifest52+7 hashes and author evidence40+12 hashes verified. New full Sysgen-from-export cold repeat not run; existing independent baseline used. All guest containers stopped, no actual tool leases, own reviewer volume retained stopped. M0a not accepted; ADR-0007 and human gate/publication decisions remain pending. See card for repros, evidence and scope. No merge/push/outreach.
