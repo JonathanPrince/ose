@@ -456,7 +456,9 @@ class ShellLeases(unittest.TestCase):
         self.assertIn("OTHER-HOLDER", out)
         self.assertNotIn("run -d", log)
 
-    # R09-4
+    # R09-4 through guest_run (scripts/audit-listing.sh, an OSE-011 entry point; skipped in
+    # trees without it, e.g. the platform export, which runs the smoke.sh variants below)
+    @unittest.skipUnless((ROOT / "scripts" / "audit-listing.sh").exists(), "no scripts/audit-listing.sh in this tree")
     def test_failed_wait_stops_own_container_before_release(self):
         rc, out, log = self.run_script("scripts/audit-listing.sh", DASD_VOLUME="fake-vol", FAKE_WAIT_RC="17")
         self.assertNotEqual(rc, 0, out)
@@ -467,6 +469,7 @@ class ShellLeases(unittest.TestCase):
         self.assertFalse((self.leases / "fake-vol.lease").exists(), "lease not released after a confirmed stop")
         self.assertLess(log.index("stop -t 30"), log.rindex("ps -q --filter volume=fake-vol"))
 
+    @unittest.skipUnless((ROOT / "scripts" / "audit-listing.sh").exists(), "no scripts/audit-listing.sh in this tree")
     def test_container_that_will_not_stop_keeps_the_lease(self):
         rc, out, log = self.run_script("scripts/audit-listing.sh", DASD_VOLUME="fake-vol", FAKE_WAIT_RC="17",
                                        FAKE_STUCK="1")
@@ -474,15 +477,40 @@ class ShellLeases(unittest.TestCase):
         self.assertIn("lease on fake-vol KEPT", out)
         self.assertTrue((self.leases / "fake-vol.lease").exists(), "lease released while our container runs")
 
+    @unittest.skipUnless((ROOT / "scripts" / "audit-listing.sh").exists(), "no scripts/audit-listing.sh in this tree")
     def test_docker_failure_during_cleanup_keeps_the_lease(self):
         rc, out, _ = self.run_script("scripts/audit-listing.sh", DASD_VOLUME="fake-vol", FAKE_WAIT_RC="17",
                                      FAKE_STUCK="1", FAKE_PS_FAIL="")
         self.assertNotEqual(rc, 0, out)
         self.assertTrue((self.leases / "fake-vol.lease").exists())
 
+    @unittest.skipUnless((ROOT / "scripts" / "audit-listing.sh").exists(), "no scripts/audit-listing.sh in this tree")
     def test_normal_run_releases_the_lease(self):
         rc, out, log = self.run_script("scripts/audit-listing.sh", DASD_VOLUME="fake-vol", FAKE_CONTAINER_RC="0")
         # the fake listing produces no evidence, so the export check fails: what matters here is cleanup
+        self.assertFalse((self.state / "running").exists())
+        self.assertFalse((self.leases / "fake-vol.lease").exists(), out)
+
+    # R09-4 through smoke.sh (a platform entry point, present in every tree)
+    def test_smoke_failed_wait_stops_own_container_before_release(self):
+        rc, out, log = self.run_script("scripts/smoke.sh", "ipl1", DASD_VOLUME="fake-vol", FAKE_WAIT_RC="17")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("run -d", log)
+        self.assertRegex(log, r"run -d --name ose-smoke-fake-vol --user 1000:1000 --label ose\.lease=[0-9a-f]{16}")
+        self.assertIn("stop -t 30 cafe01", log)
+        self.assertFalse((self.state / "running").exists(), "our container was left running")
+        self.assertFalse((self.leases / "fake-vol.lease").exists(), "lease not released after a confirmed stop")
+
+    def test_smoke_container_that_will_not_stop_keeps_the_lease(self):
+        rc, out, _ = self.run_script("scripts/smoke.sh", "ipl1", DASD_VOLUME="fake-vol", FAKE_WAIT_RC="17",
+                                     FAKE_STUCK="1")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("lease on fake-vol KEPT", out)
+        self.assertTrue((self.leases / "fake-vol.lease").exists(), "lease released while our container runs")
+
+    def test_smoke_normal_run_releases_the_lease(self):
+        rc, out, _ = self.run_script("scripts/smoke.sh", "ipl1", DASD_VOLUME="fake-vol", FAKE_CONTAINER_RC="0")
+        self.assertEqual(rc, 0, out)
         self.assertFalse((self.state / "running").exists())
         self.assertFalse((self.leases / "fake-vol.lease").exists(), out)
 
