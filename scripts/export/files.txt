@@ -20,6 +20,7 @@ scripts/sysgen.sh
 scripts/smoke.sh
 scripts/pkg-guest.sh
 scripts/host/hercules-image.sh
+scripts/host/test-sources.sh
 scripts/lib/common.sh
 scripts/lib/pins.py
 scripts/lib/sysgen-in-container.sh

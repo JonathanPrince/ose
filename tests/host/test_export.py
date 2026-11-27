@@ -70,6 +70,9 @@ class Export(unittest.TestCase):
         for g in ("README.md", "THIRD-PARTY.md", "HOSTS.md", "LIMITATIONS.md", "Makefile", "VERSION"):
             self.assertTrue((out / g).is_file(), g)
         self.assertIn("test-host:\n\t", (out / "Makefile").read_text())     # recipe lines start with a tab
+        # the cache-dependent pin/MVP-patch tests must be runnable from the export alone
+        self.assertIn("test-sources:\n\tsh scripts/host/test-sources.sh\n", (out / "Makefile").read_text())
+        self.assertTrue((out / "scripts/host/test-sources.sh").is_file())
         self.assertFalse(any(p.name in ("status.md",) for p in out.rglob("*")))
 
     def test_existing_target_is_refused(self):

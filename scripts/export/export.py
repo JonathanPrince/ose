@@ -105,6 +105,7 @@ Build a C program with the pinned cc370 toolchain, package it in the pinned MVP 
 | Make target | What it does |
 |---|---|
 | `make test-host` | host tests (no Docker, no guest) |
+| `make test-sources` | fetch the pinned sysgen and MVP clones that 13 pin and MVP-patch host tests need (they skip without them) |
 | `make doctor` | check the build host |
 | `make fetch` | build the pinned Hercules image |
 | `make toolchain` | build cc370 and libc370 at their pins |
@@ -157,6 +158,7 @@ def makefile() -> str:
     t = "\t"
     rules = [
         ("test-host", "$(PYTHON) -m unittest discover -s tests/host -v"),
+        ("test-sources", "sh scripts/host/test-sources.sh"),
         ("doctor", "sh scripts/doctor.sh"),
         ("fetch", "sh scripts/host/hercules-image.sh"),
         ("toolchain", "sh scripts/build.sh toolchain && sh scripts/build.sh libc"),

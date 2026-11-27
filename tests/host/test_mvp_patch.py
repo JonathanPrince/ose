@@ -25,7 +25,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = ROOT / "upstream" / "mvp" / "patches" / "0001-offline-update-without-git-pull.patch"
-CACHE = ROOT / "artifacts" / "cache" / "MVP"
+CACHE = ROOT / "artifacts" / "cache" / "src" / "MVP"   # scripts/host/test-sources.sh
 LOCK = json.loads((ROOT / "dependencies.lock.json").read_text(encoding="utf-8"))
 PIN = next(c["commit"] for c in LOCK["components"] if c["name"] == "mvp")
 
@@ -34,7 +34,7 @@ def git(*args, cwd=None):
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
 
 
-@unittest.skipUnless((CACHE / ".git").exists() and shutil.which("git"), "needs artifacts/cache/MVP and git")
+@unittest.skipUnless((CACHE / ".git").exists() and shutil.which("git"), "needs git and the pinned MVP clone: sh scripts/host/test-sources.sh")
 class MvpPatch(unittest.TestCase):
     def tree(self, patched: bool):
         d = Path(tempfile.mkdtemp())

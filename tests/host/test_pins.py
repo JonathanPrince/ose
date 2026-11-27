@@ -33,8 +33,9 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = ROOT / "upstream/sysgen/patches/0001-pin-mvp-and-rakf-commits.patch"
 LOCK = ROOT / "dependencies.lock.json"
-SYSGEN_CACHE = ROOT / "artifacts/cache/sysgen"
-MVP_CACHE = ROOT / "artifacts/cache/MVP"
+# Pinned clones from scripts/host/test-sources.sh (the shared source cache).
+SYSGEN_CACHE = ROOT / "artifacts/cache/src/sysgen"
+MVP_CACHE = ROOT / "artifacts/cache/src/MVP"
 SYSGEN_PIN = "4746195d33d9810bb9dfb0e8a3064a33efbb0559"
 GIT = shutil.which("git")
 
@@ -91,7 +92,7 @@ def make_repo(path: Path) -> list[str]:
     return shas
 
 
-@unittest.skipUnless(SYSGEN_CACHE.is_dir() and GIT, "needs artifacts/cache/sysgen and git")
+@unittest.skipUnless(SYSGEN_CACHE.is_dir() and GIT, "needs git and the pinned sysgen clone: sh scripts/host/test-sources.sh")
 class PatchedSysgen(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -152,7 +153,7 @@ class PatchedSysgen(unittest.TestCase):
         with self.assertRaises(Exception):
             self.clone(commit="1" * 40)
 
-    @unittest.skipUnless(MVP_CACHE.is_dir(), "needs artifacts/cache/MVP")
+    @unittest.skipUnless(MVP_CACHE.is_dir(), "needs the pinned MVP clone: sh scripts/host/test-sources.sh")
     def test_T_PIN_008_validate_before_consumption(self):
         """Pre-staged MVP clone is validated before sysgen; sysgen then reuses it as is."""
         pin = component("mvp")["commit"]
@@ -217,7 +218,7 @@ def component(name):
     return pins.component(json.loads(LOCK.read_text(encoding="utf-8")), name)
 
 
-@unittest.skipUnless(MVP_CACHE.is_dir() and GIT, "needs artifacts/cache/MVP and git")
+@unittest.skipUnless(MVP_CACHE.is_dir() and GIT, "needs git and the pinned MVP clone: sh scripts/host/test-sources.sh")
 class PinsHelper(unittest.TestCase):
     MVP = component("mvp")["commit"]
 
