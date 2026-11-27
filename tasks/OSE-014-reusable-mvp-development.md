@@ -87,3 +87,54 @@ Planned work, in order: (a) P-02 with pin/patch verification and tests; (b) pack
   - a whole-environment patch in a new test (R09-6 repeat), replaced.
 - Host: `python -I scripts/check_repo.py` RC 0; `python -I -m unittest discover -s tests/host` RC 0 (158 tests).
 - Next: (d) runbook for package projects; extraction manifest and standalone export tree; provenance, notices, host/toolchain matrix and known limitations; then (e) independent review and the human M0a acceptance.
+
+### Progress — 2026-11-27 (author): (d) runbook, export and standalone validation
+- **What was added:**
+  - **Runbook:** `docs/runbooks/mvp-package-development.md` (a7dcdd7).
+  - **Extraction file set:** `scripts/export/files.txt`, 52 explicit paths.
+  - **Export tool:** `scripts/export/export.py`. It stays in OSE and is not exported. It refuses:
+    - a dirty tree;
+    - a missing path;
+    - a forbidden path: `artifacts/`, `tasks/`, `.claude/`, `docs/status.md`, or a path outside the repository;
+    - any literal `PASSWORD=` value.
+
+    It generates `README.md`, `THIRD-PARTY.md` (every lock component, with its licence and redistribution status), `HOSTS.md` (verified on Windows only), `LIMITATIONS.md`, `Makefile`, `VERSION` and `MANIFEST.json` (source commit and the sha256 of every file).
+  - **Third-party content:** none is copied; every component is fetched at its pin.
+  - **Host tests:** `tests/host/test_export.py`.
+- **Standalone validation 0.1.0 (a7dcdd7): FAILED at sysgen.**
+  - What passed first: host tests (110, 17 skipped), toolchain, libc, both packages, the Hercules image and doctor.
+  - Then `sysgen.sh run` gave RC 1 after 4 s: it found an empty `artifacts/cache/src/sysgen/.git`.
+  - Cause: the negative-pin harness test ran the real `sysgen.sh` with a fake `git` against the real source cache. That cache was always populated in OSE, so the fault never showed there.
+  - Fixed in 13bf9cc: the cache can be overridden (`OSE_CACHE_DIR`), and the test uses a temporary cache and asserts where its fake clone went.
+  - The tree was kept as `../mvp-devkit-0.1.0-failed-validation`.
+- **Standalone validation 0.1.1 (13bf9cc): PASSED, RC 0, 2026-11-27 19:59–21:08 UTC.**
+  - Run entirely inside a fresh `../mvp-devkit-0.1.1` with fresh clones; no OSE checkout, cache or image layer was used. Only the pinned base images and Debian snapshot were fetched.
+  - Steps and results:
+
+    | Step | Command | RC | Time |
+    |---|---|---|---|
+    | host tests | `python -I -m unittest discover -s tests/host` | 0 | 110 run, 17 skipped, 95 s |
+    | toolchain | `sh scripts/build.sh toolchain` | 0 | 173 s |
+    | libc | `sh scripts/build.sh libc` | 0 | 81 s |
+    | HELLOC package | `sh scripts/build.sh package examples/mvp-hello` | 0 | |
+    | TALLY package | `sh scripts/build.sh package examples/mvp-tally` | 0 | |
+    | Hercules image | `sh scripts/host/hercules-image.sh` | 0 | 279 s |
+    | doctor | `sh scripts/doctor.sh` | 0 | |
+    | sysgen | `DASD_VOLUME=mvpdk-sysgen-1 sh scripts/sysgen.sh run` | 0 | 2981 s |
+    | snapshot | leased `snapshot create --name mvpdk-base` | 0 | |
+    | end to end | `BASE_SNAPSHOT=mvpdk-base VOL=mvpdk-e2e sh tests/integration/mvp/mvp_e2e.sh` | 0 | 528 s, 10/10 RESULT ok, 38/38 CHECK ok |
+
+  - Every package file built in the export is byte-identical to OSE's build. For example, HELLOC payload `8a6b9501…`, TALLY payload `9a51d7f8…`, HELLO `81757408…` (matches OSE-004).
+  - Afterwards there were no running containers and no leases. The volumes `mvpdk-sysgen-1` and `mvpdk-e2e` were kept, stopped.
+- **Gap found by 0.1.1, fixed in ce332cd:**
+  - 13 pin and MVP-patch host tests skipped in the export because they read clones in `artifacts/cache/{sysgen,MVP}` that existed only in the OSE checkout.
+  - `scripts/host/test-sources.sh` (`make test-sources`) now fetches both at their pins into the shared source cache through the common pinned fetch, and the tests read from there.
+  - Export 0.1.2 (ce332cd): host tests RC 0 (110 run, 17 skipped); `test-sources.sh` RC 0; host tests again RC 0 (110 run, 4 skipped). The 4 skips are the `audit-listing.sh` tests; that script is OSE-only and deliberately not exported.
+  - The guest steps were not rerun for 0.1.2: since 0.1.1 the only changes are host tests, the export generator and a new fetch script.
+- **Evidence:** `artifacts/evidence/ose-014/export-validation/` (0.1.0-failed, 0.1.1 with e2e and package manifests, 0.1.2-host). `SHA256SUMS` has 40 entries; its own sha256 is `9e7336b380cd26b9b2e5f1ba54f3f43fcc8139d9f60c7db00ec4140a1cafb6e3`.
+- **OSE host checks at ce332cd:** `python -I -m unittest discover -s tests/host` RC 0 (169 run, 0 skipped); `python -I scripts/check_repo.py` RC 0; `git diff --check` RC 0.
+- **Still open for the gate:**
+  - (e) independent review of §5.1 items 1–5, including the licence and provenance review of `THIRD-PARTY.md`: sysgen, MVP and others are UNRESOLVED, so built guest images must not be redistributed;
+  - the foundation version and OSE consumption plan (item 5), to be confirmed by the reviewer and the human;
+  - human decisions: ADR-0007, the export repository's name, destination, licence and publication, and whether to report the MVP `GET_JOBNUM` defect and offer P-02 upstream.
+- **Next action:** independent review of the `task/OSE-014-reusable-mvp-development` branch at ce332cd or later, then human M0a acceptance.

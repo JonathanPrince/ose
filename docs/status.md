@@ -53,7 +53,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
 | OSE-012 | C subset and libc POSIX inventory | MERGED (VERIFIED, static inventory and compile probes) | economy, standard review | — |
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
-| OSE-014 | Reusable MVP platform and M0a export gate | CLAIMED (harness and two MVP examples guest-verified 2026-11-27: e2e 38/38; export, provenance and review still open) | standard + independent/human gate | coordinator |
+| OSE-014 | Reusable MVP platform and M0a export gate | REVIEW REQUESTED (harness and two MVP examples guest-verified; standalone export 0.1.1 validated from scratch RC 0, e2e 38/38; independent review and human M0a acceptance open) | standard + independent/human gate | coordinator |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
@@ -145,3 +145,7 @@ Reviewed dc83bd5 on `review/OSE-009-r1`: changes requested R09-1..R09-6 (negativ
 ## OSE-009 independent re-review — 2026-11-27
 
 6f13967 VERIFIED on `review/OSE-009-r2`: all six findings closed, no new findings. Full Windows host suite RC0 (117 passed/9 skipped), prior independent fault reproductions now pass, pinned-image restore cases return expected 0/7/7/8, and full real recovery repeat RC0 with all 15 checks passing. Live container labels matched own lease tokens. Author rework/recovery and prior reviewer manifests all match. No running containers or actual tool leases; manual review lease released; own reviewer guests retained stopped. Reviewed tool protocol replaces the manual ledger through human integration; tasks/README.md updated accordingly. OSE-014 next, M0a still open. No merge or push.
+
+## OSE-014 standalone export validation — 2026-11-27
+
+The first export (0.1.0, a7dcdd7) failed at sysgen. A host test had written an empty `.git` into the real source cache; fixed in 13bf9cc. The second export (0.1.1, 13bf9cc) was validated from scratch, inside the exported tree only, with RC 0 at every step: host tests, toolchain, libc, both packages, the Hercules image, doctor, a full sysgen, a leased snapshot, and the two-example e2e (10/10 results, 38/38 checks). Every package file is byte-identical to OSE's build. The export skipped 13 cache-dependent host tests; that is fixed in ce332cd (`make test-sources`), and in a 0.1.2 export 106 of 110 host tests now run and pass (the 4 skips are OSE-only audit tests). Evidence: `artifacts/evidence/ose-014/export-validation/`. Open: independent review, the licence and provenance review, and the human's M0a acceptance, plus the open decisions on ADR-0007 and on export destination and publication. No merge, push or publication.
