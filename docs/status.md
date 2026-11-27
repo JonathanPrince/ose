@@ -153,3 +153,14 @@ The first export (0.1.0, a7dcdd7) failed at sysgen. A host test had written an e
 ## OSE-014 independent review — 2026-11-27
 
 Reviewed bf08b98 on `review/OSE-014-r1`: changes requested R14-1..R14-5 (absence test accepts a failed DB read; export credential guard misses quoted/lowercase literals; toolchain apt uses live mirrors; generic build defaults to fixed HELLO; required version/OSE consumption plan absent). Independent positive standalone toolchain/libc/two-package builds and full MVP install/runtime/recovery pass (10/10 RESULT, 38/38 CHECK); all 12 package-file hashes match author output. OSE host169/169 pass; standalone106 pass/4 OSE-only skips. Export manifest52+7 hashes and author evidence40+12 hashes verified. New full Sysgen-from-export cold repeat not run; existing independent baseline used. All guest containers stopped, no actual tool leases, own reviewer volume retained stopped. M0a not accepted; ADR-0007 and human gate/publication decisions remain pending. See card for repros, evidence and scope. No merge/push/outreach.
+
+## OSE-014 rework R14-1..R14-5 — 2026-11-27
+
+`d6c6db9`: all five findings addressed with regression tests.
+- R14-1: absence and every verification job now need a clean job (no JCL error or ABEND), with LIST and DB both 0000.
+- R14-2: case- and quote-aware credential guard, also over generated files, with nothing written on refusal.
+- R14-3: toolchain image apt reads only the locked snapshot; the rebuild gave identical versions and hashes.
+- R14-4: the exported `make build DIR=…` builds the chosen package project; HELLO is `make hello`.
+- R14-5: ADR-0008 (Proposed): semantic versioning; OSE canonical until cut-over, then the platform repository, with OSE vendoring pinned releases checked against the release manifest.
+
+Results: OSE host 177/177 pass; guest e2e RC 0 (10/10 results, 48/48 checks); export 0.2.0 host tests 112 pass, 4 OSE-only skips. Evidence: `artifacts/evidence/ose-014/r14-rework/`. A cold bootstrap from the export was not rerun. Re-review and the human's M0a acceptance are open. No merge or push.

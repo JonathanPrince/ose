@@ -180,3 +180,37 @@ Provenance/licensing review: the submitted export file set and manifest exclude 
 Gate disposition: technical findings R14-1..R14-4 and the missing plan R14-5 must be addressed before VERIFIED. Spec §5.1 human gate acceptance is still mandatory; OSE-006/007/008 remain deferred. Next action: high-tier rework, negative regressions, the concrete consumption/version plan, then focused re-review and remaining independent clean-bootstrap/gate checks. Keep the positive standalone/package evidence; no need to discard it.
 
 Review evidence manifest: `artifacts/evidence/review-ose-014/REVIEW-SHA256SUMS`, 290 files; SHA-256 `d1bc1db35f2aa3251769f7133247574e655dc055f8e360996f8e03c1167f7bd3`.
+
+### Rework R14-1..R14-5 — 2026-11-27 (author)
+Commit `d6c6db9` on `task/OSE-014-reusable-mvp-development` (review record `fd046c9` merged first).
+
+- **R14-1** (`scripts/guest/mvp_guest.py`):
+  - A pure `absent_checks()` reports absence only when the verification job ran: no JCL error or ABEND, and LIST and DB both executed with 0000 (`job_clean`, `VERIFY_STEPS`).
+  - The same check now applies to the update, install, installed-listing, runtime, repeat-install and repeat-listing jobs.
+  - Regressions in `tests/host/test_pkg.py` replay the real absent spool, then the same spool with the DB step ABENDed, missing, failing on a JCL error or returning 0012. Each damaged case fails every absence check.
+- **R14-2** (`scripts/export/export.py`):
+  - The guard matches the key in any case, with optional whitespace or a quote after it. Quoted values are literals unless they start like a variable or template (`{ $ & < %`); unquoted values are literals when they have MVS password form.
+  - Generated files are scanned too, and the scan runs before anything is written.
+  - Tests: the reviewer's four forms and more variants are caught; existing placeholders, code identifiers and prose pass. One committed fixture repository per form proves the export refuses with no output and no `.partial` directory.
+- **R14-3** (`scripts/build.sh`, `scripts/lib/debpins.py`, `upstream/debian/packages.lock.json`):
+  - The toolchain image is debpins image `toolchain`. It removes the base image's live sources and installs from the locked snapshot only; its packages are unhashed build packages.
+  - The tag `ose-toolchain:ose004-6ed1c08956ec` names the pin set, and `drun` builds it if it is missing. The tools and Hercules digests are unchanged (`834605f5b6b7`, `6b7f565777a3`).
+  - Rebuild: `sh scripts/build.sh toolchain`, `libc` and `hello` each RC 0. `apt-versions.txt` is identical to the earlier build, and `libc.a` `d3a422e8…`, `hello.s`, `hello.o`, HELLO `81757408…` and HELLO.xmit `0e69e9fa…` are unchanged. `build.sh package` for both examples gave RC 0 and the same six hashes each.
+- **R14-4:**
+  - The exported `make build` (and `make package`) runs `scripts/build.sh package $(DIR)`; `make hello` is the explicit HELLO recipe.
+  - `build.sh` has no default command (RC 2 with usage), and `package` without DIR also gives RC 2.
+  - OSE's own `make build` stays the OSE-004 recipe; OSE's `make package` is now implemented.
+  - Tests: export Makefile assertions, and `build.sh` with no argument gives RC 2.
+- **R14-5:** `docs/adr/0008-platform-version-and-ose-consumption.md` (Proposed), following the direction the human chose on 2026-11-27 (the new repository becomes canonical).
+  - Versioning: semantic, with a stated versioned interface. The tested version is 0.1.1; the next is 0.2.0, because `make build` changed.
+  - Phase A, now: OSE is canonical and exports are unedited snapshots.
+  - Phase B, after cut-over: the platform repository is canonical. OSE pins a release in its lock with the hash of that release's `MANIFEST.json`, vendors it at the same paths, and `check_repo` fails on any difference. Updates go through a task card, and urgent fixes through PATCH releases or reviewed `upstream/platform/patches/` entries.
+  - The cut-over steps are listed, including splitting the dependency lock.
+  - Also: ADR-0008 is in the exported file set, the generated README links it, and `export.py --version` is now required.
+- **Verification:**
+  - OSE host suite: `python -I -m unittest discover -s tests/host`, RC 0, 177 tests, 0 skipped. `python -I scripts/check_repo.py` RC 0; `git diff --check` RC 0.
+  - Guest: `BASE_SNAPSHOT=h009-base-20261127t165549z-1614 sh tests/integration/mvp/mvp_e2e.sh` → **RC 0, 10/10 RESULT ok, 48/48 CHECK ok**, 10 of them the new clean-job checks (`artifacts/evidence/ose-014/e2e/20261127T224047Z-1900/`). Afterwards no leases and no running containers.
+  - Export 0.2.0 (`d6c6db9`, 53 files + 7 generated): `test-sources.sh` RC 0; host tests RC 0 (116 run, 4 OSE-only skips); `build.sh` with no argument → 2; `build.sh package` → 2.
+- **Not run:** a new full standalone cold bootstrap (sysgen from the export) for 0.2.0. Since 0.1.1, the guest-path changes were checked by the OSE e2e above, and the toolchain image change by the in-OSE rebuild, which confirmed identical hashes. The reviewer's remaining clean-bootstrap gate is still open.
+- **Evidence:** `artifacts/evidence/ose-014/r14-rework/`, `SHA256SUMS` 27 entries, sha256 `4c9811597c95c6cd2f2ffae77d01ae1785794ab63063090927aa6903c936dd12`.
+- **Next:** focused re-review of R14-1..R14-5 at `d6c6db9` or later, then the remaining independent clean-bootstrap check and the human's M0a acceptance; also ADR-0007 and ADR-0008 acceptance.
