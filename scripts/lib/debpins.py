@@ -13,7 +13,8 @@ Reads upstream/debian/packages.lock.json and prints shell for the image builds:
                                   (snapshot + packages); names the tools image tag
   debpins.py check                validate the lock file; RC 1 with messages if not
 
-IMAGE is "hercules" (scripts/host/hercules-image.sh) or "tools" (scripts/smoke.sh).
+IMAGE is "hercules" (scripts/host/hercules-image.sh), "tools" (scripts/smoke.sh) or
+"toolchain" (scripts/build.sh, the CC/370 compiler image; OSE-014 R14-3).
 The output is plain POSIX sh with no host-side expansion needed; it runs as root.
 """
 import hashlib
@@ -24,7 +25,7 @@ import sys
 from pathlib import Path
 
 LOCK = Path(__file__).resolve().parents[2] / "upstream" / "debian" / "packages.lock.json"
-IMAGES = ("hercules", "tools")
+IMAGES = ("hercules", "tools", "toolchain")
 PKG_KEYS = ("name", "image", "role", "version", "arch", "filename", "size", "sha256",
             "license_spdx", "license_evidence")
 

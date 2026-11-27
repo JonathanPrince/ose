@@ -374,6 +374,33 @@ class DebPins(unittest.TestCase):
                 p["version"] = "9.9"
         self.assertNotEqual(d1, self.mod.digest(dict(self.data, packages=pk), "tools"))
 
+    def test_R14_3_toolchain_image_installs_only_from_the_snapshot(self):
+        line = self.mod.install_line(self.data, "toolchain")
+        # the base image's live-mirror source file is removed before apt runs
+        self.assertLess(line.index("rm -f /etc/apt/sources.list.d/debian.sources"), line.index("apt-get"))
+        for s in self.data["snapshot"]["sources"]:
+            self.assertIn(s, line)
+        self.assertNotIn("deb.debian.org", line)
+        for n in ("gcc", "libc6-dev", "make", "python3", "flex", "bison", "git"):
+            self.assertIn(f" {n}", line)
+        self.assertNotEqual(self.mod.digest(self.data, "toolchain"), self.mod.digest(self.data, "tools"))
+
+    def test_R14_3_build_sh_uses_the_pinned_line_and_a_pin_named_tag(self):
+        text = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
+        self.assertIn("debpins.py\" install-line toolchain", text)
+        self.assertIn("RUN $APT_RUN", text)
+        self.assertIn('IMAGE_TAG="ose-toolchain:ose004-$DEB_DIGEST"', text)
+        self.assertNotIn("apt-get update", text)       # no apt call outside the pinned line
+
+    @unittest.skipUnless(BASH, "bash not found (set OSE_BASH)")
+    def test_R14_4_build_sh_has_no_default_build(self):
+        """Without a command build.sh stops with usage (RC 2); it never defaults to HELLO."""
+        env = dict(os.environ, PYTHON=posix(Path(sys.executable)))
+        r = subprocess.run([BASH, "-c", f'sh "{posix(ROOT)}/scripts/build.sh"'], env=env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("package DIR", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

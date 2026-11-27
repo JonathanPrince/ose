@@ -142,6 +142,47 @@ class GuestParsing(unittest.TestCase):
         import re
         self.assertTrue(re.search(r"IKJ58503I DATA SET '?SYSGEN\.HELLOC\.LOAD'? NOT IN CATALOG", text))
 
+    # check-absent spool of the 2026-11-27 run (HELLOC): absent library, MVP.PACKAGES, DB copy
+    ABSENT = (" LISTDS 'SYSGEN.HELLOC.LOAD' MEMBERS\nSYSGEN.HELLOC.LOAD\n"
+              "IKJ58503I DATA SET 'SYSGEN.HELLOC.LOAD' NOT IN CATALOG\n"
+              " LISTDS 'MVP.PACKAGES' MEMBERS\nMVP.PACKAGES\n--MEMBERS--\n  $\n  ADDSUBS\nEND\n"
+              "IEF142I MVPCHK LIST - STEP WAS EXECUTED - COND CODE 0000\n"
+              "REVIEW 52.5\n"
+              "IEF142I MVPCHK DB - STEP WAS EXECUTED - COND CODE 0000\n")
+
+    def outcome(self, text):
+        """What run() records for MVPCHK from this spool text."""
+        import re
+        gj = load("guestjob_under_test", "scripts/lib/guestjob.py")
+        rx = re.compile(mg.STEP_RX.format(job="MVPCHK"))
+        r = {"steps": [(m.group(1) or "", m.group(2), m.group(3)) for m in rx.finditer(text)],
+             "failures": gj.job_failures(text, "MVPCHK")}
+        return {n: ok for n, ok, _ in mg.absent_checks(r, text, "SYSGEN.HELLOC.LOAD", "HELLOC")}
+
+    def test_R14_1_absent_with_a_read_database_passes(self):
+        self.assertTrue(all(self.outcome(self.ABSENT).values()))
+
+    def test_R14_1_unread_database_is_not_absence(self):
+        cut = self.ABSENT.split("REVIEW 52.5\n")[0]
+        damaged = {
+            "DB ABEND, no DB completion": cut + "IEF450I MVPCHK DB - ABEND S013 U0000 - TIME=14.03.43\n",
+            "DB never ran": cut,
+            "JCL error": cut + "IEF452I MVPCHK - JOB NOT RUN - JCL ERROR\n",
+            "DB nonzero": cut + "IEF142I MVPCHK DB - STEP WAS EXECUTED - COND CODE 0012\n",
+        }
+        for why, text in damaged.items():
+            got = self.outcome(text)
+            self.assertFalse(any(got.values()), f"{why}: {got}")
+
+    def test_job_clean(self):
+        ok = {"steps": [("", "LIST", "0000"), ("", "DB", "0000")], "failures": []}
+        self.assertTrue(mg.job_clean(ok, mg.VERIFY_STEPS))
+        self.assertTrue(mg.job_clean({"steps": [["", "LIST", "0000"], ["", "DB", "0000"]], "failures": []},
+                                     mg.VERIFY_STEPS))          # lists, as from JSON
+        self.assertFalse(mg.job_clean({**ok, "failures": ["IEF450I MVPCHK DB - ABEND S0C4"]}))
+        self.assertFalse(mg.job_clean({"steps": [], "failures": []}))
+        self.assertFalse(mg.job_clean({"steps": [("", "LIST", "0000")], "failures": []}, mg.VERIFY_STEPS))
+
     def test_mvpdb_entries(self):
         text = "REVIEW 52.5\nDEMO 1.0\n  DEMO 1.0  \n//S EXEC MVP,INSTALL='DEMO'\nDEMO\n"
         self.assertEqual(mg.mvpdb_entries(text, "DEMO"), ["DEMO 1.0", "DEMO 1.0"])

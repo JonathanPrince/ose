@@ -21,8 +21,44 @@ class Scanner(unittest.TestCase):
 
     def test_placeholders_pass(self):
         for s in ("PASSWORD={pw}", "PASSWORD={PASS}", "PASSWORD=&PASS", "PASSWORD=$p", "PASSWORD=<redacted>",
-                  "USER=MVP,PASSWORD=\"||GET_PW()", "PASSWORD=", "PASSWORD={args.password}"):
+                  "USER=MVP,PASSWORD=\"||GET_PW()", "PASSWORD=", "PASSWORD={args.password}",
+                  # R14-2: quoted variables/templates, code identifiers, prose
+                  "PASSWORD='{pw}'", 'password = "$GUEST_PASS"', "PASSWORD='&PASS'", 'password="%s"',
+                  "password=pw)", "password = self.get_rakf_admin()", "password=args.password",
+                  "//* USER= AND PASSWORD= ARE FILLED IN", "PASSWORD=`", "PASSWORD=PASS"):
             self.assertFalse(ex.PASSWORD_RX.search(s), s)
+
+    def test_R14_2_quoted_and_case_varied_literals_are_caught(self):
+        for s in ("// PASSWORD='TESTPW'", '// PASSWORD="TESTPW"', "password=TESTPW", "Password=TESTPW",
+                  "password = 'testpw'", 'password: "s3cret!"', '"password": "TESTPW"', "PASSWORD = 'TESTPW'",
+                  "pAsSwOrD='TestPw1'", "PASSWORD=TESTPW,"):
+            self.assertTrue(ex.PASSWORD_RX.search(s), s)
+
+    def test_R14_2_export_refuses_before_writing(self):
+        """A committed fixture repository per credential form: export fails, nothing is written."""
+        import subprocess
+        for form in ("// PASSWORD=TESTPW", "// PASSWORD='TESTPW'", '// PASSWORD="TESTPW"', "// password=TESTPW"):
+            tmp = Path(tempfile.mkdtemp())
+            self.addCleanup(shutil.rmtree, tmp, True)
+            src = tmp / "src"
+            (src / "upstream/debian").mkdir(parents=True)
+            shutil.copy(ROOT / "dependencies.lock.json", src)
+            shutil.copy(ROOT / "upstream/debian/packages.lock.json", src / "upstream/debian")
+            (src / "example.jcl").write_text("//J JOB 1\n" + form + "\n")
+            (tmp / "files.txt").write_text("example.jcl\n")
+            for cmd in (["init", "-q"], ["add", "-A"],
+                        ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "f"]):
+                subprocess.run(["git", "-C", str(src), *cmd], check=True, capture_output=True)
+            saved = ex.ROOT, ex.FILES
+            ex.ROOT, ex.FILES = src, tmp / "files.txt"
+            try:
+                with self.assertRaises(ex.ExportError, msg=form) as cm:
+                    ex.export(tmp / "out", "t", "0.0.0", allow_dirty=False)
+            finally:
+                ex.ROOT, ex.FILES = saved
+            self.assertIn("looks like a credential", str(cm.exception))
+            self.assertFalse((tmp / "out").exists(), form)
+            self.assertFalse((tmp / "out.partial").exists(), form)
 
 
 class FileList(unittest.TestCase):
@@ -73,6 +109,11 @@ class Export(unittest.TestCase):
         # the cache-dependent pin/MVP-patch tests must be runnable from the export alone
         self.assertIn("test-sources:\n\tsh scripts/host/test-sources.sh\n", (out / "Makefile").read_text())
         self.assertTrue((out / "scripts/host/test-sources.sh").is_file())
+        # R14-4: the generic build selects a package project; HELLO only by name
+        mk = (out / "Makefile").read_text()
+        self.assertIn("build:\n\tsh scripts/build.sh package $(DIR)\n", mk)
+        self.assertIn("hello:\n\tsh scripts/build.sh hello\n", mk)
+        self.assertNotIn("build.sh all", mk)
         self.assertFalse(any(p.name in ("status.md",) for p in out.rglob("*")))
 
     def test_existing_target_is_refused(self):

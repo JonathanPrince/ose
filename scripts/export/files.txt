@@ -62,3 +62,4 @@ docs/adr/0004-dependency-pinning.md
 docs/adr/0005-pins-for-components-sysgen-does-not-pin.md
 docs/adr/0006-hercules-direct-build-and-debian-package-pins.md
 docs/adr/0007-mvp-package-workflow-for-the-platform.md
+docs/adr/0008-platform-version-and-ose-consumption.md

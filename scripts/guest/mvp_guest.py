@@ -190,6 +190,31 @@ def mvpdb_entries(text, name):
     return [l.strip() for l in text.split("\n") if re.fullmatch(rf"\s*{re.escape(name)}\s+\S+\s*", l)]
 
 
+# The verification job (see verify() in main): both steps must have executed with 0000.
+VERIFY_STEPS = [("", "LIST", "0000"), ("", "DB", "0000")]
+
+
+def job_clean(r, steps=None):
+    """The job ran: no JCL error or ABEND, at least one executed step and, if given,
+    exactly these (procstep, step, code) steps. Only then is its output evidence (R14-1)."""
+    return not r["failures"] and bool(r["steps"]) and (steps is None or [tuple(s) for s in r["steps"]] == steps)
+
+
+def absent_checks(r, text, lib, name):
+    """[(check, ok, detail)] for check-absent. An unread listing or database is no
+    evidence of absence, so each absence check also requires the verification job."""
+    ran = job_clean(r, VERIFY_STEPS)
+    mods = members_listed(text, lib)
+    db = mvpdb_entries(text, name)
+    gone = re.search(rf"IKJ58503I DATA SET '?{re.escape(lib)}'? NOT IN CATALOG", text)
+    return [
+        ("absent: verification job LIST and DB executed 0000, no JCL error or ABEND", ran,
+         f"steps {r['steps']} failures {r['failures']}"),
+        ("absent: target library not cataloged", ran and mods is None and bool(gone), f"members {mods}"),
+        ("absent: no MVP.MVPDB record", ran and db == [], str(db)),
+    ]
+
+
 def tso_call(tso, ev, user, pw, dsn, parm, want, label):
     t = tso.S3270(ev / f"tso-{label}-s3270.log")
     n = 0
@@ -309,6 +334,7 @@ def main():
                           job_card("MVPUPD", "MVP UPDATE", au, ap) + "//MVPUPD   EXEC MVP,ACTION='UPDATE'\n//\n",
                           result, log)
             herc_log = (ev / f"{args.mode}-hercules.log").read_text(encoding="utf-8", errors="replace")
+            check("update: MVP job ran, no JCL error or ABEND", job_clean(r), f"{r['steps']} {r['failures']}")
             check("update: no MVP999E", not r["mvp_errors"], str(r["mvp_errors"][:3]))
             check("update: git pull skipped (P-02)", "MVP103I - git pull skipped" in herc_log)
             check("update: MVP clone still at the pin", git("rev-parse", "HEAD").strip() == args.mvp_commit)
@@ -316,7 +342,8 @@ def main():
             r, _, console = run(h, hg, args.mvsce, "MVPINS",
                                 job_card("MVPINS", "MVP INSTALL", au, ap) + f"//MVPINS   EXEC MVP,INSTALL='{name}'\n//\n",
                                 result, log)
-            check("install: MVP job steps 0000", r["steps"] and all(s[2] == "0000" for s in r["steps"]), str(r["steps"]))
+            check("install: MVP job steps 0000, no JCL error or ABEND",
+                  job_clean(r) and all(s[2] == "0000" for s in r["steps"]), f"{r['steps']} {r['failures']}")
             # the jobs MVP submitted, checked independently of MVP (it may not have checked them itself)
             sub = mvp_submitted_jobs(console, name)
             result["mvp_submitted_jobs"] = sub
@@ -332,6 +359,8 @@ def main():
                 check("install: known MVP999E only with independently verified jobs", jobs_ok, str(known))
             # 3. verify the installation by listing
             r, text, _ = run(h, hg, args.mvsce, "MVPCHK", verify("MVPCHK"), result, log)
+            check("installed: verification job LIST and DB executed 0000, no JCL error or ABEND",
+                  job_clean(r, VERIFY_STEPS), f"{r['steps']} {r['failures']}")
             mods = members_listed(text, lib)
             pkgs = members_listed(text, "MVP.PACKAGES")
             db = mvpdb_entries(text, name)
@@ -346,7 +375,9 @@ def main():
                        + f"//STEPLIB  DD  DSN={lib},DISP=SHR\n//SYSPRINT DD  SYSOUT=*\n//\n")
             r, text, _ = run(h, hg, args.mvsce, "PKGRUN", run_jcl, result, log)
             out_lines = [l.strip() for l in text.split("\n") if l.strip() == t["batch_output"]]
-            check("runtime: batch step RC", [s[2] for s in r["steps"]] == [t["batch_rc"]], f"{r['steps']} want {t['batch_rc']}")
+            check("runtime: batch step RC, no JCL error or ABEND",
+                  job_clean(r) and [s[2] for s in r["steps"]] == [t["batch_rc"]],
+                  f"{r['steps']} want {t['batch_rc']} failures {r['failures']}")
             check("runtime: batch output exact", len(out_lines) >= 1, repr(t["batch_output"]))
             tso = load("tso_smoke", LIB / "tso-smoke.py")
             seen = tso_call(tso, ev, user, pw, f"{lib}({module})", t["tso_parm"], t["tso_output"], "run")
@@ -358,19 +389,19 @@ def main():
                                    result, log)
             said = [l.strip() for l in text.split("\n") if "INSTALLED" in l.upper()][:5]
             result["repeat_install"] = {"messages": said, "mvp_errors": r["mvp_errors"], "steps": r["steps"]}
+            check("repeat install: MVP job steps 0000, no JCL error or ABEND",
+                  job_clean(r) and all(s[2] == "0000" for s in r["steps"]), f"{r['steps']} {r['failures']}")
             r2, text2, _ = run(h, hg, args.mvsce, "MVPCK2", verify("MVPCK2"), result, log)
+            check("repeat install: verification job LIST and DB executed 0000, no JCL error or ABEND",
+                  job_clean(r2, VERIFY_STEPS), f"{r2['steps']} {r2['failures']}")
             db2 = mvpdb_entries(text2, name)
             mods2 = members_listed(text2, lib)
             check("repeat install: still exactly one MVP.MVPDB record", db2 == [f"{name} {ver}"], str(db2))
             check("repeat install: module still installed", mods2 is not None and module in mods2)
         else:
             r, text, _ = run(h, hg, args.mvsce, "MVPCHK", verify("MVPCHK"), result, log)
-            part = text
-            mods = members_listed(part, lib)
-            db = mvpdb_entries(part, name)
-            gone = re.search(rf"IKJ58503I DATA SET '?{re.escape(lib)}'? NOT IN CATALOG", part)
-            check("absent: target library not cataloged", mods is None and bool(gone), f"members {mods}")
-            check("absent: no MVP.MVPDB record", db == [], str(db))
+            for n, ok, detail in absent_checks(r, text, lib, name):
+                check(n, ok, detail)
     except Exception as e:  # noqa: BLE001
         result["error"] = str(e)
         check("run completed", False, str(e))

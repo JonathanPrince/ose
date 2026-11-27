@@ -1,7 +1,9 @@
 #!/bin/sh
 # OSE-004 host build: CC/370 toolchain in the ADR-0003 container, then hello.
-# Usage: scripts/build.sh [toolchain|libc|probes|hello|all]   (default: all)
+# Usage: scripts/build.sh toolchain|libc|probes|hello|all
 #        scripts/build.sh package DIR   (OSE-014: an MVP package from DIR/package.ini)
+# There is no default: the generic build is `package DIR`; hello/all are the
+# OSE-004 HELLO example recipe (OSE-014 R14-4).
 #   toolchain  cc370/as370/ld370 + libcc370rt from source, maclib370 into the sysroot
 #   libc       libc370 built with that toolchain, installed into the sysroot
 #   probes     OSE-012 C dialect probes (PROBE_DIR, compile only)
@@ -18,7 +20,11 @@ EVID="$ROOT/artifacts/evidence/ose-004"
 
 # Pins: dependencies.lock.json (cc370, libc370, maclib370) and ADR-0003 (image).
 IMAGE_BASE="debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"
-IMAGE_TAG="ose-toolchain:ose004"
+# ADR-0006: apt reads only the locked Debian snapshot (upstream/debian/packages.lock.json,
+# image "toolchain"); the tag names the pin set, so a stale or unpinned image is never reused.
+PY=${PYTHON:-$(command -v python3 2>/dev/null || command -v python)}
+DEB_DIGEST=$("$PY" -I "$ROOT/scripts/lib/debpins.py" digest toolchain) || { echo "build.sh: debpins: lock invalid" >&2; exit 1; }
+IMAGE_TAG="ose-toolchain:ose004-$DEB_DIGEST"
 CC370_COMMIT=802dde1c43360b55c0d6ef371986e3b3f2fed0bb
 LIBC370_COMMIT=fcde4e88b3bebca001355aa3c1dd3c3a633f04af
 MACLIB370_COMMIT=e85286a7cb994eae4003143eba693ab7931b026e   # approved 2026-11-26
@@ -46,6 +52,7 @@ ASMTIME=13.55
 LDDATE=26294
 LDTIME=135500
 drun() {
+    docker image inspect "$IMAGE_TAG" >/dev/null 2>&1 || image
     MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         -e ASMDATE="$ASMDATE" -e ASMTIME="$ASMTIME" \
         -e LDDATE="$LDDATE" -e LDTIME="$LDTIME" \
@@ -55,10 +62,10 @@ drun() {
 need_toolchain() { [ -f "$OUT/bin/cc370" ] || die "run 'scripts/build.sh toolchain' first"; }
 
 image() {
+    APT_RUN=$("$PY" -I "$ROOT/scripts/lib/debpins.py" install-line toolchain) || die "debpins: lock invalid"
     MSYS_NO_PATHCONV=1 docker build -q -t "$IMAGE_TAG" - >/dev/null <<EOF || die "image build failed"
 FROM $IMAGE_BASE
-RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev make python3 flex bison git \\
- && rm -rf /var/lib/apt/lists/* && useradd -u 1000 -m ose
+RUN $APT_RUN && useradd -u 1000 -m ose
 EOF
 }
 
@@ -142,7 +149,7 @@ package() { # DIR relative to the repository
     drun "python3 -I scripts/pkg/pkg.py build '$1'" || die "package build failed: $1"
 }
 
-case "${1:-all}" in
+case "${1:-}" in
     package) [ $# -eq 2 ] || { echo "usage: $0 package DIR" >&2; exit 2; }; package "$2" ;;
     toolchain) toolchain ;;
     libc) libc ;;

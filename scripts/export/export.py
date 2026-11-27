@@ -28,8 +28,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 FILES = Path(__file__).with_name("files.txt")
 FORBIDDEN = ("artifacts/", "tasks/", ".claude/", "docs/status.md")
-# PASSWORD=<value> in JCL or scripts is only allowed as a placeholder or variable
-PASSWORD_RX = re.compile(r"PASSWORD=(?!\{|\$|&|<|\(|\"\{|'|\)|,|PASS\b|\*)([A-Z0-9@#$]{1,8})\b")
+# A password value in JCL, scripts or config is only allowed as a placeholder or variable
+# (R14-2). The key matches in any case, with optional whitespace and a quote after it:
+#  - quoted: 'X' or "X" is a literal unless it starts like a variable or template
+#    ({ $ & < %): PASSWORD='TESTPW', password = "secret", "password": "x";
+#  - unquoted: a literal when it has MVS password form (1-8 of A-Z 0-9 @ # $, not
+#    starting with $ or &) and is not followed by an identifier character, so that
+#    PASSWORD=TESTPW and password=TESTPW fail but password=pw, PASSWORD=&PASS,
+#    PASSWORD={pw}, password = self.get() and the prose "PASSWORD= ARE" pass.
+_KEY = r"(?i:password)['\"]?"
+PASSWORD_RX = re.compile(
+    _KEY + r"\s*[=:]\s*(['\"])(?![{$&<%])[^'\"\s{}<>|()]{1,64}\1"
+    r"|" + _KEY + r"=(?!PASS\b)(?![$&])[A-Z0-9@#$]{1,8}(?![\w.(\[{])")
 
 
 class ExportError(Exception):
@@ -91,7 +101,7 @@ The base image is `{deb['base_image']}`. All other Debian packages come from the
 def readme(name, version, commit) -> str:
     return f"""# {name}: a reusable MVS/CE MVP package development platform
 
-Version {version}. Extracted from the OSE project at commit `{commit}`; see `MANIFEST.json` for every file's source. Working name; the repository name, licence and publication are decisions still to be made.
+Version {version}. Extracted from the OSE project at commit `{commit}`; see `MANIFEST.json` for every file's source. Versioning, ownership and how OSE consumes releases: `docs/adr/0008-platform-version-and-ose-consumption.md` (semantic versioning; until a platform repository exists, OSE is canonical and this tree is an unedited snapshot: make fixes in OSE and re-export). Working name; the repository name, licence and publication are decisions still to be made.
 
 Build a C program with the pinned cc370 toolchain, package it in the pinned MVP format, install it on a disposable MVS/CE guest through MVP's own installation path, check its behaviour, and roll the guest back. Everything package-specific lives in one `package.ini` per package; the scripts are shared. Two independent example packages are included.
 
@@ -111,7 +121,8 @@ Build a C program with the pinned cc370 toolchain, package it in the pinned MVP 
 | `make toolchain` | build cc370 and libc370 at their pins |
 | `make sysgen` | build the MVS/CE guest into `DASD_VOLUME` (about 50 minutes) |
 | `make smoke` | two cold IPLs, JES2 and TSO smoke |
-| `make package DIR=examples/mvp-tally` | build an MVP package |
+| `make build DIR=examples/mvp-tally` (or `make package DIR=…`) | build that package project: its load module and MVP package; without `DIR` it stops with usage |
+| `make hello` | the original HELLO example recipe only (`src/utils/hello`; the `mvp-hello` package uses the same source) |
 | `make install NAME=TALLY DASD_VOLUME=…` | install and test it on a guest |
 | `make e2e BASE_SNAPSHOT=…` | both examples end to end, with rollback |
 | `make lease-status`, `make restore …` | guest leases and restore |
@@ -162,8 +173,10 @@ def makefile() -> str:
         ("doctor", "sh scripts/doctor.sh"),
         ("fetch", "sh scripts/host/hercules-image.sh"),
         ("toolchain", "sh scripts/build.sh toolchain && sh scripts/build.sh libc"),
-        ("build", "sh scripts/build.sh all"),
+        # the generic build selects a package project (R14-4); HELLO is an explicit example
+        ("build", "sh scripts/build.sh package $(DIR)"),
         ("package", "sh scripts/build.sh package $(DIR)"),
+        ("hello", "sh scripts/build.sh hello"),
         ("sysgen", "sh scripts/sysgen.sh run"),
         ("smoke", "sh scripts/smoke.sh all"),
         ("install", "sh scripts/pkg-guest.sh install $(NAME)"),
@@ -186,15 +199,16 @@ def export(out: Path, name: str, version: str, allow_dirty: bool) -> dict:
     if dirty and not allow_dirty:
         raise ExportError(f"files differ from {commit[:12]} (commit first, or --allow-dirty): {dirty}")
     content = {f: (ROOT / f).read_bytes() for f in files}
-    for f, b in content.items():
-        m = PASSWORD_RX.search(b.decode("utf-8", errors="replace"))
-        if m:
-            raise ExportError(f"{f}: looks like a credential: {m.group(0)}")
     generated = {
         "README.md": readme(name, version, commit), "THIRD-PARTY.md": third_party(), "HOSTS.md": HOSTS,
         "LIMITATIONS.md": LIMITATIONS, "Makefile": makefile(), "VERSION": version + "\n",
         ".gitignore": "artifacts/\n__pycache__/\n*.pyc\n",
     }
+    # every file, copied or generated, is scanned before anything is written
+    for f, text in [*((f, b.decode("utf-8", errors="replace")) for f, b in content.items()), *generated.items()]:
+        m = PASSWORD_RX.search(text)
+        if m:
+            raise ExportError(f"{f}: looks like a credential: {m.group(0)}")
     if out.exists():
         raise ExportError(f"{out} exists; export into a new directory")
     tmp = out.with_name(out.name + ".partial")
@@ -224,7 +238,7 @@ def export(out: Path, name: str, version: str, allow_dirty: bool) -> dict:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--name", default="mvp-devkit")
-    ap.add_argument("--version", default="0.1.0")
+    ap.add_argument("--version", required=True)   # ADR-0008
     ap.add_argument("--out", type=Path)
     ap.add_argument("--allow-dirty", action="store_true")
     a = ap.parse_args(argv)
