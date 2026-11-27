@@ -1,0 +1,19 @@
+diff --git a/MVP b/MVP
+index a55b791..8c0bb77 100755
+--- a/MVP
++++ b/MVP
+@@ -316,7 +316,13 @@ if args.instruction == "INSTALL" and not args.package:
+ if args.instruction == 'UPDATE':
+     print("MVP102I - Updating Cache/Packages")
+ 
+-    git_pull()
++    # git_pull = no in MVP.ini keeps the MVP folder at the commit it was
++    # installed from (an offline or pinned installation): UPDATE then only
++    # loads the local cache and desc/ into MVP.PACKAGES.
++    if config['DEFAULT'].get('git_pull', 'yes').strip().lower() in ('no', 'false', 'off', '0'):
++        print("MVP103I - git pull skipped (git_pull = no in MVP.ini)")
++    else:
++        git_pull()
+ 
+ 
+     with open("MVP.rexx", 'r') as mvp_rexx:

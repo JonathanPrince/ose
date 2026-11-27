@@ -48,7 +48,9 @@
       "license_spdx": "UNRESOLVED",
       "license_evidence": "no LICENSE/COPYING at commit; README has no license statement",
       "redistribution": "UNRESOLVED",
-      "patches": [],
+      "patches": [
+        "upstream/mvp/MANIFEST.md P-02 (offline UPDATE without git pull; OSE-014, ADR-0007 proposed)"
+      ],
       "pinned_by": "OSE-002 (sysgen clones MVP unpinned; enforcing this pin needs sysgen patch P-01)",
       "verified_date": "2026-11-26",
       "verified_by": "OSE-002 rework after review (coordinator session, high tier)",
