@@ -10,7 +10,7 @@ Sources: MVS-sysgen/MVP at the pin `4c004a59` (`artifacts/cache/MVP`, the same c
 | Payload, JCL type | `packages/NAME` is a plain job stream. MVP rewrites `USER=`/`PASSWORD=` on the job card to the MVP account and submits it to the ASCII reader (3505) | `MVP:405-471` | observed in source |
 | Payload, XMI type | `packages/NAME` is a TRANSMIT of a PDS. MVP prepends a cp500 job (IDCAMS delete `MVP.WORK`; RECV370 into `MVP.WORK` on PUB001; `XMITIN DD DATA,DLM=$$`) and submits the whole deck to the EBCDIC reader (3506) | `MVP:222-251, 473-491` | observed in source |
 | Install steps of an XMI package | `MVP.rexx` then looks for members `#001JCL`..`#010JCL` / `#nnnREX` in `MVP.WORK` and runs them in order, checking each RC. With none, it fails `MISSING PREINSTALL FILE #001JCL OR #001REX` | `MVP.rexx:595-690` | observed in source |
-| Load modules | a PDS received as FB/80 cannot hold a load module (RECFM U) directly; the package PDS must carry it as a nested XMIT member, which `#001JCL` RECEIVEs into its target | inference from the above; how existing packages (REVIEW, ISPF) do it is still to be read | open |
+| Load modules | a PDS received as FB/80 cannot hold a load module (RECFM U) directly; it travels as a **nested XMIT member**. REVIEW, decoded with `file370 -v` and `xmit370 extract` (toolchain 1.6.3): an XMIT of FB/80 `MVP.STAGING` with members `#001JCL`, `CLIST`, `HELP`, `LOAD`; its `#001JCL` runs RECV370 with `XMITIN DD DSN=MVP.WORK(LOAD)` into `SYSGEN.REVIEW.LOAD`, once per nested member, after an IDCAMS delete of the targets | observed (decoded payload) |
 | Installed-package record | `MVP.MVPDB` (sequential): `MARK_INSTALLED` appends `NAME VERSION`; a second install of an installed package is refused unless forced | `MVP.rexx:366-396` | observed in source |
 | Removal | no uninstall command (`INSTALL`, `UPDATE`, `LIST`, `SEARCH`, `SHOW`/`INFO` only) | README "Command Syntax"; `MVP.rexx` ACTION list | documented |
 
@@ -26,7 +26,9 @@ Sources: MVS-sysgen/MVP at the pin `4c004a59` (`artifacts/cache/MVP`, the same c
 - **`UPDATE` pulls upstream.** Adding a package to the catalogue on MVS is done by `MVP UPDATE`, which first runs `git pull` in the MVP folder (`MVP:22-36, 316-343`) and then loads `cache` and `desc/*` into `MVP.PACKAGES` with PDSLOAD. On a guest that pull would move MVP off its pin, the mutable fetch OSE-013 closed. So the platform cannot use `UPDATE` as is. **Decision needed** (OSE-014 card).
 - **Repeat install and removal.** Repeat installs need MVP's force option; there is no uninstall. The supported "removal/rollback" is therefore the OSE-009 snapshot/restore of the disposable guest, plus whatever the package's own `#nnnJCL` does when re-run. This must be documented as such (spec §5.1 item 2).
 
+## Toolchain gap: building such a package
+The pinned toolchain cannot build that form. `xmit370 create` makes an FB/80 PDS XMIT from **text** files only. It refuses binary content ("binary content cannot be a fixed-length text member", cc370 `docs/books/ref/xmit370.typ:198` at `802dde1`), and `xmit370 extract` of REVIEW turned the binary `LOAD` member into converted text (515,937 bytes from 510,560). A nested XMIT member is binary EBCDIC, so the platform needs a writer for an FB/80 PDS XMIT with raw 80-byte members. A test oracle is available: for text members, such a writer must produce the same bytes as `xmit370 create` (same `--stats-date`), and `file370 -v` decodes the result.
+
 ## Open items (need a guest run)
-- How an existing XMI package with a load module (REVIEW) structures its nested XMIT and `#001JCL`.
 - The force/reinstall semantics on a second install.
 - Whether `RX MVP` is reachable in batch for the admin user without TSO profile setup.
