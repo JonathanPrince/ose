@@ -1,15 +1,15 @@
 # OSE-014 — Reusable MVP development platform, export and M0a gate
-Status: BACKLOG
+Status: CLAIMED (2026-11-27; design decisions requested from the human before implementation)
 Milestone: M0a (first deliverable, spec §5.1)
 Dependencies: OSE-009 VERIFIED or MERGED; accepted inventory, pins and build/deploy/toolchain baseline (OSE-002, OSE-003, OSE-004, OSE-012, OSE-013). No OSE-010/006/007/008 dependency.
-Owner: unassigned
+Owner: coordinator session (standard tier)
 Risk: medium
 Model tier: standard
 Reviewer tier: standard
 Budget: local-only unless explicitly approved
 Branch: task/OSE-014-reusable-mvp-development
 Guest resources: lease required for package installation and guest tests
-Baseline commit: unassigned until claim
+Baseline commit: 874dbcc (main, after OSE-009 merge)
 
 ## Goal and non-goals
 Generalize and independently verify the existing build/deploy/test tooling, add a real MVP package workflow and package project configuration, and extract the development foundation into a separate repository suitable as a base for other MVS/CE MVP package projects. OSE uses the same foundation. Implement spec §§1.1, 4.1 and 5.1. Do not build another package manager or require OSE runtime services. Repository creation/publication and releases remain a later human-approved action.
@@ -48,3 +48,12 @@ Pending; no claim that export acceptance has passed.
 The human moved this deliverable ahead of remaining OSE-specific work. OSE-014 is no longer a post-OSE-010 follow-up: it owns the M0a technical gate and depends only on generic baseline/recovery work. Configuration must move package-specific names, data sets, credentials selection, artifact pins and expected output out of shared code; generic command defaults must operate on a selected package project. The existing HELLO recipe becomes an example/consumer, and the second example proves reuse. New dependencies or a selected public interface still require an ADR when designed. No implementation or export acceptance is claimed by this planning change.
 
 Planning validation for the platform-first amendment: `python -I scripts/check_repo.py` RC 0; `git diff --check` RC 0; inline Python assertions of 009 → 014 → 006/007/008 → 010 dependencies and retained M3/no-host-mock gates RC 0. No implementation/host-suite/guest acceptance tests were run for this documentation and placeholder-label change.
+
+### Claim and design decisions — 2026-11-27 (author)
+Claimed at 874dbcc on `task/OSE-014-reusable-mvp-development`. Research `docs/research/2026-11-27-mvp-package-workflow.md` reads the pinned MVP's package format and install path. Three design questions went to the human; the chosen options are recorded in ADR-0007 (Proposed):
+1. Package registration: MVP patch P-02, an offline `UPDATE` without `git pull`, applied to the guest's pinned MVP clone and offered upstream. Install stays `RX MVP INSTALL` / `EXEC MVP,INSTALL=`.
+2. Install identity: MVSCE01 (ADMIN), credentials read at run time and redacted; runtime checks as MVSCE02.
+3. Examples: two C programs, both MVP XMI packages (HELLO, and a second independent program).
+
+Planned work, in order: (a) P-02 with pin/patch verification and tests; (b) package configuration and the shared build/package/install/test harness, generalised from the OSE-004 tooling; (c) the two examples, installed through MVP on disposable guests under OSE-009 leases, with repeat-install and snapshot-restore recovery; (d) the extraction manifest, standalone export tree, provenance and host matrix; (e) independent review and human M0a acceptance.
+
