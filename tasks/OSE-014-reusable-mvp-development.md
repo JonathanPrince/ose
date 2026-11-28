@@ -244,3 +244,18 @@ Isolation and scope: fresh previously nonexistent reviewer volume `ose-review-01
 Disposition: address the remaining R14-2 unquoted-whitespace bypass and add the corresponding negative export fixture, then focused re-review and the remaining independent cold-bootstrap gate. Keep the passing package/guest evidence.
 
 Reviewer evidence manifest: `artifacts/evidence/review-ose-014-r2/REVIEW-SHA256SUMS`, 308 files; SHA-256 `81950fdd2c8282351132ff8aa8dc7589ca0b00c85822382a004ca5412ac89e05`. Final repository and whitespace checks RC0.
+
+### Rework R14-2 round 2 — 2026-11-28 (author)
+Commit `a6f6b12` (review record `2d86d01` merged first).
+- **Fix** (`scripts/export/export.py`):
+  - The unquoted branch allows spaces or tabs around `=` or `:`, so the reviewer's INI fixture `password = TESTPW` is refused. Before the fix, the old unquoted branch did not match it (checked).
+  - New `credential(path, text)`: in configuration files (`.ini .conf .cfg .cnf .toml .yaml .yml .env .properties`), any unquoted value that is not a variable or template counts as a literal, in any case (`password = testpw`, `db_password=hunter2`).
+- **Prose exception removed:** the JES2 smoke JCL comment "USER= AND PASSWORD= ARE FILLED IN" now reads "USER AND PASSWORD ARE FILLED IN". It is a comment only, so the guard needs no exception for prose. The OSE-003 smoke was not rerun for this comment change.
+- **Tests:**
+  - New export fixtures, each a committed repository: `runtime.ini` with `password = TESTPW` and with `password = testpw`, `guest.yaml` with `password: testpw`, and JCL with `PASSWORD = TESTPW`. Each is refused, with no output and no `.partial` directory.
+  - Pattern tests for the whitespace and tab forms and the config rule. Placeholders, `password = pw` in code and `password: str` still pass.
+- **Verification:**
+  - OSE host suite RC 0: 178 tests, 0 skipped. `check_repo` RC 0; `git diff --check` RC 0.
+  - Export 0.2.1 (`a6f6b12`, 53 + 7 files) exported with RC 0; `test-sources.sh` RC 0; host tests RC 0: 116 run, 4 OSE-only skips.
+- **Evidence:** `artifacts/evidence/ose-014/r14-2-round2/`, `SHA256SUMS` with 4 entries, sha256 `574500318efb886eda6e50dcffb9c5a8691197d138ea93cbffcaa6198b7c04ee`.
+- **Next:** focused re-review of R14-2, the remaining independent cold-bootstrap check, and the human's M0a acceptance.
