@@ -24,7 +24,7 @@ Merged to main after independent review (2026-11-26):
 | Generic leases, isolated ports/volumes, snapshot/restore and corruption rejection | 009 | met: 6f13967 VERIFIED; all six findings closed; independent 15-check recovery repeat passes |
 | Package configuration and shared harness; real MVP package install/runtime/recovery | 014 | independent normal workflow passes; R14-1 negative verification gap closed at cd12962 |
 | Second independent example through unchanged shared harness | 014 | independently built/installed/run/recovered HELLOC and TALLY through one standalone harness |
-| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | R14-1..5 closed; cold workflow completed; new R14-6 evidence retention/R14-7 password redaction open; ADR-0008 Proposed; no publication authorization |
+| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | R14-1..5 closed; cold workflow completed; R14-6/R14-7 fixed at 117aca1, re-review pending; ADR-0008 Proposed; no publication authorization |
 | Independent review and human M0a acceptance | 014 | pending; required before new OSE-specific work |
 
 ## M0b OSE gate → owning tasks (after M0a)
@@ -186,3 +186,7 @@ Fresh standalone export0.2.1 from d0cd0eb fully rebuilt, with empty caches/new v
 New build passed two cold IPLs7/8s, clean shutdowns, JES0000/0004, non-admin TSO, fresh baseline snapshot and wrong-pin rejection before install. The full MVP two-example build/install/batch/TSO/repeat-install/restore/absence workflow passedRC0,10/10 RESULT and48/48 CHECK; source/guest/job/hash evidence independently audited. No old guest/snapshot or compiled project layer was reused; pinned Debian base image/in-tree Hercules libraries are the declared inputs.
 
 **Changes requested, new R14-6/R14-7:** Sysgen reruns overwrite prior default output/summary/checksums (manual reviewer preservation prevented loss), and upstream DEBUG logs containing actual default credentials are exported unredacted. Three raw log files are kept local and excluded from the shareable reviewer manifest; separately redacted copies and provenance hashes retained. No password values displayed or committed. Both findings must close before M0a; human gate/ADR decisions remain pending. Preserve the passing cold result for focused evidence-only rework. All containers stopped/leases released; own reference/test/forensic volumes retained. See OSE-014 card and `artifacts/evidence/review-ose-014-cold/`. No implementation changes, main merge, push or publication.
+
+## OSE-014 R14-6/R14-7 rework — 2026-11-28
+
+Fix `117aca1`: each Sysgen `run`/`negative-pin` has its own evidence directory (`artifacts/evidence/ose-003/sysgen-runs/<UTC>-<pid>[-negpin]/`, never overwritten, verified hashes, append-only index); `scripts/lib/redact_evidence.py` redacts the run's evidence on every exit path before `SHA256SUMS`, and withholds (RC 40) what it cannot clean. OSE host suite 187 OK; export 0.2.2 host suite 121 pass/4 deliberate skips; real-log copies: all 19 default-password occurrences removed, nothing else changed. No guest run. Pre-fix local evidence stays unredacted and must not be shared. K14-IO1 open. Focused re-review requested; human M0a/ADR decisions pending. See OSE-014 card and `artifacts/evidence/ose-014/r14-6-7/`.

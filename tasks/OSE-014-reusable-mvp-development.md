@@ -1,5 +1,5 @@
 # OSE-014 — Reusable MVP development platform, export and M0a gate
-Status: REVIEW (independent cold workflow completed with documented recovery; changes requested R14-6 evidence retention and R14-7 password redaction; human M0a acceptance pending)
+Status: REVIEW (R14-6 evidence retention and R14-7 redaction fixed at 117aca1; focused re-review requested; K14-IO1 open; human M0a acceptance pending)
 Milestone: M0a (first deliverable, spec §5.1)
 Dependencies: OSE-009 VERIFIED or MERGED; accepted inventory, pins and build/deploy/toolchain baseline (OSE-002, OSE-003, OSE-004, OSE-012, OSE-013). No OSE-010/006/007/008 dependency.
 Owner: coordinator session (standard tier)
@@ -318,3 +318,25 @@ Final resources: no running containers or actual tool leases. Own volumes retain
 Disposition: the independent cold build and full runtime/recovery repeat are completed, with the documented Sysgen retry explicitly retained. **Changes requested R14-6/R14-7 before M0a signoff.** Keep this positive cold evidence: a fix confined to evidence naming/redaction should receive focused retention/privacy regression review rather than discarding the independent build/runtime result. Coordinator owns K14-IO1 follow-up and its forensic material. Human M0a and ADR-0007/0008 acceptance and repository/licence/publication decisions remain pending. No new OSE-specific task is authorized by this review.
 
 Final repository and whitespace checks RC0. Shareable reviewer manifest: `artifacts/evidence/review-ose-014-cold/REVIEW-SHA256SUMS`, **206 files**, SHA256 `da5817888fa5e3c2b7b89b0af13f6425929a528fc3d9d531c405058fa1d5e5aa`. The bundle verifier checked every sealed hash, found zero actual admin/runtime password matches, verified masked DEBUG formats and exclusion of all three credential-bearing files in the SDK evidence tree. Their redacted replacements are sealed instead. Raw checksum manifests describe the private originals, not the redacted replacements; `redaction-map.json` gives both hashes explicitly. Raw build-output mirrors and guest/forensic images also remain private local material, outside the shareable manifest. All actual passwords remain outside Git.
+
+### R14-6 / R14-7 rework (author) — 2026-11-28
+
+Fix commit `117aca1` (`117aca16ef14`), on top of the merged cold review (4d3b9e5). Scope: Sysgen evidence naming and redaction only; no build, guest, package or pin change.
+
+**R14-6 (evidence per invocation).** `scripts/sysgen.sh` gives each `run`/`negative-pin` invocation a run identity `<UTC>-<pid>[-negpin]`, passed to the container as `OSE_RUN_ID`. `scripts/lib/sysgen-in-container.sh` writes `/work/evidence/runs/<id>/` and refuses a directory that exists (RC 1, before any work). The host copies the run to `artifacts/evidence/ose-003/sysgen-runs/<id>/` and never replaces a retained file, checks the container's `SHA256SUMS`, writes `HOST-SHA256SUMS` for its own `run-summary.txt`/`container-*.log`, and appends `<id> rc=N volume=V` to `sysgen-runs/index.txt`. `export` copies every run not yet on the host; `status` shows the latest run. The resume checkpoint stays sysgen's own `.step`, separate from the evidence identity. `artifacts/sysgen/MVSCE` is still replaced (it is the build output, not evidence).
+
+**R14-7 (redaction before persistence).** New `scripts/lib/redact_evidence.py` (in the export list) rewrites every file of the run in place: the DEBUG records `Password set to …` and `Adding user: NAME PW …`, `PASSWORD=` values (unquoted only when directly after `=`/`:`, so the usermod prose "USER= and PASSWORD= on JOB card" is kept), and every `users.conf` password plus values those rules reveal, as standalone tokens of 4+ characters. The container runs it from an EXIT trap on every path (success, RC 10/20/30 failures, refusals) and only then writes `SHA256SUMS`; nothing is written after. A file still holding a credential is moved to `/work/withheld/<id>/` (never exported) and the RC is 40; if the redactor itself cannot run, all files are withheld. The host also redacts its own container logs before hashing. The raw upstream `sysgen.log` remains in the guest tree only.
+
+Evidence `artifacts/evidence/ose-014/r14-6-7/` (commands, outputs, `.rc` sidecars):
+
+| Command | RC | Result |
+|---|---|---|
+| `python -m unittest discover -s tests/host` (OSE) | 0 | 187 tests OK, 0 skipped (9 new: Redactor 3, SysgenRunEvidence 5, ShellLeases two-run retention 1; negative-pin test extended) |
+| `python -I scripts/check_repo.py`; `git diff --check` | 0; 0 | OK |
+| `python -I scripts/export/export.py --version 0.2.2 --out …/mvp-devkit-0.2.2` | 0 | 54 files + 7 generated from `117aca16ef14`; the export credential guard first refused the new redactor's docstring example and the synthetic test JCL, both reworded/built at run time |
+| in the export: `sh scripts/host/test-sources.sh`, then the host suite | 0, 0 | 125 tests, 121 pass, 4 deliberate OSE-only skips (before fetching sources: 17 skips, the documented cache-dependent tests) |
+| real-format check (scratchpad copies of the seven raw local Sysgen logs, four from this checkout's earlier runs and the cold reviewer's three) | 0 | default-password occurrences per file 1/4/4/4/1/1/4 → all 0; 19 replacements, exactly the two DEBUG record formats; no other line changed; values never printed |
+
+Tests: two fake-docker `sysgen.sh run` invocations (RC 20, then 0) keep two run directories, the first byte-identical, with index lines in order; the real container wrapper with a fake `sysgen.py` keeps a failed and a resumed run separately, refuses a used directory without running sysgen, has no synthetic secret in any evidence file on success or failure and hashes the redacted files, seals the evidence of a refused tree, and withholds everything when the redactor cannot run.
+
+Not done: no real Sysgen, IPL or guest run (no lease taken); the R14-6/7 paths have been exercised only with fakes and real log copies. Evidence written before this fix in the old fixed paths (`artifacts/evidence/ose-003/*.log`, `negative-pin/`) is unredacted, local only (never committed) and was left unmodified for checksum integrity; it must not be shared. K14-IO1 (ZUM0008 SMPPTS I/O program check) is not investigated in this round and stays open with the coordinator. Next: focused independent re-review of R14-6/R14-7 (the reviewer suggested evidence-only rework keeps the passing cold result), then human M0a and ADR-0007/0008 decisions.
