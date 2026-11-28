@@ -23,6 +23,7 @@ scripts/host/hercules-image.sh
 scripts/host/test-sources.sh
 scripts/lib/common.sh
 scripts/lib/pins.py
+scripts/lib/publish-runs.sh
 scripts/lib/redact_evidence.py
 scripts/lib/sysgen-in-container.sh
 scripts/lib/mvs-smoke.py

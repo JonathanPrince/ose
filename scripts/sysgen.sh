@@ -79,30 +79,42 @@ seal_host() { # rc: redact and hash this run's host-side files, then record the 
     printf '%s rc=%s volume=%s\n' "$RUN_ID" "$1" "$DASD_VOLUME" >> "$RUNS/index.txt"
 }
 
-fetch_runs() { # volume, run id or "all": copy run evidence, never over a retained copy, and verify it
-    want=$2
+fetch_runs() { # volume, run id or "all"
+    # R14-8: stage 1, in the container: scripts/lib/publish-runs.sh copies only runs whose
+    # seal verifies in the volume, through staging, to artifacts/sysgen/evidence/runs/<id>.
+    # An unsealed run is never copied. Stage 2, on the host: each published run is verified
+    # again, its files staged and verified, then added to sysgen-runs/<id> (which already
+    # holds this run's host-side files); a file already there must be identical.
+    want=$2 frc=0   # not rc: the caller's rc is global in sh
     mkdir -p "$OUTDIR/evidence/runs"
     MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 -v "$1:/work:ro" -v "$(hostpath "$OUTDIR"):/out" \
-        "$HERC_IMAGE" sh -c 'for d in /work/evidence/runs/*/; do [ -d "$d" ] || continue; id=$(basename "$d");
-            [ "$1" = all ] || [ "$1" = "$id" ] || continue
-            [ -e "/out/evidence/runs/$id" ] || cp -a "$d" "/out/evidence/runs/$id"; done' sh "$want"
+        -v "$(hostpath "$ROOT"):/ose:ro" "$HERC_IMAGE" \
+        sh /ose/scripts/lib/publish-runs.sh /work/evidence/runs /out/evidence/runs "$want" || frc=1
     found=0
     for d in "$OUTDIR"/evidence/runs/*/; do
         [ -d "$d" ] || continue
-        id=$(basename "$d")
+        d=${d%/} id=$(basename "$d")
         [ "$want" = all ] || [ "$want" = "$id" ] || continue
         found=1
-        [ -f "$d/SHA256SUMS" ] || { log "EVIDENCE: run $id has no SHA256SUMS; not copied"; return 1; }
-        ( cd "$d" && sha256sum -c --quiet SHA256SUMS ) || { log "EVIDENCE: run $id fails its SHA256SUMS"; return 1; }
-        mkdir -p "$RUNS/$id"
-        for f in "$d"*; do
-            [ -e "$f" ] || continue
-            [ -e "$RUNS/$id/$(basename "$f")" ] && continue    # never replace retained evidence
-            cp -a "$f" "$RUNS/$id/"
+        sh "$ROOT/scripts/lib/publish-runs.sh" --verify "$d" || { log "EVIDENCE: run $id is not a valid seal; not copied"; frc=1; continue; }
+        st="$RUNS/.staging/$id"
+        rm -r -f -- "$st"; mkdir -p "$st" "$RUNS/$id"
+        cp -p "$d"/* "$st"/ && sh "$ROOT/scripts/lib/publish-runs.sh" --verify "$st" \
+            || { log "EVIDENCE: staged copy of run $id is not valid"; rm -r -f -- "$st"; frc=1; continue; }
+        for f in "$st"/*; do
+            t="$RUNS/$id/$(basename "$f")"
+            if [ -e "$t" ]; then
+                cmp -s "$f" "$t" || { log "EVIDENCE: $t differs from the sealed run; kept, not replaced"; frc=1; }
+            else
+                mv "$f" "$t" || frc=1
+            fi
         done
-        ( cd "$RUNS/$id" && sha256sum -c --quiet SHA256SUMS ) || { log "EVIDENCE: host copy of run $id differs"; return 1; }
+        rm -r -f -- "$st"
+        ( cd "$RUNS/$id" && sha256sum -c --quiet SHA256SUMS ) || { log "EVIDENCE: host copy of run $id differs"; frc=1; }
     done
-    [ "$found" = 1 ] || [ "$want" = all ] || { log "EVIDENCE: run $want not found in volume $1"; return 1; }
+    rmdir "$RUNS/.staging" 2>/dev/null || true
+    [ "$found" = 1 ] || [ "$want" = all ] || { log "EVIDENCE: run $want not found in volume $1"; frc=1; }
+    return "$frc"
 }
 
 export_out() { # run id, or all

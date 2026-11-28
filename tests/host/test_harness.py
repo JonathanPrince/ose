@@ -8,6 +8,7 @@ Every test runs on the host with fakes: no Docker, no guest, no network.
   R03-5  upstream/debian/packages.lock.json is valid and debpins.py checks hashes before install
   R14-6  each sysgen-in-container.sh invocation has its own evidence directory and refuses a used one
   R14-7  Sysgen evidence is redacted (real DEBUG record formats) before it is hashed
+  R14-8  run evidence is verified as a complete seal before any copy reaches the host
 The shell tests need bash and git; they are skipped (not passed) when bash is missing.
 """
 import contextlib
@@ -552,6 +553,121 @@ class SysgenRunEvidence(SysgenTree, unittest.TestCase):
             rc, out = self.run_id(rid, OSE_ROOT=posix(stub))
             self.assertIn(f"redactor rc={code}", out)
             self.assert_all_withheld(rid, rc, out)
+
+
+@unittest.skipUnless(BASH, "bash not found")
+class PublishRuns(unittest.TestCase):
+    """R14-8: scripts/lib/publish-runs.sh, the export boundary for Sysgen run evidence."""
+    RAW = "08:52:41 342 root :: DEBUG :: add_users :: Adding user: MVSCE01 SYNTHPW9 IKJACCNT\n"
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.src = self.tmp / "volume" / "runs"
+        self.dest = self.tmp / "host" / "runs"
+        self.run = self.src / "20261128T080000Z-1"
+        self.run.mkdir(parents=True)
+
+    def publish(self, want="20261128T080000Z-1"):
+        p = subprocess.run([BASH, posix(ROOT / "scripts" / "lib" / "publish-runs.sh"),
+                            posix(self.src), posix(self.dest), want], capture_output=True, text=True)
+        return p.returncode, p.stdout + p.stderr
+
+    @staticmethod
+    def seal(d):
+        lines = [f"{hashlib.sha256(f.read_bytes()).hexdigest()}  ./{f.name}"
+                 for f in sorted(d.iterdir()) if f.name != "SHA256SUMS"]
+        (d / "SHA256SUMS").write_text("\n".join(lines) + "\n", newline="\n")
+
+    def host_text(self):
+        return "".join(f.read_text(encoding="latin-1") for f in self.tmp.joinpath("host").rglob("*") if f.is_file())
+
+    def test_R14_8_unsealed_run_is_never_copied(self):
+        (self.run / "sysgen-attempt-1.log").write_text(self.RAW)     # producer still writing: no seal
+        rc, out = self.publish()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("unsealed", out)
+        self.assertFalse((self.dest / "20261128T080000Z-1").exists())
+        self.assertNotIn("SYNTHPW9", self.host_text(), "raw text reached the host")
+
+    def test_R14_8_retry_succeeds_once_the_source_is_sealed(self):
+        (self.run / "sysgen-attempt-1.log").write_text(self.RAW)
+        self.assertEqual(self.publish()[0], 1)
+        (self.run / "sysgen-attempt-1.log").write_text(self.RAW.replace("SYNTHPW9", "<redacted>"))
+        self.seal(self.run)
+        rc, out = self.publish()
+        self.assertEqual(rc, 0, out)
+        pub = self.dest / "20261128T080000Z-1"
+        self.assertIn("<redacted>", (pub / "sysgen-attempt-1.log").read_text())
+        self.assertEqual(sorted(f.name for f in pub.iterdir()), ["SHA256SUMS", "sysgen-attempt-1.log"])
+        self.assertFalse((self.dest / ".staging").exists())
+
+    def test_R14_8_partial_copy_from_before_the_fix_is_set_aside_and_republished(self):
+        old = self.dest / "20261128T080000Z-1"         # the reviewer's cached raw copy, no manifest
+        old.mkdir(parents=True)
+        (old / "sysgen-attempt-1.log").write_text(self.RAW)
+        (self.run / "sysgen-attempt-1.log").write_text("redacted <redacted>\n")
+        self.seal(self.run)
+        rc, out = self.publish()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((old / "sysgen-attempt-1.log").read_text(), "redacted <redacted>\n")
+        rejected = list((self.dest / ".rejected").iterdir())
+        self.assertEqual(len(rejected), 1)          # kept aside for inspection, outside runs/<id>
+        self.assertEqual(rc, 0)
+
+    def test_R14_8_retained_valid_run_is_never_replaced(self):
+        kept = self.dest / "20261128T080000Z-1"
+        kept.mkdir(parents=True)
+        (kept / "a.log").write_text("first copy\n")
+        self.seal(kept)
+        before = (kept / "a.log").read_bytes(), (kept / "SHA256SUMS").read_bytes()
+        (self.run / "a.log").write_text("something else\n")
+        self.seal(self.run)
+        rc, out = self.publish()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(((kept / "a.log").read_bytes(), (kept / "SHA256SUMS").read_bytes()), before)
+
+    def test_R14_8_unlisted_file_or_bad_hash_or_subdirectory_is_refused(self):
+        (self.run / "a.log").write_text("clean\n")
+        self.seal(self.run)
+        cases = (("unlisted", lambda: (self.run / "raw.log").write_text(self.RAW), "differ"),
+                 ("bad hash", lambda: (self.run / "a.log").write_text(self.RAW), "does not match"),
+                 ("subdir", lambda: (self.run / "sub").mkdir() or (self.run / "sub" / "x").write_text(self.RAW),
+                  "not a plain run directory"))
+        for name, damage, why in cases:
+            shutil.rmtree(self.run)
+            self.run.mkdir()
+            (self.run / "a.log").write_text("clean\n")
+            self.seal(self.run)
+            damage()
+            rc, out = self.publish()
+            self.assertEqual(rc, 1, (name, out))
+            self.assertIn(why, out, name)
+            self.assertFalse((self.dest / "20261128T080000Z-1").exists(), name)
+            self.assertNotIn("SYNTHPW9", self.host_text(), name)
+
+    def test_R14_8_leftover_staging_is_redone(self):
+        st = self.dest / ".staging" / "20261128T080000Z-1"
+        st.mkdir(parents=True)
+        (st / "junk.log").write_text(self.RAW)
+        (self.run / "a.log").write_text("clean\n")
+        self.seal(self.run)
+        rc, out = self.publish()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(sorted(f.name for f in (self.dest / "20261128T080000Z-1").iterdir()), ["SHA256SUMS", "a.log"])
+        self.assertNotIn("SYNTHPW9", self.host_text())
+
+    def test_R14_8_all_publishes_sealed_runs_and_reports_unsealed_ones(self):
+        (self.run / "a.log").write_text("clean\n")
+        self.seal(self.run)
+        other = self.src / "20261128T090000Z-2"
+        other.mkdir()
+        (other / "raw.log").write_text(self.RAW)
+        rc, out = self.publish("all")
+        self.assertEqual(rc, 1, out)
+        self.assertTrue((self.dest / "20261128T080000Z-1" / "a.log").exists())
+        self.assertFalse((self.dest / "20261128T090000Z-2").exists())
+        self.assertNotIn("SYNTHPW9", self.host_text())
 
 
 # --- R03-5: Debian package pins ---------------------------------------------------

@@ -401,7 +401,7 @@ case "$1" in
           "run -d "*) echo cafe01 > "$FAKE_STATE/running"
                       for a; do case "$a" in OSE_RUN_ID=*) echo "${a#OSE_RUN_ID=}" > "$FAKE_STATE/run_id" ;; esac; done
                       echo cafe01; exit 0 ;;
-          *evidence/runs/*)   # sysgen.sh fetch_runs: the volume holds the last started run's evidence
+          *publish-runs.sh*)  # sysgen.sh fetch_runs stage 1: publishes the last started run's sealed evidence
                       [ -f "$FAKE_STATE/run_id" ] || exit 0
                       out=; prev=; for a; do [ "$prev" = -v ] && case "$a" in *:/out) out=${a%:/out} ;; esac; prev=$a; done
                       id=$(cat "$FAKE_STATE/run_id"); d="$out/evidence/runs/$id"
