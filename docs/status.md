@@ -210,3 +210,10 @@ Independent OSE190/190 pass; standalone124pass/4 deliberate skips; export61/61 a
 ## OSE-014 R14-8 rework — 2026-11-28
 
 Fix `4e094ce`: `scripts/lib/publish-runs.sh` copies Sysgen run evidence only after its seal verifies in the volume (hashes match, exactly the listed files), through staging, then renames it into place; unsealed runs are never copied, a retry succeeds once sealed, a valid published run is never replaced and a pre-fix partial copy is set aside. OSE host 197 OK; real-image check on a synthetic bind mount passes; export 0.2.4 131 pass/4 deliberate skips. No guest run. Focused re-review requested; K14-IO1 open; human M0a/ADR decisions pending. See OSE-014 card and `artifacts/evidence/ose-014/r14-8/`.
+
+
+## OSE-014 independent technical acceptance — 2026-11-28
+
+Reviewed af84a3c (fix4e094ce) on `review/OSE-014-r7`: **R14-8 closed, all eight review findings resolved, no new findings; independent technical review accepted.** Real Docker exporter now refuses an unsealed run before copying raw data, then succeeds once the source is sealed. All seven publication regressions pass. OSE197/197 pass; fresh standalone0.2.4 has131 passed/4 deliberate OSE-only skips; export62/62 and author13/13 hashes match. Three original cold logs redact identically and all206 prior cold-review hashes remain unchanged.
+
+Disposable synthetic probe volumes removed, no containers or leases remain. No real guest run or full-bootstrap repetition was needed for this evidence-only fix; prior cold build/runtime/recovery acceptance and documented K14-IO1 coordinator follow-up retained. OSE-014 remains REVIEW solely for human M0a acceptance and pending ADR decisions; repository/licence/publication decisions remain separate. No source changes, main merge, push or publication, and no new OSE-specific work authorized. See task card and `artifacts/evidence/review-ose-014-r7/`.

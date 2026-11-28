@@ -1,5 +1,5 @@
 # OSE-014 — Reusable MVP development platform, export and M0a gate
-Status: REVIEW (R14-1..7 closed; R14-8 export order/recovery fixed at 4e094ce, focused re-review requested; K14-IO1 open; human M0a acceptance pending)
+Status: REVIEW (independent technical review accepted; R14-1..8 closed; K14-IO1 open; human M0a acceptance pending)
 Milestone: M0a (first deliverable, spec §5.1)
 Dependencies: OSE-009 VERIFIED or MERGED; accepted inventory, pins and build/deploy/toolchain baseline (OSE-002, OSE-003, OSE-004, OSE-012, OSE-013). No OSE-010/006/007/008 dependency.
 Owner: coordinator session (standard tier)
@@ -437,3 +437,26 @@ Evidence `artifacts/evidence/ose-014/r14-8/`:
 Regressions: unsealed export copies nothing and leaves no raw text anywhere under the host tree; retry succeeds once the source is sealed; the pre-fix raw partial copy is set aside and republished; a retained valid run is never replaced by a different source; unlisted file, bad hash and subdirectory are each refused with nothing copied; leftover staging is redone; `all` publishes sealed runs and reports unsealed ones (RC 1).
 
 Not done: no Sysgen or guest run and no Docker volume test (the image check used a bind mount). The `.rejected/` copy of a pre-fix partial run may hold raw text; it is local only and not exported. K14-IO1 still open with the coordinator. Next: focused re-review of R14-8, then human M0a and ADR-0007/0008 decisions.
+
+
+### Independent focused R14-8 acceptance — 2026-11-28
+
+Reviewed `af84a3c` (fix `4e094ce`) in isolated worktree `artifacts/review/OSE-014-r7`, branch `review/OSE-014-r7`. **R14-8 closed; all R14-1..8 findings closed, no new findings. Independent technical review accepted**, including the previously recorded standalone cold build, package/runtime/recovery results and the documented K14-IO1 limitation. Human M0a acceptance under acceptance test6 and ADR-0007/0008 decisions remain pending; the card stays REVIEW for that gate.
+
+The new publisher verifies the source seal and exact regular-file set inside the container before copying, verifies staging before publication, preserves valid retained copies and recovers invalid pre-fix copies. The host verifies the published copy and staging before adding files without replacing retained evidence. Both original real-Docker reproductions were independently repeated with the real `sysgen.sh export`: an unsealed run returns1 without copying its synthetic raw log to the host; after redacting/sealing and independently verifying the source, retry returns0 and publishes a complete clean copy. The source seal uses the producer's canonical `./filename` format. The seven publisher regressions also pass: unsealed refusal, successful retry, pre-fix partial recovery, retained valid copies, invalid file/hash/subdirectory refusal, leftover staging recovery and mixed `all` publication.
+
+Independent commands/results (outputs and RC sidecars in `artifacts/evidence/review-ose-014-r7/`):
+
+| Command/check | RC | Result |
+|---|---|---|
+| `PYTHON=python sh scripts/host/test-sources.sh`; `OSE_BASH='C:/Program Files/Git/bin/bash.exe' python -I -m unittest discover -s tests/host -v` | 0,0 | **197/197 passed, no skips**, including prior retention/redaction/exception and new publication regressions |
+| `python -I scripts/export/export.py --out artifacts/standalone --version 0.2.4` | 0 | Fresh export from af84a3c24729358039c3a450fd68a53036a63b80;55 copied+7generated; all62 hashes verified, publisher included; no Git/task/status data copied |
+| Same source-fetch/host suite in standalone | 0,0 | **131 passed/four deliberate OSE-only skips**,135 total |
+| `python -I artifacts/evidence/review-ose-014-r7/export-author-audit.py` | 0 | Export62/62 and author13/13 hashes match; author manifest SHA256 6a634a8997eb923f2c7e53548acf719c2ef0dd3eff2ac56b1809d96da31caf0b |
+| `python -I artifacts/evidence/review-ose-014-r7/normal-redaction-audit.py` | 0 | Three original cold logs/six replacements, idempotent and byte-identical to earlier sanitized copies; all206 cold-review evidence hashes unchanged; raw inputs read only in memory |
+| `sh artifacts/evidence/review-ose-014-r7/unsealed-export.sh` | 0 | Actual exportRC1; no raw log copied to host; `unsealed-export-results.json` |
+| `sh artifacts/evidence/review-ose-014-r7/unsealed-retry.sh` | 0 | Actual exports1 then0; source seal verified before retry, host copy clean and complete; `unsealed-retry-results.json` |
+
+The two Docker probes used only synthetic file trees in previously nonexistent leased volumes `ose-review-014-r7-unsealed` and `ose-review-014-r7-unsealed-retry`. Reviewer-only tag mapping selected the prior cold-built pinned Hercules helper image for file operations; no emulator or real guest was run. Both volumes are removed, no containers are running and no leases remain. Probe credentials are synthetic; new real-log outputs are sanitized. Pre-fix `.rejected` copies can contain raw text and remain private local material as documented. No product source change, pin/dependency change, repeated full Sysgen/bootstrap, main merge, push or publication. Prior cold evidence and its documented one-recovery result remain accepted; K14-IO1 stays open with the coordinator. Human M0a/ADR decisions and repository/licence/publication decisions are separate; no new OSE-specific work is authorized by this review.
+
+Final `python -I scripts/check_repo.py` and `git diff --check`: RC0. Reviewer evidence manifest `artifacts/evidence/review-ose-014-r7/REVIEW-SHA256SUMS`:51 files, SHA256 `cc89d391f6d3341c7cc3fa861821aa2d7b890accbbf45ce700cde9a5c225ea77`.
