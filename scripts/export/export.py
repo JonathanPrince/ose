@@ -32,14 +32,27 @@ FORBIDDEN = ("artifacts/", "tasks/", ".claude/", "docs/status.md")
 # (R14-2). The key matches in any case, with optional whitespace and a quote after it:
 #  - quoted: 'X' or "X" is a literal unless it starts like a variable or template
 #    ({ $ & < %): PASSWORD='TESTPW', password = "secret", "password": "x";
-#  - unquoted: a literal when it has MVS password form (1-8 of A-Z 0-9 @ # $, not
-#    starting with $ or &) and is not followed by an identifier character, so that
-#    PASSWORD=TESTPW and password=TESTPW fail but password=pw, PASSWORD=&PASS,
-#    PASSWORD={pw}, password = self.get() and the prose "PASSWORD= ARE" pass.
+#  - unquoted, with or without whitespace around = or : (R14-2 round 2): a literal
+#    when it has MVS password form (1-8 of A-Z 0-9 @ # $, not starting with $ or &)
+#    and is not followed by an identifier character, so that PASSWORD=TESTPW,
+#    password = TESTPW and password: TESTPW fail, but password=pw, PASSWORD=&PASS,
+#    PASSWORD={pw} and password = self.get() pass;
+#  - in configuration files (CONFIG_SUFFIXES), any unquoted value that is not a
+#    variable or template, in any case: password = testpw fails there too.
 _KEY = r"(?i:password)['\"]?"
 PASSWORD_RX = re.compile(
     _KEY + r"\s*[=:]\s*(['\"])(?![{$&<%])[^'\"\s{}<>|()]{1,64}\1"
-    r"|" + _KEY + r"=(?!PASS\b)(?![$&])[A-Z0-9@#$]{1,8}(?![\w.(\[{])")
+    r"|" + _KEY + r"[ \t]*[=:][ \t]*(?!PASS\b)(?![$&])[A-Z0-9@#$]{1,8}(?![\w.(\[{])")
+CONFIG_SUFFIXES = (".ini", ".conf", ".cfg", ".cnf", ".toml", ".yaml", ".yml", ".env", ".properties")
+CONFIG_PASSWORD_RX = re.compile(r"(?im)^[ \t]*[\w.-]*password[\w.-]*[ \t]*[=:][ \t]*(?![{$&<%'\"])\S+")
+
+
+def credential(path: str, text: str):
+    """The first literal-looking credential in text, or None."""
+    m = PASSWORD_RX.search(text)
+    if not m and (path.lower().endswith(CONFIG_SUFFIXES) or Path(path).name.lower() == ".env"):
+        m = CONFIG_PASSWORD_RX.search(text)
+    return m
 
 
 class ExportError(Exception):
@@ -206,7 +219,7 @@ def export(out: Path, name: str, version: str, allow_dirty: bool) -> dict:
     }
     # every file, copied or generated, is scanned before anything is written
     for f, text in [*((f, b.decode("utf-8", errors="replace")) for f, b in content.items()), *generated.items()]:
-        m = PASSWORD_RX.search(text)
+        m = credential(f, text)
         if m:
             raise ExportError(f"{f}: looks like a credential: {m.group(0)}")
     if out.exists():

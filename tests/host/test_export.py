@@ -25,27 +25,46 @@ class Scanner(unittest.TestCase):
                   # R14-2: quoted variables/templates, code identifiers, prose
                   "PASSWORD='{pw}'", 'password = "$GUEST_PASS"', "PASSWORD='&PASS'", 'password="%s"',
                   "password=pw)", "password = self.get_rakf_admin()", "password=args.password",
-                  "//* USER= AND PASSWORD= ARE FILLED IN", "PASSWORD=`", "PASSWORD=PASS"):
+                  "password = pw", "password: str", "//* USER AND PASSWORD ARE FILLED IN", "PASSWORD=`",
+                  "PASSWORD=PASS"):
             self.assertFalse(ex.PASSWORD_RX.search(s), s)
 
     def test_R14_2_quoted_and_case_varied_literals_are_caught(self):
         for s in ("// PASSWORD='TESTPW'", '// PASSWORD="TESTPW"', "password=TESTPW", "Password=TESTPW",
                   "password = 'testpw'", 'password: "s3cret!"', '"password": "TESTPW"', "PASSWORD = 'TESTPW'",
-                  "pAsSwOrD='TestPw1'", "PASSWORD=TESTPW,"):
+                  "pAsSwOrD='TestPw1'", "PASSWORD=TESTPW,",
+                  "password = TESTPW", "password: TESTPW", "PASSWORD = TESTPW", "password\t=\tTESTPW"):
             self.assertTrue(ex.PASSWORD_RX.search(s), s)
+
+    def test_R14_2_config_files_refuse_any_unquoted_literal(self):
+        for f, s in (("a.ini", "password = testpw"), ("b.conf", "db_password=hunter2"), (".env", "PASSWORD=x9"),
+                     ("c.yml", "  password: s3cret"), ("d.properties", "guest.password = abc")):
+            self.assertTrue(ex.credential(f, s), (f, s))
+        for f, s in (("a.ini", "password = ${GUEST_PASS}"), ("a.ini", "password ="), ("a.ini", "password = {pw}"),
+                     ("a.ini", "# no password here"), ("x.py", "password = pw")):
+            self.assertFalse(ex.credential(f, s), (f, s))
 
     def test_R14_2_export_refuses_before_writing(self):
         """A committed fixture repository per credential form: export fails, nothing is written."""
         import subprocess
-        for form in ("// PASSWORD=TESTPW", "// PASSWORD='TESTPW'", '// PASSWORD="TESTPW"', "// password=TESTPW"):
+        fixtures = [("example.jcl", "//J JOB 1\n" + form + "\n") for form in
+                    ("// PASSWORD=TESTPW", "// PASSWORD='TESTPW'", '// PASSWORD="TESTPW"', "// password=TESTPW")]
+        fixtures += [  # R14-2 round 2: unquoted with whitespace; config files in any case
+            ("runtime.ini", "[runtime]\npassword = TESTPW\n"),
+            ("runtime.ini", "[runtime]\npassword = testpw\n"),
+            ("guest.yaml", "guest:\n  password: testpw\n"),
+            ("example.jcl", "//J JOB 1\n// PASSWORD = TESTPW\n"),
+        ]
+        for fname, body in fixtures:
+            form = f"{fname}: {body!r}"
             tmp = Path(tempfile.mkdtemp())
             self.addCleanup(shutil.rmtree, tmp, True)
             src = tmp / "src"
             (src / "upstream/debian").mkdir(parents=True)
             shutil.copy(ROOT / "dependencies.lock.json", src)
             shutil.copy(ROOT / "upstream/debian/packages.lock.json", src / "upstream/debian")
-            (src / "example.jcl").write_text("//J JOB 1\n" + form + "\n")
-            (tmp / "files.txt").write_text("example.jcl\n")
+            (src / fname).write_text(body)
+            (tmp / "files.txt").write_text(fname + "\n")
             for cmd in (["init", "-q"], ["add", "-A"],
                         ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "f"]):
                 subprocess.run(["git", "-C", str(src), *cmd], check=True, capture_output=True)
