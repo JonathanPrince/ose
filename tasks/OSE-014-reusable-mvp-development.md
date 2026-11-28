@@ -1,5 +1,5 @@
 # OSE-014 — Reusable MVP development platform, export and M0a gate
-Status: VERIFIED (human M0a acceptance 2026-11-28; ADR-0007/0008 accepted; mvp-dev 1.0.0 publication authorized; K14-IO1 deferred)
+Status: MERGED (VERIFIED; human M0a acceptance 2026-11-28; ADR-0007/0008 accepted; published as mvp-dev v1.0.0; K14-IO1 deferred)
 Milestone: M0a (first deliverable, spec §5.1)
 Dependencies: OSE-009 VERIFIED or MERGED; accepted inventory, pins and build/deploy/toolchain baseline (OSE-002, OSE-003, OSE-004, OSE-012, OSE-013). No OSE-010/006/007/008 dependency.
 Owner: coordinator session (standard tier)
@@ -468,3 +468,16 @@ The human accepted M0a, ADR-0007 and ADR-0008 (Status lines set to Accepted by t
 Export changes for publication: `scripts/export/export.py` default name `mvp-dev`, `REPO_URL`, generated `LICENSE` (MIT) and README text for the published repository; `tests/host/test_export.py` checks both. Cut-over steps 3–6 (ADR-0008 decision 4) are tasked as OSE-015; until that is done, phase A applies (fixes are made in OSE and released to mvp-dev under a new version).
 
 The MVP upstream issue is the human's to follow up; the draft was not posted by the agent.
+
+### Publication — 2026-11-28
+
+| Command | RC | Result |
+|---|---|---|
+| OSE host suite at the pre-export tree | 0 | 197 tests OK |
+| `check_repo.py`; `git diff --check` | 0; 0 | OK |
+| `export.py --version 1.0.0` from `708ff6ad4a22` | 0 | 55 files + 8 generated (now with `LICENSE`) |
+| in the export: `test-sources.sh`, host suite | 0, 0 | 135 tests OK, 4 deliberate OSE-only skips |
+| manifest check of the committed tree | 0 | 64 tracked files = manifest; every committed blob matches its sha256; no email, local path or cache file tracked |
+| push to https://github.com/JonathanPrince/mvp-dev | 0 | `main` = `f26b91ceccf5`, annotated tag `v1.0.0` (`fd6e781f705f`) |
+
+The release commit uses the maintainer's GitHub noreply address, not a personal email, and was made with `core.autocrlf=false` so the published bytes match `MANIFEST.json`. The suite output is kept locally in `artifacts/evidence/ose-014/publish/`. Next: OSE-015 (cut-over steps 3–6), then M0b (OSE-006/007/008).
