@@ -22,9 +22,9 @@ Merged to main after independent review (2026-11-26):
 |---|---|---|
 | Pinned host/guest builds; repeated IPL/JES/TSO; reproducible HELLO deploy and runtime | 002, 003, 004, 012, 013 | accepted baseline evidence retained; independent clean-checkout platform repeat still required by 014 |
 | Generic leases, isolated ports/volumes, snapshot/restore and corruption rejection | 009 | met: 6f13967 VERIFIED; all six findings closed; independent 15-check recovery repeat passes |
-| Package configuration and shared harness; real MVP package install/runtime/recovery | 014 | independent normal workflow passes; R14-1 negative verification gap open |
+| Package configuration and shared harness; real MVP package install/runtime/recovery | 014 | independent normal workflow passes; R14-1 negative verification gap closed at cd12962 |
 | Second independent example through unchanged shared harness | 014 | independently built/installed/run/recovered HELLOC and TALLY through one standalone harness |
-| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | export/build tests pass; R14-2..R14-5 open; no publication authorization |
+| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | R14-3/4/5 closed at cd12962; R14-2 unquoted whitespace credential bypass remains; ADR-0008 plan Proposed; cold-bootstrap repeat pending; no publication authorization |
 | Independent review and human M0a acceptance | 014 | pending; required before new OSE-specific work |
 
 ## M0b OSE gate → owning tasks (after M0a)
@@ -164,3 +164,9 @@ Reviewed bf08b98 on `review/OSE-014-r1`: changes requested R14-1..R14-5 (absence
 - R14-5: ADR-0008 (Proposed): semantic versioning; OSE canonical until cut-over, then the platform repository, with OSE vendoring pinned releases checked against the release manifest.
 
 Results: OSE host 177/177 pass; guest e2e RC 0 (10/10 results, 48/48 checks); export 0.2.0 host tests 112 pass, 4 OSE-only skips. Evidence: `artifacts/evidence/ose-014/r14-rework/`. A cold bootstrap from the export was not rerun. Re-review and the human's M0a acceptance are open. No merge or push.
+
+## OSE-014 focused independent re-review — 2026-11-28
+
+Reviewed cd12962 (fixes d6c6db9) on `review/OSE-014-r2`: **changes requested, R14-2 remains open**. The four original credential probes now refuse, but a committed valid INI fixture `password = TESTPW` still exports its literal credential unchanged; unquoted whitespace handling is missing at export.py:42. R14-1/3/4/5 closed: failed DB reads fail absence; compiler apt uses the locked snapshot; generic build selects DIR; ADR-0008 supplies the version/canonical ownership/OSE consumption plan (Proposed).
+
+Independent OSE host177/177 pass; standalone112 pass/4 deliberate OSE-only skips. Clean export0.2.0 hashes60/60 and author rework hashes27/27 match. Fresh standalone toolchain/libc/two-package builds pass; both package manifests and all12 hashed files match author output. Full standalone MVP install/batch/TSO/repeat-install/restore/absence passes, RC0, 10/10 RESULT and48/48 CHECK; all four guest result jobs independently audited. Own disposable reviewer volume retained stopped, no containers or actual tool leases, no actual passwords found in retained evidence. No new full Hercules/Sysgen cold bootstrap; that independent gate plus human M0a/ADR decisions remain open. See OSE-014 card and `artifacts/evidence/review-ose-014-r2/` for the remaining repro, commands and evidence. No implementation changes, merge, push or publication.
