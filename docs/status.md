@@ -20,11 +20,11 @@ Merged to main after independent review (2026-11-26):
 
 | Gate criterion | Tasks | Evidence/state |
 |---|---|---|
-| Pinned host/guest builds; repeated IPL/JES/TSO; reproducible HELLO deploy and runtime | 002, 003, 004, 012, 013 | accepted baseline evidence retained; independent clean-checkout platform repeat still required by 014 |
+| Pinned host/guest builds; repeated IPL/JES/TSO; reproducible HELLO deploy and runtime | 002, 003, 004, 012, 013, 014 | independent cold export0.2.1 rebuild/runtime repeat completed; one documented Sysgen recovery required; K14-IO1 tracked |
 | Generic leases, isolated ports/volumes, snapshot/restore and corruption rejection | 009 | met: 6f13967 VERIFIED; all six findings closed; independent 15-check recovery repeat passes |
 | Package configuration and shared harness; real MVP package install/runtime/recovery | 014 | independent normal workflow passes; R14-1 negative verification gap closed at cd12962 |
 | Second independent example through unchanged shared harness | 014 | independently built/installed/run/recovered HELLOC and TALLY through one standalone harness |
-| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | all R14 findings closed at d0cd0eb; ADR-0008 plan Proposed; independent cold-bootstrap repeat pending; no publication authorization |
+| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | R14-1..5 closed; cold workflow completed; new R14-6 evidence retention/R14-7 password redaction open; ADR-0008 Proposed; no publication authorization |
 | Independent review and human M0a acceptance | 014 | pending; required before new OSE-specific work |
 
 ## M0b OSE gate → owning tasks (after M0a)
@@ -178,3 +178,11 @@ Independent OSE host177/177 pass; standalone112 pass/4 deliberate OSE-only skips
 ## OSE-014 R14-2 focused acceptance — 2026-11-28
 
 `d0cd0eb` (fix a6f6b12) independently re-reviewed on `review/OSE-014-r3`: R14-2 closed, no new findings; all five R14 findings now closed. Exact prior committed INI bypass and four original credential probes refuse; 11 export tests and seven card-deck tests pass. Fresh export0.2.1 from d0cd0eb has all60 hashes verified; author evidence4/4 and retained prior reviewer evidence308/308 match. Smoke JCL changes only a comment. No new full host/build/guest runs; prior independent package/runtime/recovery evidence retained. OSE-014 stays REVIEW: independent cold-bootstrap and human M0a/ADR acceptance remain pending. No guest mutation, merge, push or publication. See task card and `artifacts/evidence/review-ose-014-r3/`.
+
+## OSE-014 independent cold bootstrap — 2026-11-28
+
+Fresh standalone export0.2.1 from d0cd0eb fully rebuilt, with empty caches/new volumes and three fresh Docker aliases built using --no-cache. Hercules293/293, SDK host112pass/4 OSE-only skips, compiler/libc/two packages pass; all12 package hashes reproduce. Sysgen first strict attempt failedRC20 after1960s at ZUM0008 APPLY0016 (IEBCOPY SMPPTS program-check I/O error). Failed state/evidence preserved under hashes. One documented restore of the pre-usermod backup and retry reapplied all63 usermods and completedRC0 in1854s; before/after pins identical. Cause of the original I/O failure unresolved, coordinator follow-up K14-IO1. This is not first-attempt success.
+
+New build passed two cold IPLs7/8s, clean shutdowns, JES0000/0004, non-admin TSO, fresh baseline snapshot and wrong-pin rejection before install. The full MVP two-example build/install/batch/TSO/repeat-install/restore/absence workflow passedRC0,10/10 RESULT and48/48 CHECK; source/guest/job/hash evidence independently audited. No old guest/snapshot or compiled project layer was reused; pinned Debian base image/in-tree Hercules libraries are the declared inputs.
+
+**Changes requested, new R14-6/R14-7:** Sysgen reruns overwrite prior default output/summary/checksums (manual reviewer preservation prevented loss), and upstream DEBUG logs containing actual default credentials are exported unredacted. Three raw log files are kept local and excluded from the shareable reviewer manifest; separately redacted copies and provenance hashes retained. No password values displayed or committed. Both findings must close before M0a; human gate/ADR decisions remain pending. Preserve the passing cold result for focused evidence-only rework. All containers stopped/leases released; own reference/test/forensic volumes retained. See OSE-014 card and `artifacts/evidence/review-ose-014-cold/`. No implementation changes, main merge, push or publication.
