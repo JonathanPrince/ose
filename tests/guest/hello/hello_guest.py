@@ -32,48 +32,25 @@ from pathlib import Path
 
 LIB = Path("/ose/scripts/lib")
 JCL = Path("/ose/jcl/hello")
-CODEPAGE = "cp037"
-CARD = 80
-DLM_CANDIDATES = ["@@", "$$", "##"] + [a + b for a in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" for b in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
 HELLO_LINE = re.compile(r"^\s*OSE-004 HELLO RC=(\d+)\s*$")
-JOB_TIMEOUT = 600
 
 
-def load(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+# ------------------------------------------------------------------ shared helpers
+# Moved to scripts/lib/guestjob.py (OSE-014); bound here under their old names, so
+# this driver and its tests are unchanged. Found relative to this file, so it
+# works in the container (/ose) and on the host.
+_gj_spec = importlib.util.spec_from_file_location(
+    "guestjob", Path(__file__).resolve().parents[3] / "scripts" / "lib" / "guestjob.py")
+guestjob = importlib.util.module_from_spec(_gj_spec)
+_gj_spec.loader.exec_module(guestjob)
+load, fill, jcl_cards, choose_dlm = guestjob.load, guestjob.fill, guestjob.jcl_cards, guestjob.choose_dlm
+submit_ebcdic, printer_text, job_failures, run_job = (guestjob.submit_ebcdic, guestjob.printer_text,
+                                                      guestjob.job_failures, guestjob.run_job)
+CODEPAGE, CARD, DLM_CANDIDATES, JOB_TIMEOUT = (guestjob.CODEPAGE, guestjob.CARD, guestjob.DLM_CANDIDATES,
+                                               guestjob.JOB_TIMEOUT)
 
 
 # ------------------------------------------------------------------ decks
-def fill(template: str, values: dict) -> str:
-    for k, v in values.items():
-        template = template.replace("{" + k + "}", v)
-    left = re.findall(r"\{[A-Z]+\}", template)
-    if left:
-        raise ValueError(f"unfilled placeholders {left}")
-    return template
-
-
-def jcl_cards(text: str) -> list:
-    cards = []
-    for n, line in enumerate(text.rstrip("\n").split("\n"), 1):
-        line = line.rstrip()
-        if len(line) > CARD or (line.startswith("//") and not line.startswith("//*") and len(line) > 71):
-            raise ValueError(f"JCL line {n} too long: {line!r}")
-        cards.append(line.ljust(CARD).encode(CODEPAGE))
-    return cards
-
-
-def choose_dlm(records) -> str:
-    starts = {bytes(r[:2]) for r in records}
-    for c in DLM_CANDIDATES:
-        if c.encode(CODEPAGE) not in starts:
-            return c
-    raise ValueError("no usable DLM")
-
-
 TARGET_DELETE = "  DELETE {HLQ}.OSE.LOAD NONVSAM SCRATCH PURGE\n"
 
 
@@ -101,47 +78,7 @@ def text_deck(name: str, values: dict) -> bytes:
     return b"".join(jcl_cards(fill((JCL / name).read_text(encoding="ascii"), values)))
 
 
-def submit_ebcdic(data: bytes, port=3506):
-    with socket.create_connection(("127.0.0.1", port), timeout=30) as s:
-        s.sendall(data)
-
-
 # ------------------------------------------------------------------ spool
-def printer_text(mvsce: Path) -> str:
-    p = mvsce / "printers" / "prt00e.txt"
-    return p.read_text(encoding="latin-1").replace("\f", "\n") if p.exists() else ""
-
-
-def job_failures(text: str, job: str) -> list:
-    """JCL errors and ABENDs of the job, from its allocation messages."""
-    rx = re.compile(rf"(IEF452I\s+{re.escape(job)}\b.*|IEF450I\s+{re.escape(job)}\b.*ABEND.*|"
-                    rf"IEF453I\s+{re.escape(job)}\b.*)")
-    return [m.group(0).strip() for m in rx.finditer(text)]
-
-
-def run_job(mod, h, mvsce, job, deck, steps, result):
-    """Submit, wait for $HASP395, then wait until every step's IEF142I is in the spool."""
-    submit_ebcdic(deck)
-    print(f"submitted {job} ({len(deck) // CARD} cards)")
-    ended = h.wait(rf"\$HASP395\s+{re.escape(job)}\s+ENDED", JOB_TIMEOUT)
-    rcs, text = [], ""
-    for _ in range(90):                 # the printer writes after the job ends
-        text = printer_text(mvsce)
-        rcs = mod.step_rcs(mvsce / "printers" / "prt00e.txt", job)
-        if len(rcs) >= len(steps) or job_failures(text, job):
-            break
-        time.sleep(2)
-    got = dict(rcs)
-    fails = job_failures(text, job)
-    checks = {s: (got.get(s) == code) for s, code in steps.items()}
-    result[job] = {"ended": ended, "step_rcs": rcs, "expected": steps, "failures": fails, "checks": checks}
-    for s, code in steps.items():
-        print(f"{job}: step {s} expected {code} got {got.get(s)} {'ok' if checks[s] else 'MISMATCH'}")
-    for f in fails:
-        print(f"{job}: {f}")
-    return all(checks.values()) and not fails, text
-
-
 def members_listed(text: str, dsn: str) -> list:
     """Member names under --MEMBERS-- following the LISTDS header line for dsn."""
     lines = [l.rstrip() for l in text.split("\n")]

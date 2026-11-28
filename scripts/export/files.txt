@@ -1,0 +1,67 @@
+# OSE-014 extraction file set: the reusable MVS/CE MVP package development platform.
+# One repository-relative path per line, copied byte for byte to the same path in
+# the export. No globs, so every file in the export is listed and reviewed here.
+# Excluded on purpose: OSE task cards, status, OSE-specific drivers (deploy.sh,
+# audit-listing.sh, hello_guest, run_listing), OSE research and ADRs other than the
+# platform's, every artifact (caches, images, guest volumes, evidence, credentials).
+
+.gitattributes
+dependencies.lock.json
+upstream/README.md
+upstream/sysgen/MANIFEST.md
+upstream/sysgen/patches/0001-pin-mvp-and-rakf-commits.patch
+upstream/mvp/MANIFEST.md
+upstream/mvp/patches/0001-offline-update-without-git-pull.patch
+upstream/debian/packages.lock.json
+
+scripts/build.sh
+scripts/doctor.sh
+scripts/sysgen.sh
+scripts/smoke.sh
+scripts/pkg-guest.sh
+scripts/host/hercules-image.sh
+scripts/host/test-sources.sh
+scripts/lib/common.sh
+scripts/lib/pins.py
+scripts/lib/publish-runs.sh
+scripts/lib/redact_evidence.py
+scripts/lib/sysgen-in-container.sh
+scripts/lib/mvs-smoke.py
+scripts/lib/tso-smoke.py
+scripts/lib/debpins.py
+scripts/lib/guestjob.py
+scripts/lib/pkgxmit.py
+scripts/guest/guest.py
+scripts/guest/mvp_guest.py
+scripts/pkg/pkg.py
+scripts/pkg/install.jcl
+jcl/smoke/jes2-smoke.jcl
+
+# example 1 builds src/utils/hello/hello.c (also the `build.sh hello` target)
+src/utils/hello/hello.c
+examples/mvp-hello/package.ini
+examples/mvp-tally/package.ini
+examples/mvp-tally/src/tally.c
+
+tests/host/test_pins.py
+tests/host/test_harness.py
+tests/host/test_guest_harness.py
+tests/host/test_pkgxmit.py
+tests/host/test_pkg.py
+tests/host/test_mvp_patch.py
+tests/integration/harness/recovery.sh
+tests/integration/harness/marker.py
+tests/integration/harness/restore_faults_in_image.py
+tests/integration/mvp/mvp_e2e.sh
+
+docs/runbooks/build-host.md
+docs/runbooks/sysgen-and-ipl.md
+docs/runbooks/guest-lease-snapshot-restore.md
+docs/runbooks/mvp-package-development.md
+docs/research/2026-11-27-mvp-package-workflow.md
+docs/adr/0003-m0-build-host.md
+docs/adr/0004-dependency-pinning.md
+docs/adr/0005-pins-for-components-sysgen-does-not-pin.md
+docs/adr/0006-hercules-direct-build-and-debian-package-pins.md
+docs/adr/0007-mvp-package-workflow-for-the-platform.md
+docs/adr/0008-platform-version-and-ose-consumption.md

@@ -3,7 +3,7 @@
 # it by scripts/doctor.sh, so a lock change that is not mirrored here fails.
 
 ROOT=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
-CACHE="$ROOT/artifacts/cache/src"
+CACHE="${OSE_CACHE_DIR:-$ROOT/artifacts/cache/src}"   # source clones; tests point this elsewhere
 EVID="${OSE003_EVIDENCE_DIR:-$ROOT/artifacts/evidence/ose-003}"   # tests point this elsewhere
 
 IMAGE_BASE="debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"  # ADR-0003, as OSE-004
@@ -81,6 +81,16 @@ EOF
 creds() {
     MSYS_NO_PATHCONV=1 docker run --rm -v "$DASD_VOLUME:/work:ro" "$HERC_IMAGE" \
         awk '$1 == "MVSCE02" {print $1, $2}' /work/sysgen/users.conf
+}
+# The ADMIN user that installs MVP packages (OSE-014, ADR-0007 decision 2): MVSCE01,
+# group ADMIN in users.conf. Exported for guest_run as GUEST_ADMIN_USER/_PASS.
+admin_creds() {
+    line=$(MSYS_NO_PATHCONV=1 docker run --rm -v "$DASD_VOLUME:/work:ro" "$HERC_IMAGE" \
+        awk '$1 == "MVSCE01" && $NF == "ADMIN" {print $1, $2}' /work/sysgen/users.conf) || return 1
+    GUEST_ADMIN_USER=${line%% *}; GUEST_ADMIN_PASS=${line#* }
+    [ -n "$GUEST_ADMIN_USER" ] && [ -n "$GUEST_ADMIN_PASS" ] && [ "$GUEST_ADMIN_USER" != "$GUEST_ADMIN_PASS" ] \
+        || { echo "no ADMIN user MVSCE01 in users.conf" >&2; return 1; }
+    export GUEST_ADMIN_USER GUEST_ADMIN_PASS
 }
 
 # --- OSE-009 guest leases and isolation ---------------------------------------
@@ -198,6 +208,7 @@ guest_run() {
     # shellcheck disable=SC2046
     MSYS_NO_PATHCONV=1 docker run -d --name "$NAME" --user 1000:1000 $(guest_labels) $(guest_ports) \
         -e GUEST_USER="$u" -e GUEST_PASS="$p" \
+        -e GUEST_ADMIN_USER="${GUEST_ADMIN_USER:-}" -e GUEST_ADMIN_PASS="${GUEST_ADMIN_PASS:-}" \
         -v "$(hostpath "$ROOT"):/ose:ro" -v "$DASD_VOLUME:/work" -w /work/sysgen/MVSCE "$TOOLS_IMAGE" \
         sh -c '[ ! -e "$0" ] && mkdir -p "$0" && s=$1 && shift && exec python3 -I "$s" --evidence "$0" "$@"' \
         "$GUEST_EV/$mode" "$script" "$@" >/dev/null
@@ -208,7 +219,8 @@ guest_run() {
         log "EVIDENCE: docker logs failed; container $NAME kept"; return 1
     fi
     docker rm "$NAME" >/dev/null 2>&1 || true
-    sed "s/$p/<redacted>/g" "$OUT/$mode/console.txt" > "$OUT/$mode/console.tmp" && mv "$OUT/$mode/console.tmp" "$OUT/$mode/console.txt"
+    sed -e "s/$p/<redacted>/g" ${GUEST_ADMIN_PASS:+-e "s/$GUEST_ADMIN_PASS/<redacted>/g"} \
+        "$OUT/$mode/console.txt" > "$OUT/$mode/console.tmp" && mv "$OUT/$mode/console.tmp" "$OUT/$mode/console.txt"
     cat "$OUT/$mode/console.txt"
     export_evidence "$mode" || return 1
     return "$rc"

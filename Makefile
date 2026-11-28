@@ -36,7 +36,9 @@ deploy:
 	sh scripts/deploy.sh deploy
 test-guest:    ; $(call notyet,OSE-014 generic platform; OSE-006 after M0a)
 test-security: ; $(call notyet,OSE-007 (plan only in M0b))
-package:       ; $(call notyet,OSE-014 generic MVP packaging in M0a; OSE distribution in M5)
+# OSE-014: an MVP package from DIR/package.ini (make package DIR=examples/mvp-tally)
+package:
+	sh scripts/build.sh package $(DIR)
 # OSE-009 guest harness (scripts/guest/guest.py; runbook guest-lease-snapshot-restore)
 #   make restore DASD_VOLUME=v SNAPSHOT=name OSE_LEASE_TOKEN=token   (verifies, then restores)
 restore:

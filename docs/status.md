@@ -20,12 +20,12 @@ Merged to main after independent review (2026-11-26):
 
 | Gate criterion | Tasks | Evidence/state |
 |---|---|---|
-| Pinned host/guest builds; repeated IPL/JES/TSO; reproducible HELLO deploy and runtime | 002, 003, 004, 012, 013 | accepted baseline evidence retained; independent clean-checkout platform repeat still required by 014 |
+| Pinned host/guest builds; repeated IPL/JES/TSO; reproducible HELLO deploy and runtime | 002, 003, 004, 012, 013, 014 | independent cold export0.2.1 rebuild/runtime repeat completed; one documented Sysgen recovery required; K14-IO1 tracked |
 | Generic leases, isolated ports/volumes, snapshot/restore and corruption rejection | 009 | met: 6f13967 VERIFIED; all six findings closed; independent 15-check recovery repeat passes |
-| Package configuration and shared harness; real MVP package install/runtime/recovery | 014 | BACKLOG, waits for 009; XMIT RECEIVE alone is insufficient |
-| Second independent example through unchanged shared harness | 014 | not run |
-| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | not run; no publication authorization implied |
-| Independent review and human M0a acceptance | 014 | pending; required before new OSE-specific work |
+| Package configuration and shared harness; real MVP package install/runtime/recovery | 014 | independent normal workflow passes; R14-1 negative verification gap closed at cd12962 |
+| Second independent example through unchanged shared harness | 014 | independently built/installed/run/recovered HELLOC and TALLY through one standalone harness |
+| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | accepted; R14-1..8 closed; ADR-0007/0008 Accepted; published as mvp-dev v1.0.0 (MIT, `f26b91c`); cut-over steps 3–6 in OSE-016 |
+| Independent review and human M0a acceptance | 014 | independent review accepted (1d1bd3f); human M0a acceptance 2026-11-28 |
 
 ## M0b OSE gate → owning tasks (after M0a)
 
@@ -53,7 +53,8 @@ Merged to main after independent review (2026-11-26):
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
 | OSE-012 | C subset and libc POSIX inventory | MERGED (VERIFIED, static inventory and compile probes) | economy, standard review | — |
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
-| OSE-014 | Reusable MVP platform and M0a export gate | BACKLOG (after 009; before OSE-specific work) | standard + independent/human gate | — |
+| OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
+| OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | BACKLOG | standard | coordinator |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
@@ -145,3 +146,79 @@ Reviewed dc83bd5 on `review/OSE-009-r1`: changes requested R09-1..R09-6 (negativ
 ## OSE-009 independent re-review — 2026-11-27
 
 6f13967 VERIFIED on `review/OSE-009-r2`: all six findings closed, no new findings. Full Windows host suite RC0 (117 passed/9 skipped), prior independent fault reproductions now pass, pinned-image restore cases return expected 0/7/7/8, and full real recovery repeat RC0 with all 15 checks passing. Live container labels matched own lease tokens. Author rework/recovery and prior reviewer manifests all match. No running containers or actual tool leases; manual review lease released; own reviewer guests retained stopped. Reviewed tool protocol replaces the manual ledger through human integration; tasks/README.md updated accordingly. OSE-014 next, M0a still open. No merge or push.
+
+## OSE-014 standalone export validation — 2026-11-27
+
+The first export (0.1.0, a7dcdd7) failed at sysgen. A host test had written an empty `.git` into the real source cache; fixed in 13bf9cc. The second export (0.1.1, 13bf9cc) was validated from scratch, inside the exported tree only, with RC 0 at every step: host tests, toolchain, libc, both packages, the Hercules image, doctor, a full sysgen, a leased snapshot, and the two-example e2e (10/10 results, 38/38 checks). Every package file is byte-identical to OSE's build. The export skipped 13 cache-dependent host tests; that is fixed in ce332cd (`make test-sources`), and in a 0.1.2 export 106 of 110 host tests now run and pass (the 4 skips are OSE-only audit tests). Evidence: `artifacts/evidence/ose-014/export-validation/`. Open: independent review, the licence and provenance review, and the human's M0a acceptance, plus the open decisions on ADR-0007 and on export destination and publication. No merge, push or publication.
+
+## OSE-014 independent review — 2026-11-27
+
+Reviewed bf08b98 on `review/OSE-014-r1`: changes requested R14-1..R14-5 (absence test accepts a failed DB read; export credential guard misses quoted/lowercase literals; toolchain apt uses live mirrors; generic build defaults to fixed HELLO; required version/OSE consumption plan absent). Independent positive standalone toolchain/libc/two-package builds and full MVP install/runtime/recovery pass (10/10 RESULT, 38/38 CHECK); all 12 package-file hashes match author output. OSE host169/169 pass; standalone106 pass/4 OSE-only skips. Export manifest52+7 hashes and author evidence40+12 hashes verified. New full Sysgen-from-export cold repeat not run; existing independent baseline used. All guest containers stopped, no actual tool leases, own reviewer volume retained stopped. M0a not accepted; ADR-0007 and human gate/publication decisions remain pending. See card for repros, evidence and scope. No merge/push/outreach.
+
+## OSE-014 rework R14-1..R14-5 — 2026-11-27
+
+`d6c6db9`: all five findings addressed with regression tests.
+- R14-1: absence and every verification job now need a clean job (no JCL error or ABEND), with LIST and DB both 0000.
+- R14-2: case- and quote-aware credential guard, also over generated files, with nothing written on refusal.
+- R14-3: toolchain image apt reads only the locked snapshot; the rebuild gave identical versions and hashes.
+- R14-4: the exported `make build DIR=…` builds the chosen package project; HELLO is `make hello`.
+- R14-5: ADR-0008 (Proposed): semantic versioning; OSE canonical until cut-over, then the platform repository, with OSE vendoring pinned releases checked against the release manifest.
+
+Results: OSE host 177/177 pass; guest e2e RC 0 (10/10 results, 48/48 checks); export 0.2.0 host tests 112 pass, 4 OSE-only skips. Evidence: `artifacts/evidence/ose-014/r14-rework/`. A cold bootstrap from the export was not rerun. Re-review and the human's M0a acceptance are open. No merge or push.
+
+## OSE-014 focused independent re-review — 2026-11-28
+
+Reviewed cd12962 (fixes d6c6db9) on `review/OSE-014-r2`: **changes requested, R14-2 remains open**. The four original credential probes now refuse, but a committed valid INI fixture `password = TESTPW` still exports its literal credential unchanged; unquoted whitespace handling is missing at export.py:42. R14-1/3/4/5 closed: failed DB reads fail absence; compiler apt uses the locked snapshot; generic build selects DIR; ADR-0008 supplies the version/canonical ownership/OSE consumption plan (Proposed).
+
+Independent OSE host177/177 pass; standalone112 pass/4 deliberate OSE-only skips. Clean export0.2.0 hashes60/60 and author rework hashes27/27 match. Fresh standalone toolchain/libc/two-package builds pass; both package manifests and all12 hashed files match author output. Full standalone MVP install/batch/TSO/repeat-install/restore/absence passes, RC0, 10/10 RESULT and48/48 CHECK; all four guest result jobs independently audited. Own disposable reviewer volume retained stopped, no containers or actual tool leases, no actual passwords found in retained evidence. No new full Hercules/Sysgen cold bootstrap; that independent gate plus human M0a/ADR decisions remain open. See OSE-014 card and `artifacts/evidence/review-ose-014-r2/` for the remaining repro, commands and evidence. No implementation changes, merge, push or publication.
+
+## OSE-014 R14-2 round 2 — 2026-11-28
+
+`a6f6b12`: the credential guard now also refuses unquoted values with whitespace around `=` or `:` (the reviewer's INI fixture), and any unquoted non-placeholder value in configuration files. The smoke JCL comment was reworded, so prose needs no exception. OSE host suite 178/178 pass; export 0.2.1 host tests 112 pass with 4 OSE-only skips. Re-review, the cold-bootstrap check and M0a acceptance are open. No merge or push.
+
+## OSE-014 R14-2 focused acceptance — 2026-11-28
+
+`d0cd0eb` (fix a6f6b12) independently re-reviewed on `review/OSE-014-r3`: R14-2 closed, no new findings; all five R14 findings now closed. Exact prior committed INI bypass and four original credential probes refuse; 11 export tests and seven card-deck tests pass. Fresh export0.2.1 from d0cd0eb has all60 hashes verified; author evidence4/4 and retained prior reviewer evidence308/308 match. Smoke JCL changes only a comment. No new full host/build/guest runs; prior independent package/runtime/recovery evidence retained. OSE-014 stays REVIEW: independent cold-bootstrap and human M0a/ADR acceptance remain pending. No guest mutation, merge, push or publication. See task card and `artifacts/evidence/review-ose-014-r3/`.
+
+## OSE-014 independent cold bootstrap — 2026-11-28
+
+Fresh standalone export0.2.1 from d0cd0eb fully rebuilt, with empty caches/new volumes and three fresh Docker aliases built using --no-cache. Hercules293/293, SDK host112pass/4 OSE-only skips, compiler/libc/two packages pass; all12 package hashes reproduce. Sysgen first strict attempt failedRC20 after1960s at ZUM0008 APPLY0016 (IEBCOPY SMPPTS program-check I/O error). Failed state/evidence preserved under hashes. One documented restore of the pre-usermod backup and retry reapplied all63 usermods and completedRC0 in1854s; before/after pins identical. Cause of the original I/O failure unresolved, coordinator follow-up K14-IO1. This is not first-attempt success.
+
+New build passed two cold IPLs7/8s, clean shutdowns, JES0000/0004, non-admin TSO, fresh baseline snapshot and wrong-pin rejection before install. The full MVP two-example build/install/batch/TSO/repeat-install/restore/absence workflow passedRC0,10/10 RESULT and48/48 CHECK; source/guest/job/hash evidence independently audited. No old guest/snapshot or compiled project layer was reused; pinned Debian base image/in-tree Hercules libraries are the declared inputs.
+
+**Changes requested, new R14-6/R14-7:** Sysgen reruns overwrite prior default output/summary/checksums (manual reviewer preservation prevented loss), and upstream DEBUG logs containing actual default credentials are exported unredacted. Three raw log files are kept local and excluded from the shareable reviewer manifest; separately redacted copies and provenance hashes retained. No password values displayed or committed. Both findings must close before M0a; human gate/ADR decisions remain pending. Preserve the passing cold result for focused evidence-only rework. All containers stopped/leases released; own reference/test/forensic volumes retained. See OSE-014 card and `artifacts/evidence/review-ose-014-cold/`. No implementation changes, main merge, push or publication.
+
+## OSE-014 R14-6/R14-7 rework — 2026-11-28
+
+Fix `117aca1`: each Sysgen `run`/`negative-pin` has its own evidence directory (`artifacts/evidence/ose-003/sysgen-runs/<UTC>-<pid>[-negpin]/`, never overwritten, verified hashes, append-only index); `scripts/lib/redact_evidence.py` redacts the run's evidence on every exit path before `SHA256SUMS`, and withholds (RC 40) what it cannot clean. OSE host suite 187 OK; export 0.2.2 host suite 121 pass/4 deliberate skips; real-log copies: all 19 default-password occurrences removed, nothing else changed. No guest run. Pre-fix local evidence stays unredacted and must not be shared. K14-IO1 open. Focused re-review requested; human M0a/ADR decisions pending. See OSE-014 card and `artifacts/evidence/ose-014/r14-6-7/`.
+
+## OSE-014 focused re-review of R14-6/R14-7 — 2026-11-28
+
+`24972b1` (fix117aca1): R14-6 closed; **R14-7 remains open**. Real redactor write failure raises PermissionError/exit1, which the wrapper treats as already-withheld evidence. Synthetic reproduction returnsRC40 but retains the plaintext test-credential log in the exportable directory with valid hashes and no quarantine. Treat unexpected failures safely before hashing/export and add this exception regression. The normal redaction and per-run retention cases pass.
+
+Independent OSE host187/187 pass; standalone121 pass/4 deliberate skips; export61/61 and author11/11 hashes verified. New helper cleans the three original cold-review logs identically to the prior sanitized copies; all206 prior cold evidence hashes unchanged. No real credentials in new evidence, no guest mutation/lease, no repeated full bootstrap, source fix, main merge or publication. Cold runtime result retained; K14-IO1 and human M0a/ADR decisions stay open. See task card and `artifacts/evidence/review-ose-014-r5/`.
+
+## OSE-014 R14-7 round 2 — 2026-11-28
+
+Fix `319ca7f`: redactor exit codes are distinct (0 clean, 3 withheld, 4 exception); the Sysgen wrapper withholds all of a run's evidence on any non-zero status, so a redactor I/O error can no longer leave a raw log exportable with valid checksums. Reviewer's reproduction added as a regression (fails on 24972b1). OSE host 190 OK; export 0.2.3 124 pass/4 deliberate skips. No guest run. Focused re-review requested; K14-IO1 open; human M0a/ADR decisions pending. See OSE-014 card and `artifacts/evidence/ose-014/r14-7-round2/`.
+
+## OSE-014 focused re-review at fdf3646 — 2026-11-28
+
+R14-7 closed: exact prior redactor write-failure probe now quarantines raw files, leaving only notice/checksum; all previous R14-1..7 findings closed. **New P2 R14-8:** actual `sysgen.sh export` copies an unsealed run to the host before checking its manifest. It returns1 but leaves the synthetic plaintext log under artifacts/sysgen/evidence/runs. After the source is redacted/sealed and verified, a retry still returns1 because the incomplete host cache is never refreshed. Validate before host publication and recover failed/unpublished staging; add both regressions. Real Docker/synthetic leased volumes used, no real credentials or guest data; both disposable volumes removed and leases released.
+
+Independent OSE190/190 pass; standalone124pass/4 deliberate skips; export61/61 and author10/10 hashes verified. Three original cold logs clean identically; all206 cold-review hashes unchanged. No new bootstrap or emulator run, source fix, main merge or publication. Prior cold result and K14-IO1 follow-up retained. M0a/ADR/human decisions remain pending. See task card and `artifacts/evidence/review-ose-014-r6/`.
+
+## OSE-014 R14-8 rework — 2026-11-28
+
+Fix `4e094ce`: `scripts/lib/publish-runs.sh` copies Sysgen run evidence only after its seal verifies in the volume (hashes match, exactly the listed files), through staging, then renames it into place; unsealed runs are never copied, a retry succeeds once sealed, a valid published run is never replaced and a pre-fix partial copy is set aside. OSE host 197 OK; real-image check on a synthetic bind mount passes; export 0.2.4 131 pass/4 deliberate skips. No guest run. Focused re-review requested; K14-IO1 open; human M0a/ADR decisions pending. See OSE-014 card and `artifacts/evidence/ose-014/r14-8/`.
+
+
+## OSE-014 independent technical acceptance — 2026-11-28
+
+Reviewed af84a3c (fix4e094ce) on `review/OSE-014-r7`: **R14-8 closed, all eight review findings resolved, no new findings; independent technical review accepted.** Real Docker exporter now refuses an unsealed run before copying raw data, then succeeds once the source is sealed. All seven publication regressions pass. OSE197/197 pass; fresh standalone0.2.4 has131 passed/4 deliberate OSE-only skips; export62/62 and author13/13 hashes match. Three original cold logs redact identically and all206 prior cold-review hashes remain unchanged.
+
+Disposable synthetic probe volumes removed, no containers or leases remain. No real guest run or full-bootstrap repetition was needed for this evidence-only fix; prior cold build/runtime/recovery acceptance and documented K14-IO1 coordinator follow-up retained. OSE-014 remains REVIEW solely for human M0a acceptance and pending ADR decisions; repository/licence/publication decisions remain separate. No source changes, main merge, push or publication, and no new OSE-specific work authorized. See task card and `artifacts/evidence/review-ose-014-r7/`.
+
+## M0a accepted — 2026-11-28
+
+The human accepted M0a, ADR-0007 and ADR-0008, deferred K14-IO1, and authorized publishing the platform to https://github.com/JonathanPrince/mvp-dev under MIT as 1.0.0 (ADR-0008). The ADR-0008 cut-over steps 3–6 are OSE-016; phase A applies until then. M0b work (OSE-006/007/008) may start on the accepted platform. The MVP upstream issue is with the human.

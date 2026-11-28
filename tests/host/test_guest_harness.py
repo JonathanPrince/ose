@@ -398,13 +398,24 @@ case "$1" in
   stop|kill) [ "${FAKE_STUCK:-}" = 1 ] || rm -f "$FAKE_STATE/running"; exit 0 ;;
   logs) echo "fake console"; exit 0 ;;
   run)  case "$*" in
-          "run -d "*) echo cafe01 > "$FAKE_STATE/running"; echo cafe01; exit 0 ;;
+          "run -d "*) echo cafe01 > "$FAKE_STATE/running"
+                      for a; do case "$a" in OSE_RUN_ID=*) echo "${a#OSE_RUN_ID=}" > "$FAKE_STATE/run_id" ;; esac; done
+                      echo cafe01; exit 0 ;;
+          *publish-runs.sh*)  # sysgen.sh fetch_runs stage 1: publishes the last started run's sealed evidence
+                      [ -f "$FAKE_STATE/run_id" ] || exit 0
+                      out=; prev=; for a; do [ "$prev" = -v ] && case "$a" in *:/out) out=${a%:/out} ;; esac; prev=$a; done
+                      id=$(cat "$FAKE_STATE/run_id"); d="$out/evidence/runs/$id"
+                      if [ ! -e "$d" ]; then
+                        mkdir -p "$d"; echo "attempt of $id rc=${FAKE_CONTAINER_RC:-0}" > "$d/sysgen-attempt-1.log"
+                        (cd "$d" && sha256sum ./sysgen-attempt-1.log > SHA256SUMS)
+                      fi; exit 0 ;;
           *awk*) echo "MVSCE02 FAKEPW1"; exit 0 ;;
         esac; exit 0 ;;
 esac
 exit 0
 """
 FAKE_GIT = r"""#!/bin/sh
+echo "$*" >> "$FAKE_STATE/gitlog"
 case "$*" in
   *rev-parse*) echo "$FAKE_GIT_HEAD" ;;
   *clone*) for last; do :; done; mkdir -p "$last/.git" ;;
@@ -437,6 +448,8 @@ class ShellLeases(unittest.TestCase):
                    OSE_DOCKER=json.dumps([BASH, posix(self.bin / "docker")]), FAKE_STATE=posix(self.state),
                    PYTHON=posix(Path(sys.executable)), GUEST_STOP_TRIES="2", FAKE_GIT_HEAD=self.sysgen_commit,
                    OSE011_EVIDENCE_ROOT=posix(self.tmp / "ev11"), OSE003_EVIDENCE_DIR=posix(self.tmp / "ev3"),
+                   OSE_CACHE_DIR=posix(self.tmp / "cache"),     # never touch the real source cache
+                   OSE_SYSGEN_OUT=posix(self.tmp / "sysgen-out"),
                    **env_extra)
         cmd = (f'PATH="$(cygpath -u "{posix(self.bin)}" 2>/dev/null || echo "{posix(self.bin)}"):$PATH" '
                f'sh "{posix(ROOT / script)}" ' + " ".join(args))
@@ -456,7 +469,9 @@ class ShellLeases(unittest.TestCase):
         self.assertIn("OTHER-HOLDER", out)
         self.assertNotIn("run -d", log)
 
-    # R09-4
+    # R09-4 through guest_run (scripts/audit-listing.sh, an OSE-011 entry point; skipped in
+    # trees without it, e.g. the platform export, which runs the smoke.sh variants below)
+    @unittest.skipUnless((ROOT / "scripts" / "audit-listing.sh").exists(), "no scripts/audit-listing.sh in this tree")
     def test_failed_wait_stops_own_container_before_release(self):
         rc, out, log = self.run_script("scripts/audit-listing.sh", DASD_VOLUME="fake-vol", FAKE_WAIT_RC="17")
         self.assertNotEqual(rc, 0, out)
@@ -467,6 +482,7 @@ class ShellLeases(unittest.TestCase):
         self.assertFalse((self.leases / "fake-vol.lease").exists(), "lease not released after a confirmed stop")
         self.assertLess(log.index("stop -t 30"), log.rindex("ps -q --filter volume=fake-vol"))
 
+    @unittest.skipUnless((ROOT / "scripts" / "audit-listing.sh").exists(), "no scripts/audit-listing.sh in this tree")
     def test_container_that_will_not_stop_keeps_the_lease(self):
         rc, out, log = self.run_script("scripts/audit-listing.sh", DASD_VOLUME="fake-vol", FAKE_WAIT_RC="17",
                                        FAKE_STUCK="1")
@@ -474,15 +490,40 @@ class ShellLeases(unittest.TestCase):
         self.assertIn("lease on fake-vol KEPT", out)
         self.assertTrue((self.leases / "fake-vol.lease").exists(), "lease released while our container runs")
 
+    @unittest.skipUnless((ROOT / "scripts" / "audit-listing.sh").exists(), "no scripts/audit-listing.sh in this tree")
     def test_docker_failure_during_cleanup_keeps_the_lease(self):
         rc, out, _ = self.run_script("scripts/audit-listing.sh", DASD_VOLUME="fake-vol", FAKE_WAIT_RC="17",
                                      FAKE_STUCK="1", FAKE_PS_FAIL="")
         self.assertNotEqual(rc, 0, out)
         self.assertTrue((self.leases / "fake-vol.lease").exists())
 
+    @unittest.skipUnless((ROOT / "scripts" / "audit-listing.sh").exists(), "no scripts/audit-listing.sh in this tree")
     def test_normal_run_releases_the_lease(self):
         rc, out, log = self.run_script("scripts/audit-listing.sh", DASD_VOLUME="fake-vol", FAKE_CONTAINER_RC="0")
         # the fake listing produces no evidence, so the export check fails: what matters here is cleanup
+        self.assertFalse((self.state / "running").exists())
+        self.assertFalse((self.leases / "fake-vol.lease").exists(), out)
+
+    # R09-4 through smoke.sh (a platform entry point, present in every tree)
+    def test_smoke_failed_wait_stops_own_container_before_release(self):
+        rc, out, log = self.run_script("scripts/smoke.sh", "ipl1", DASD_VOLUME="fake-vol", FAKE_WAIT_RC="17")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("run -d", log)
+        self.assertRegex(log, r"run -d --name ose-smoke-fake-vol --user 1000:1000 --label ose\.lease=[0-9a-f]{16}")
+        self.assertIn("stop -t 30 cafe01", log)
+        self.assertFalse((self.state / "running").exists(), "our container was left running")
+        self.assertFalse((self.leases / "fake-vol.lease").exists(), "lease not released after a confirmed stop")
+
+    def test_smoke_container_that_will_not_stop_keeps_the_lease(self):
+        rc, out, _ = self.run_script("scripts/smoke.sh", "ipl1", DASD_VOLUME="fake-vol", FAKE_WAIT_RC="17",
+                                     FAKE_STUCK="1")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("lease on fake-vol KEPT", out)
+        self.assertTrue((self.leases / "fake-vol.lease").exists(), "lease released while our container runs")
+
+    def test_smoke_normal_run_releases_the_lease(self):
+        rc, out, _ = self.run_script("scripts/smoke.sh", "ipl1", DASD_VOLUME="fake-vol", FAKE_CONTAINER_RC="0")
+        self.assertEqual(rc, 0, out)
         self.assertFalse((self.state / "running").exists())
         self.assertFalse((self.leases / "fake-vol.lease").exists(), out)
 
@@ -505,6 +546,46 @@ class ShellLeases(unittest.TestCase):
         self.assertRegex(log, r"run -d --name ose-sysgen-run-fake-vol-negpin --user 1000:1000 --label ose\.lease=")
         self.assertLess(log.index("ps -q --filter volume=fake-vol-negpin"), log.index("volume rm"))
         self.assertEqual(list(self.leases.glob("*.lease")), [], "a lease was left behind")
+        # hermetic: the fake clone went to this test's own cache, never into the repository
+        # (2026-11-27: before OSE_CACHE_DIR this left an empty .git in a fresh tree's cache)
+        gitlog = (self.state / "gitlog").read_text()
+        self.assertIn(posix(self.tmp / "cache"), gitlog)
+        self.assertNotIn(posix(ROOT / "artifacts" / "cache"), gitlog)
+        # R14-6: the negative run has its own evidence identity, sealed on the host
+        runs = [d for d in (self.tmp / "ev3" / "sysgen-runs").iterdir() if d.is_dir()]
+        self.assertEqual(len(runs), 1)
+        self.assertTrue(runs[0].name.endswith("-negpin"), runs[0].name)
+        for f in ("sysgen-attempt-1.log", "SHA256SUMS", "negative-pin-summary.txt", "HOST-SHA256SUMS"):
+            self.assertTrue((runs[0] / f).is_file(), f)
+
+    # R14-6: a rerun (here a failed run, then a resumed one) never replaces earlier evidence
+    def test_R14_6_two_sysgen_runs_keep_both_evidence_sets(self):
+        ev = self.tmp / "ev3" / "sysgen-runs"
+        rc1, out1, _ = self.run_script("scripts/sysgen.sh", "run", DASD_VOLUME="fake-vol", FAKE_CONTAINER_RC="20")
+        self.assertEqual(rc1, 20, out1)
+        first = [d for d in ev.iterdir() if d.is_dir()]
+        self.assertEqual(len(first), 1, out1)
+        before = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in first[0].iterdir()}
+        for f in ("sysgen-attempt-1.log", "SHA256SUMS", "run-summary.txt", "container-run.log", "HOST-SHA256SUMS"):
+            self.assertIn(f, before)
+        self.assertIn("rc=20", (first[0] / "run-summary.txt").read_text())
+
+        rc2, out2, _ = self.run_script("scripts/sysgen.sh", "run", DASD_VOLUME="fake-vol", FAKE_CONTAINER_RC="0")
+        self.assertEqual(rc2, 0, out2)
+        runs = sorted(d for d in ev.iterdir() if d.is_dir())
+        self.assertEqual(len(runs), 2, out2)
+        self.assertNotEqual(runs[0].name, runs[1].name)
+        after = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in first[0].iterdir()}
+        self.assertEqual(before, after, "the first run's evidence changed")
+        self.assertIn("rc=20", (first[0] / "sysgen-attempt-1.log").read_text())
+        second = next(d for d in runs if d != first[0])
+        self.assertIn("rc=0", (second / "sysgen-attempt-1.log").read_text())
+        index = (ev / "index.txt").read_text().splitlines()
+        self.assertEqual([l.split()[0] for l in index], [first[0].name, second.name])
+        self.assertEqual([l.split()[1] for l in index], ["rc=20", "rc=0"])
+        # nothing is written to the old fixed paths any more
+        self.assertFalse((self.tmp / "ev3" / "run-summary.txt").exists())
+        self.assertFalse((self.tmp / "ev3" / "SHA256SUMS").exists())
 
 
 if __name__ == "__main__":

@@ -26,7 +26,7 @@ Expected hashes at the pins:
 | `HELLO` | `8175740845632edcdf0af04785c82c67e1d0a24fb3e8bf3871be600c223d636a` |
 | `HELLO.xmit` | `0e69e9fa44689fc49a27541084f9cd77ff715f761772a3c98e664529857d0d9f` |
 
-The build pins the assembly and link timestamps (`ASMDATE`, `ASMTIME`, `LDDATE`, `LDTIME` in `scripts/build.sh`), so these hashes repeat. If one differs, record the new value and find the cause before going on. The Debian packages are not snapshot-pinned, but they only build the host tools.
+The build pins the assembly and link timestamps (`ASMDATE`, `ASMTIME`, `LDDATE`, `LDTIME` in `scripts/build.sh`), so these hashes repeat. If one differs, record the new value and find the cause before going on. The image's Debian packages come only from the locked snapshot (ADR-0006; `upstream/debian/packages.lock.json`, image `toolchain`), and the image tag names that pin set; their installed versions are in `apt-versions.txt`.
 
 **Worktree smoke check** (review R04-1; run it after any change to `scripts/build.sh`). Run the build from a fresh Git worktree, whose `.git` is a file pointing at host-side metadata that the container cannot see:
 
