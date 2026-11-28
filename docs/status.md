@@ -24,7 +24,7 @@ Merged to main after independent review (2026-11-26):
 | Generic leases, isolated ports/volumes, snapshot/restore and corruption rejection | 009 | met: 6f13967 VERIFIED; all six findings closed; independent 15-check recovery repeat passes |
 | Package configuration and shared harness; real MVP package install/runtime/recovery | 014 | independent normal workflow passes; R14-1 negative verification gap closed at cd12962 |
 | Second independent example through unchanged shared harness | 014 | independently built/installed/run/recovered HELLOC and TALLY through one standalone harness |
-| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | accepted; R14-1..8 closed; ADR-0007/0008 Accepted; published as mvp-dev v1.0.0 (MIT, `f26b91c`); cut-over steps 3–6 in OSE-015 |
+| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | accepted; R14-1..8 closed; ADR-0007/0008 Accepted; published as mvp-dev v1.0.0 (MIT, `f26b91c`); cut-over steps 3–6 in OSE-016 |
 | Independent review and human M0a acceptance | 014 | independent review accepted (1d1bd3f); human M0a acceptance 2026-11-28 |
 
 ## M0b OSE gate → owning tasks (after M0a)
@@ -54,7 +54,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-012 | C subset and libc POSIX inventory | MERGED (VERIFIED, static inventory and compile probes) | economy, standard review | — |
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
-| OSE-015 | Platform repository cut-over (ADR-0008 steps 3–6) | BACKLOG | standard | coordinator |
+| OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | BACKLOG | standard | coordinator |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
@@ -221,4 +221,4 @@ Disposable synthetic probe volumes removed, no containers or leases remain. No r
 
 ## M0a accepted — 2026-11-28
 
-The human accepted M0a, ADR-0007 and ADR-0008, deferred K14-IO1, and authorized publishing the platform to https://github.com/JonathanPrince/mvp-dev under MIT as 1.0.0 (ADR-0008). The ADR-0008 cut-over steps 3–6 are OSE-015; phase A applies until then. M0b work (OSE-006/007/008) may start on the accepted platform. The MVP upstream issue is with the human.
+The human accepted M0a, ADR-0007 and ADR-0008, deferred K14-IO1, and authorized publishing the platform to https://github.com/JonathanPrince/mvp-dev under MIT as 1.0.0 (ADR-0008). The ADR-0008 cut-over steps 3–6 are OSE-016; phase A applies until then. M0b work (OSE-006/007/008) may start on the accepted platform. The MVP upstream issue is with the human.

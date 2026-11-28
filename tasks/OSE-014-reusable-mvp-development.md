@@ -465,7 +465,7 @@ Final `python -I scripts/check_repo.py` and `git diff --check`: RC0. Reviewer ev
 
 The human accepted M0a, ADR-0007 and ADR-0008 (Status lines set to Accepted by the human; Deciders lines updated). K14-IO1 deferred by the human ("don't worry about K14-IO1 at the moment"); it stays a known issue. Publication authorized to https://github.com/JonathanPrince/mvp-dev under the MIT licence (human choice). Per ADR-0008 the first release after M0a acceptance and publication approval is 1.0.0.
 
-Export changes for publication: `scripts/export/export.py` default name `mvp-dev`, `REPO_URL`, generated `LICENSE` (MIT) and README text for the published repository; `tests/host/test_export.py` checks both. Cut-over steps 3–6 (ADR-0008 decision 4) are tasked as OSE-015; until that is done, phase A applies (fixes are made in OSE and released to mvp-dev under a new version).
+Export changes for publication: `scripts/export/export.py` default name `mvp-dev`, `REPO_URL`, generated `LICENSE` (MIT) and README text for the published repository; `tests/host/test_export.py` checks both. Cut-over steps 3–6 (ADR-0008 decision 4) are tasked as OSE-016 (OSE-015 is the release-image card on its own branch); until that is done, phase A applies (fixes are made in OSE and released to mvp-dev under a new version).
 
 The MVP upstream issue is the human's to follow up; the draft was not posted by the agent.
 
@@ -480,4 +480,4 @@ The MVP upstream issue is the human's to follow up; the draft was not posted by 
 | manifest check of the committed tree | 0 | 64 tracked files = manifest; every committed blob matches its sha256; no email, local path or cache file tracked |
 | push to https://github.com/JonathanPrince/mvp-dev | 0 | `main` = `f26b91ceccf5`, annotated tag `v1.0.0` (`fd6e781f705f`) |
 
-The release commit uses the maintainer's GitHub noreply address, not a personal email, and was made with `core.autocrlf=false` so the published bytes match `MANIFEST.json`. The suite output is kept locally in `artifacts/evidence/ose-014/publish/`. Next: OSE-015 (cut-over steps 3–6), then M0b (OSE-006/007/008).
+The release commit uses the maintainer's GitHub noreply address, not a personal email, and was made with `core.autocrlf=false` so the published bytes match `MANIFEST.json`. The suite output is kept locally in `artifacts/evidence/ose-014/publish/`. Next: OSE-016 (cut-over steps 3–6), then M0b (OSE-006/007/008).

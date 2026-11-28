@@ -1,4 +1,4 @@
-# OSE-015 — Platform repository cut-over (ADR-0008 decision 4, steps 3–6)
+# OSE-016 — Platform repository cut-over (ADR-0008 decision 4, steps 3–6)
 Status: BACKLOG
 Milestone: M0a follow-up (before M0b OSE work changes platform files)
 Dependencies: OSE-014 (merged); mvp-dev 1.0.0 published at https://github.com/JonathanPrince/mvp-dev
@@ -7,7 +7,7 @@ Risk: medium
 Model tier: standard
 Reviewer tier: standard independent review
 Budget: local-only unless explicitly approved
-Branch: task/OSE-015-platform-cut-over
+Branch: task/OSE-016-platform-cut-over
 Guest resources: none for the cut-over itself; the OSE host suite and affected guest gates after vendoring need a lease
 Baseline commit: main after the OSE-014 merge
 
