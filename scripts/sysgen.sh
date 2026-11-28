@@ -7,7 +7,8 @@
 #   negative-pin  test 7: restart from step 9 with a wrong MVP pin; must fail before install
 # Exit codes: 0 ok, 1 failure, 2 usage, 10 pin validation failed (sysgen not started),
 #             20 sysgen failed after ATTEMPTS, 30 post-run pin check failed,
-#             40 evidence redaction withheld a file (see /work/withheld/<run> in the volume).
+#             40 evidence redaction did not complete cleanly: all of the run's container
+#                evidence is withheld in /work/withheld/<run> in the volume, never exported.
 # Evidence (R14-6): each run or negative-pin invocation gets a new run identity
 # <UTC>-<pid>[-negpin]. The container writes /work/evidence/runs/<id>/ (redacted,
 # R14-7, then SHA256SUMS); it is copied, never over an existing copy, to
@@ -64,8 +65,16 @@ wait_rc() {
 }
 
 seal_host() { # rc: redact and hash this run's host-side files, then record the run
+    # only RC 0 means clean (R14-7 round 2); otherwise this run's host-side files are
+    # moved out of the evidence tree, to artifacts/withheld/<run>/, before anything is hashed
     "$PY" -I "$REDACT" --report "$RUN_EV/host-redaction.txt" "$RUN_EV"/container-*.log "$RUN_EV"/*summary.txt \
-        > /dev/null || { log "EVIDENCE: host redaction removed a file in $RUN_EV"; return 1; }
+        > /dev/null || {
+        hw="$ROOT/artifacts/withheld/$RUN_ID"; mkdir -p "$hw"
+        for f in "$RUN_EV"/container-*.log "$RUN_EV"/*summary.txt "$RUN_EV/host-redaction.txt"; do
+            [ -e "$f" ] && { mv -f "$f" "$hw/" || rm -f "$f"; }
+        done
+        echo "host redaction failed: host-side files withheld in artifacts/withheld/$RUN_ID" > "$RUN_EV/HOST-WITHHELD.txt"
+        log "EVIDENCE: host redaction failed; host-side files of $RUN_ID withheld in $hw"; return 1; }
     ( cd "$RUN_EV" && sha256sum ./container-*.log ./*summary.txt ./host-redaction.txt > HOST-SHA256SUMS ) || return 1
     printf '%s rc=%s volume=%s\n' "$RUN_ID" "$1" "$DASD_VOLUME" >> "$RUNS/index.txt"
 }

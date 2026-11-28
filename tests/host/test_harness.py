@@ -404,6 +404,26 @@ class Redactor(unittest.TestCase):
         self.assertEqual(self.quiet([str(ev)]), 0)
         self.assertNotIn("ADMPW9X", (ev / "b.out").read_text())
 
+    def test_R14_7_round2_exit_codes_are_distinct(self):
+        ev = self.tmp / "ev"
+        ev.mkdir()
+        (ev / "a.log").write_text("x :: Password set to ADMPW9X\n")
+        # an uncleanable file (here: redaction disabled) is withheld with status 3, not 1
+        orig = self.mod.redact_text
+        self.mod.redact_text = lambda t, v: (t, 0, set())
+        try:
+            self.assertEqual(self.quiet(["--withheld", str(self.tmp / "w"), str(ev)]), 3)
+        finally:
+            self.mod.redact_text = orig
+        self.assertTrue((self.tmp / "w" / "a.log").exists())
+        # a real I/O exception exits 4 from the command line
+        (ev / "b.log").write_text("x :: Password set to ADMPW9X\n")
+        (ev / "b.log.redact-tmp").mkdir()
+        p = subprocess.run([sys.executable, "-I", str(ROOT / "scripts" / "lib" / "redact_evidence.py"), str(ev)],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 4, p.stdout + p.stderr)
+        self.assertNotIn("ADMPW9X", p.stdout + p.stderr)
+
     def test_R14_7_redaction_is_idempotent_and_keeps_clean_files(self):
         ev = self.tmp / "ev"
         ev.mkdir()
@@ -424,7 +444,10 @@ class SysgenRunEvidence(SysgenTree, unittest.TestCase):
         super().setUp()
         (self.repo / "users.conf").write_text(FAKE_USERS)      # untracked, as in the real tree
         script = ("#!/bin/sh\ncat > sysgen.log <<'EOF'\n" + FAKE_SYSGEN_LOG + "EOF\n"
-                  "echo step_05_usermods > .step\nexit ${FAKE_SYSGEN_RC:-0}\n")
+                  "echo step_05_usermods > .step\n"
+                  # R14-7 round 2: a real write failure inside the redactor (the reviewer's reproduction)
+                  "[ -z \"${FAKE_BLOCK_TMP:-}\" ] || mkdir -p \"$EVIDENCE_ROOT/$OSE_RUN_ID/sysgen-attempt-1.log.redact-tmp\"\n"
+                  "exit ${FAKE_SYSGEN_RC:-0}\n")
         # the fake sysgen.py is tracked at the pin, so step 1b admits the tree
         self.git("stash", "-q")
         (self.repo / "sysgen.py").write_text(script, newline="\n")
@@ -496,12 +519,39 @@ class SysgenRunEvidence(SysgenTree, unittest.TestCase):
         self.assertEqual(rc, 10, out)
         self.assertIn("./wrapper.log", self.sums(self.root / "20261128T080000Z-1"))
 
+    def assert_all_withheld(self, rid, rc, out):
+        self.assertEqual(rc, 40, out)
+        d = self.root / rid
+        self.assertEqual(sorted(f.name for f in d.rglob("*")), ["SHA256SUMS", "WITHHELD.txt"], out)
+        self.assertEqual([l.split()[1].lstrip("*") for l in (d / "SHA256SUMS").read_text().splitlines()],
+                         ["./WITHHELD.txt"])
+        for f in d.rglob("*"):
+            for v in SECRETS:
+                self.assertNotIn(v, f.read_text(encoding="latin-1"), f.name)
+        self.assertTrue((self.tmp / "withheld" / "sysgen-attempt-1.log").exists())
+
     def test_R14_7_redactor_failure_withholds_everything(self):
         rc, out = self.run_id("20261128T080000Z-1", OSE_ROOT=posix(self.tmp / "no-ose"))
-        self.assertEqual(rc, 40, out)
-        d = self.root / "20261128T080000Z-1"
-        self.assertEqual(sorted(f.name for f in d.iterdir()), ["SHA256SUMS", "WITHHELD.txt"])
-        self.assertTrue((self.tmp / "withheld" / "sysgen-attempt-1.log").exists())
+        self.assert_all_withheld("20261128T080000Z-1", rc, out)
+
+    def test_R14_7_round2_redactor_io_exception_withholds_everything(self):
+        """The real redactor cannot write its temporary file: nothing raw stays exportable."""
+        rc, out = self.run_id("20261128T080000Z-1", FAKE_BLOCK_TMP="1")
+        self.assertIn("redactor rc=4", out)
+        self.assert_all_withheld("20261128T080000Z-1", rc, out)
+        # the raw log is in the guest-only withheld directory, unchanged
+        self.assertIn("FAKEPW01", (self.tmp / "withheld" / "sysgen-attempt-1.log").read_text())
+
+    def test_R14_7_round2_every_nonzero_redactor_status_withholds_everything(self):
+        stub = self.tmp / "stub-ose"
+        (stub / "scripts" / "lib").mkdir(parents=True)
+        for n, code in enumerate((1, 3, 4, 2)):
+            (stub / "scripts" / "lib" / "redact_evidence.py").write_text(f"import sys\nsys.exit({code})\n")
+            rid = f"20261128T08000{n}Z-1"
+            shutil.rmtree(self.tmp / "withheld", ignore_errors=True)
+            rc, out = self.run_id(rid, OSE_ROOT=posix(stub))
+            self.assertIn(f"redactor rc={code}", out)
+            self.assert_all_withheld(rid, rc, out)
 
 
 # --- R03-5: Debian package pins ---------------------------------------------------

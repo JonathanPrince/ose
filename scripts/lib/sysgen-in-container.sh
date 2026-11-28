@@ -38,11 +38,18 @@ seal() { # R14-7 then R14-6: redact, then hash; nothing is written to $E after t
     trap - EXIT
     "$PYTHON" -I "$O/scripts/lib/redact_evidence.py" --users "$S/users.conf" --withheld "$W" \
         --report "$E/redaction.txt" "$E" || r=$?
-    if [ "$r" -eq 1 ]; then
-        echo "evidence redaction withheld files, see $W" >&2; rc=40
-    elif [ "$r" -ne 0 ]; then   # the redactor itself failed: withhold everything
-        mkdir -p "$W" && find "$E" -mindepth 1 -maxdepth 1 -exec mv {} "$W"/ \;
-        echo "redactor failed (rc=$r); all evidence withheld in $W" > "$E/WITHHELD.txt"; rc=40
+    # R14-7 round 2: only RC 0 means every file is clean. Any other status (3: a file
+    # was withheld; 4: the redactor caught an exception; anything else: it crashed or
+    # could not start) withholds everything left in $E, so no file that may still be
+    # raw is hashed or exported. If moving fails, the files are deleted instead.
+    if [ "$r" -ne 0 ]; then
+        mkdir -p "$W" && find "$E" -mindepth 1 -maxdepth 1 -exec mv -f {} "$W"/ \;
+        find "$E" -mindepth 1 -delete 2>/dev/null || true
+        if [ -n "$(find "$E" -mindepth 1 -print -quit 2>/dev/null)" ]; then
+            echo "cannot empty $E after redactor rc=$r: evidence not sealed" >&2; exit 40
+        fi
+        echo "redactor rc=$r: all evidence of this run withheld in $W (guest volume only)" > "$E/WITHHELD.txt"
+        echo "redactor rc=$r: all evidence withheld in $W" >&2; rc=40
     fi
     (cd "$E" && find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum > SHA256SUMS) \
         || { [ "$rc" -ne 0 ] || rc=1; }

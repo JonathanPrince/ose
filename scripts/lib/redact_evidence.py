@@ -20,7 +20,9 @@ Each file is then checked again: if a known value is still present as a token,
 or a rule 1-3 pattern still matches, the file is moved to --withheld (a directory
 that is never exported) and the exit status is 1. Nothing prints a password.
 
-Exit codes: 0 clean, 1 at least one file withheld, 2 usage.
+Exit codes: 0 every file clean, 2 usage, 3 at least one file withheld, 4 an error
+(I/O or other exception) stopped redaction. Only 0 means clean: callers must
+treat every other status, including an uncaught crash, as "not redacted".
 """
 import argparse
 import os
@@ -134,8 +136,12 @@ def main(argv=None):
     print("\n".join(lines))
     if a.report:
         Path(a.report).write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return 1 if withheld else 0
+    return 3 if withheld else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as e:     # never 0 or 3: the caller must treat the evidence as raw
+        print(f"redact_evidence: {type(e).__name__}: redaction incomplete", file=sys.stderr)
+        sys.exit(4)
