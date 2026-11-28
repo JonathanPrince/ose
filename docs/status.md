@@ -24,7 +24,7 @@ Merged to main after independent review (2026-11-26):
 | Generic leases, isolated ports/volumes, snapshot/restore and corruption rejection | 009 | met: 6f13967 VERIFIED; all six findings closed; independent 15-check recovery repeat passes |
 | Package configuration and shared harness; real MVP package install/runtime/recovery | 014 | independent normal workflow passes; R14-1 negative verification gap closed at cd12962 |
 | Second independent example through unchanged shared harness | 014 | independently built/installed/run/recovered HELLOC and TALLY through one standalone harness |
-| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | R14-1..6 closed; cold result retained; R14-7 unexpected redactor-exception path still open at24972b1; ADR-0008 Proposed; no publication authorization |
+| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | R14-1..6 closed; cold result retained; R14-7 exception path fixed at 319ca7f, re-review pending; ADR-0008 Proposed; no publication authorization |
 | Independent review and human M0a acceptance | 014 | pending; required before new OSE-specific work |
 
 ## M0b OSE gate → owning tasks (after M0a)
@@ -196,3 +196,7 @@ Fix `117aca1`: each Sysgen `run`/`negative-pin` has its own evidence directory (
 `24972b1` (fix117aca1): R14-6 closed; **R14-7 remains open**. Real redactor write failure raises PermissionError/exit1, which the wrapper treats as already-withheld evidence. Synthetic reproduction returnsRC40 but retains the plaintext test-credential log in the exportable directory with valid hashes and no quarantine. Treat unexpected failures safely before hashing/export and add this exception regression. The normal redaction and per-run retention cases pass.
 
 Independent OSE host187/187 pass; standalone121 pass/4 deliberate skips; export61/61 and author11/11 hashes verified. New helper cleans the three original cold-review logs identically to the prior sanitized copies; all206 prior cold evidence hashes unchanged. No real credentials in new evidence, no guest mutation/lease, no repeated full bootstrap, source fix, main merge or publication. Cold runtime result retained; K14-IO1 and human M0a/ADR decisions stay open. See task card and `artifacts/evidence/review-ose-014-r5/`.
+
+## OSE-014 R14-7 round 2 — 2026-11-28
+
+Fix `319ca7f`: redactor exit codes are distinct (0 clean, 3 withheld, 4 exception); the Sysgen wrapper withholds all of a run's evidence on any non-zero status, so a redactor I/O error can no longer leave a raw log exportable with valid checksums. Reviewer's reproduction added as a regression (fails on 24972b1). OSE host 190 OK; export 0.2.3 124 pass/4 deliberate skips. No guest run. Focused re-review requested; K14-IO1 open; human M0a/ADR decisions pending. See OSE-014 card and `artifacts/evidence/ose-014/r14-7-round2/`.

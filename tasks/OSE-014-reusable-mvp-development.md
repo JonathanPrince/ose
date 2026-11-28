@@ -1,5 +1,5 @@
 # OSE-014 — Reusable MVP development platform, export and M0a gate
-Status: REVIEW (24972b1 focused re-review: R14-6 closed; R14-7 redactor-exception handling remains open; cold result retained; K14-IO1/human M0a decisions pending)
+Status: REVIEW (R14-6 closed; R14-7 exception path fixed at 319ca7f, focused re-review requested; K14-IO1 open; human M0a acceptance pending)
 Milestone: M0a (first deliverable, spec §5.1)
 Dependencies: OSE-009 VERIFIED or MERGED; accepted inventory, pins and build/deploy/toolchain baseline (OSE-002, OSE-003, OSE-004, OSE-012, OSE-013). No OSE-010/006/007/008 dependency.
 Owner: coordinator session (standard tier)
@@ -363,3 +363,26 @@ Independent checks (logs/RC sidecars under `artifacts/evidence/review-ose-014-r5
 The failure injection changes only the disposable synthetic sysgen fixture at its own fake pin; it does not alter product code or a real guest. All new raw test values are synthetic. Real-log audit outputs contain redacted data only, with raw/clean hashes for provenance. No actual password values were displayed or newly retained in this review. No guest/container run, lease acquisition or repeated full Sysgen/compile/runtime test was needed for this evidence-only rework; the accepted cold result and its documented recovery/K14-IO1 limitation remain unchanged. Human M0a/ADR-0007/0008 and repository/licence/publication decisions remain pending. No merge, push or publication. Next: fix the exit1 exception path and add the corresponding negative regression, then focused re-review; retain the passing evidence and cold result.
 
 Final `python -I scripts/check_repo.py` and `git diff --check`: RC0. Reviewer evidence manifest `artifacts/evidence/review-ose-014-r5/REVIEW-SHA256SUMS`:39 files; SHA256 `3d44144c07a9a471e819ec26f633e4e6e949e970448bc47240d0e6f235c16b9e`.
+
+### R14-7 round 2 rework (author) — 2026-11-28
+
+Fix commit `319ca7f` (`319ca7ff1a33`), on top of the merged re-review (abb7e16). Finding: a redactor exception exited 1, the same status as deliberate withholding, so the wrapper sealed and left raw files exportable.
+
+- `scripts/lib/redact_evidence.py`: exit 0 only when every file is clean; **3** when a file is withheld (was 1); **4** when an exception is caught (message names only the exception type). An uncaught crash keeps Python's 1; usage stays 2.
+- `scripts/lib/sysgen-in-container.sh` `seal()`: only status 0 counts as clean. **Any** other status moves every file of the run to `/work/withheld/<run>/` (guest volume only); if a move fails the file is deleted; if the directory still is not empty the wrapper exits 40 without writing `SHA256SUMS`. Otherwise the run directory keeps only `WITHHELD.txt` and `SHA256SUMS` (listing just `WITHHELD.txt`), RC 40.
+- `scripts/sysgen.sh` `seal_host()`: if the host redaction of its own files fails, they move to `artifacts/withheld/<run>/`, outside the evidence tree, before anything is hashed (`HOST-WITHHELD.txt` stays).
+- Runbook RC 40 text updated.
+
+Evidence `artifacts/evidence/ose-014/r14-7-round2/`:
+
+| Command | RC | Result |
+|---|---|---|
+| OSE host suite | 0 | 190 tests OK, 0 skipped (3 new) |
+| new I/O regression run against the 24972b1 wrapper/redactor (temporarily restored, then put back) | — | FAILS as expected (no `redactor rc=4`; old path sealed the raw log) |
+| `check_repo.py`; `git diff --check` | 0; 0 | OK |
+| export 0.2.3 from `319ca7ff1a33` | 0 | 54 files + 7 generated |
+| in the export: `test-sources.sh`, host suite | 0, 0 | 128 tests, 124 pass, 4 deliberate OSE-only skips |
+
+New tests: the reviewer's reproduction through the real wrapper and real redactor (the redactor's temporary path pre-created as a directory) gives RC 40, `redactor rc=4`, no file except `WITHHELD.txt`/`SHA256SUMS` in the run directory, no synthetic secret in it, and the raw log only under the withheld directory; stub redactors exiting 1, 3, 4 and 2 each withhold everything; unit check that withholding returns 3 and a real write exception returns 4 without printing the value. The earlier unavailable-script test now also checks the manifest content.
+
+Not done: no real Sysgen/guest run (no lease). K14-IO1 still open with the coordinator. Next: focused re-review of the R14-7 exception path, then human M0a and ADR-0007/0008 decisions.
