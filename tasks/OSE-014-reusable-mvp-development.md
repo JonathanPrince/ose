@@ -1,5 +1,5 @@
 # OSE-014 — Reusable MVP development platform, export and M0a gate
-Status: REVIEW (cd12962 focused re-review: R14-1/3/4/5 closed; R14-2 whitespace bypass remains; cold-bootstrap and human M0a acceptance pending)
+Status: REVIEW (d0cd0eb focused re-review: all R14-1..R14-5 findings closed; independent cold-bootstrap and human M0a acceptance pending)
 Milestone: M0a (first deliverable, spec §5.1)
 Dependencies: OSE-009 VERIFIED or MERGED; accepted inventory, pins and build/deploy/toolchain baseline (OSE-002, OSE-003, OSE-004, OSE-012, OSE-013). No OSE-010/006/007/008 dependency.
 Owner: coordinator session (standard tier)
@@ -259,3 +259,23 @@ Commit `a6f6b12` (review record `2d86d01` merged first).
   - Export 0.2.1 (`a6f6b12`, 53 + 7 files) exported with RC 0; `test-sources.sh` RC 0; host tests RC 0: 116 run, 4 OSE-only skips.
 - **Evidence:** `artifacts/evidence/ose-014/r14-2-round2/`, `SHA256SUMS` with 4 entries, sha256 `574500318efb886eda6e50dcffb9c5a8691197d138ea93cbffcaa6198b7c04ee`.
 - **Next:** focused re-review of R14-2, the remaining independent cold-bootstrap check, and the human's M0a acceptance.
+
+### Independent R14-2 round 2 re-review — 2026-11-28
+
+Reviewed `d0cd0eb` (fix `a6f6b12`) on isolated branch/worktree `review/OSE-014-r3`, `artifacts/review/OSE-014-r3`. **R14-2 closed, no new actionable findings. All five R14 findings are now closed.** The card stays REVIEW pending the remaining independent cold-bootstrap gate and human M0a acceptance; this focused result does not sign the full gate.
+
+Independent commands/results (evidence and RC sidecars under `artifacts/evidence/review-ose-014-r3/`):
+
+| Command/check | RC | Result |
+|---|---|---|
+| `python -I -m unittest discover -s tests/host -p test_export.py -v` | 0 | 11 tests passed, no skips; includes committed uppercase/lowercase INI, YAML and spaced JCL fixtures, refusal before output/partial creation, and preserved variables/placeholders/code identifiers |
+| `python artifacts/evidence/review-ose-014-r3/credential-whitespace-repro.py` | 0 | Exact prior committed valid INI fixture `password = TESTPW` now refuses; no output or partial directory; synthetic TESTPW only |
+| `python artifacts/evidence/review-ose-014-r3/credential-guard-repro.py` | 0 | All four original committed synthetic credential forms still refuse; no credential file exported |
+| `python -I scripts/export/export.py --out artifacts/standalone --version 0.2.1` | 0 | Clean exact-commit export from d0cd0eb95ccaf4aa000a195bd20d8751d04b39e9: 53 copied and seven generated files |
+| `python artifacts/evidence/review-ose-014-r3/audit.py` | 0 | All 60 export hashes match, forbidden task/status/Git paths absent; author round-2 evidence 4/4 hashes match, manifest SHA574500318efb886eda6e50dcffb9c5a8691197d138ea93cbffcaa6198b7c04ee |
+| `python -I -c "import sys, unittest; sys.path.insert(0,'tests/host'); unittest.main(module='test_hello_guest', argv=['review','Deck','-v'])"` | 0 | Seven card-deck tests passed |
+| `python artifacts/evidence/review-ose-014-r3/retained-evidence-audit.py` | 0 | Prior review manifest and all308 files unchanged, retaining the independent builds and 10/10 RESULT /48/48 CHECK guest repeat; smoke JCL executable lines unchanged, all cp037 records <=80 bytes |
+
+Scope: only export scanning/tests and one JCL comment changed. The guard now handles spaces/tabs and `=`/`:` in the unquoted branch, with a configuration-file rule for lowercase literals. All scanning still precedes output creation. No implementation changes made by the reviewer. Full host/standalone suites, compiler/package builds and guest workflows were not rerun for this focused fix; their previous independent evidence is retained and hash-verified. No guest/container work or lease acquisition this turn. A new full Hercules/Sysgen-from-export repeat remains outstanding, as do human M0a and ADR-0007/0008 acceptance and publication decisions. No merge, push, publication or outreach. Next: remaining independent cold-bootstrap validation, then human M0a acceptance.
+
+Final `python -I scripts/check_repo.py` and `git diff --check`: RC0. Reviewer evidence manifest `artifacts/evidence/review-ose-014-r3/REVIEW-SHA256SUMS`: 197 files, SHA-256 `7542e03bb4cc45f03a77b2b363adf679b44159ae39709e30152eb89cd217686a`.

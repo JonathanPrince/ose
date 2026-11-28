@@ -24,7 +24,7 @@ Merged to main after independent review (2026-11-26):
 | Generic leases, isolated ports/volumes, snapshot/restore and corruption rejection | 009 | met: 6f13967 VERIFIED; all six findings closed; independent 15-check recovery repeat passes |
 | Package configuration and shared harness; real MVP package install/runtime/recovery | 014 | independent normal workflow passes; R14-1 negative verification gap closed at cd12962 |
 | Second independent example through unchanged shared harness | 014 | independently built/installed/run/recovered HELLOC and TALLY through one standalone harness |
-| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | R14-3/4/5 closed at cd12962; R14-2 unquoted whitespace credential bypass remains; ADR-0008 plan Proposed; cold-bootstrap repeat pending; no publication authorization |
+| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | all R14 findings closed at d0cd0eb; ADR-0008 plan Proposed; independent cold-bootstrap repeat pending; no publication authorization |
 | Independent review and human M0a acceptance | 014 | pending; required before new OSE-specific work |
 
 ## M0b OSE gate → owning tasks (after M0a)
@@ -174,3 +174,7 @@ Independent OSE host177/177 pass; standalone112 pass/4 deliberate OSE-only skips
 ## OSE-014 R14-2 round 2 — 2026-11-28
 
 `a6f6b12`: the credential guard now also refuses unquoted values with whitespace around `=` or `:` (the reviewer's INI fixture), and any unquoted non-placeholder value in configuration files. The smoke JCL comment was reworded, so prose needs no exception. OSE host suite 178/178 pass; export 0.2.1 host tests 112 pass with 4 OSE-only skips. Re-review, the cold-bootstrap check and M0a acceptance are open. No merge or push.
+
+## OSE-014 R14-2 focused acceptance — 2026-11-28
+
+`d0cd0eb` (fix a6f6b12) independently re-reviewed on `review/OSE-014-r3`: R14-2 closed, no new findings; all five R14 findings now closed. Exact prior committed INI bypass and four original credential probes refuse; 11 export tests and seven card-deck tests pass. Fresh export0.2.1 from d0cd0eb has all60 hashes verified; author evidence4/4 and retained prior reviewer evidence308/308 match. Smoke JCL changes only a comment. No new full host/build/guest runs; prior independent package/runtime/recovery evidence retained. OSE-014 stays REVIEW: independent cold-bootstrap and human M0a/ADR acceptance remain pending. No guest mutation, merge, push or publication. See task card and `artifacts/evidence/review-ose-014-r3/`.
