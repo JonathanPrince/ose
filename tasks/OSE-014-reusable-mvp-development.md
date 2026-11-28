@@ -1,5 +1,5 @@
 # OSE-014 — Reusable MVP development platform, export and M0a gate
-Status: REVIEW (independent technical review accepted; R14-1..8 closed; K14-IO1 open; human M0a acceptance pending)
+Status: VERIFIED (human M0a acceptance 2026-11-28; ADR-0007/0008 accepted; mvp-dev 1.0.0 publication authorized; K14-IO1 deferred)
 Milestone: M0a (first deliverable, spec §5.1)
 Dependencies: OSE-009 VERIFIED or MERGED; accepted inventory, pins and build/deploy/toolchain baseline (OSE-002, OSE-003, OSE-004, OSE-012, OSE-013). No OSE-010/006/007/008 dependency.
 Owner: coordinator session (standard tier)
@@ -460,3 +460,11 @@ Independent commands/results (outputs and RC sidecars in `artifacts/evidence/rev
 The two Docker probes used only synthetic file trees in previously nonexistent leased volumes `ose-review-014-r7-unsealed` and `ose-review-014-r7-unsealed-retry`. Reviewer-only tag mapping selected the prior cold-built pinned Hercules helper image for file operations; no emulator or real guest was run. Both volumes are removed, no containers are running and no leases remain. Probe credentials are synthetic; new real-log outputs are sanitized. Pre-fix `.rejected` copies can contain raw text and remain private local material as documented. No product source change, pin/dependency change, repeated full Sysgen/bootstrap, main merge, push or publication. Prior cold evidence and its documented one-recovery result remain accepted; K14-IO1 stays open with the coordinator. Human M0a/ADR decisions and repository/licence/publication decisions are separate; no new OSE-specific work is authorized by this review.
 
 Final `python -I scripts/check_repo.py` and `git diff --check`: RC0. Reviewer evidence manifest `artifacts/evidence/review-ose-014-r7/REVIEW-SHA256SUMS`:51 files, SHA256 `cc89d391f6d3341c7cc3fa861821aa2d7b890accbbf45ce700cde9a5c225ea77`.
+
+### Human gate — 2026-11-28
+
+The human accepted M0a, ADR-0007 and ADR-0008 (Status lines set to Accepted by the human; Deciders lines updated). K14-IO1 deferred by the human ("don't worry about K14-IO1 at the moment"); it stays a known issue. Publication authorized to https://github.com/JonathanPrince/mvp-dev under the MIT licence (human choice). Per ADR-0008 the first release after M0a acceptance and publication approval is 1.0.0.
+
+Export changes for publication: `scripts/export/export.py` default name `mvp-dev`, `REPO_URL`, generated `LICENSE` (MIT) and README text for the published repository; `tests/host/test_export.py` checks both. Cut-over steps 3–6 (ADR-0008 decision 4) are tasked as OSE-015; until that is done, phase A applies (fixes are made in OSE and released to mvp-dev under a new version).
+
+The MVP upstream issue is the human's to follow up; the draft was not posted by the agent.

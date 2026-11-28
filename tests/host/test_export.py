@@ -122,8 +122,10 @@ class Export(unittest.TestCase):
             self.assertEqual((out / f["path"]).read_bytes(), (ROOT / f["source"]).read_bytes())
         saved = json.loads((out / "MANIFEST.json").read_text())
         self.assertEqual(saved["source_commit"], m["source_commit"])
-        for g in ("README.md", "THIRD-PARTY.md", "HOSTS.md", "LIMITATIONS.md", "Makefile", "VERSION"):
+        for g in ("README.md", "THIRD-PARTY.md", "HOSTS.md", "LIMITATIONS.md", "Makefile", "VERSION", "LICENSE"):
             self.assertTrue((out / g).is_file(), g)
+        self.assertTrue((out / "LICENSE").read_text().startswith("MIT License\n"))
+        self.assertIn(ex.REPO_URL, (out / "README.md").read_text())
         self.assertIn("test-host:\n\t", (out / "Makefile").read_text())     # recipe lines start with a tab
         # the cache-dependent pin/MVP-patch tests must be runnable from the export alone
         self.assertIn("test-sources:\n\tsh scripts/host/test-sources.sh\n", (out / "Makefile").read_text())

@@ -1,7 +1,7 @@
 # 0007 — MVP package workflow for the M0a platform
-Status: Proposed
+Status: Accepted
 Date: 2026-11-27
-Deciders: human maintainer (options chosen 2026-11-27; ADR text pending acceptance)
+Deciders: human maintainer (options chosen 2026-11-27; ADR accepted 2026-11-28)
 Supersedes / superseded by: —
 
 ## Context (with evidence links and confidence)

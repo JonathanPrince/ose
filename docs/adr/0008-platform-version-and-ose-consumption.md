@@ -1,7 +1,7 @@
 # 0008 — Platform foundation version, ownership and OSE consumption
-Status: Proposed
+Status: Accepted
 Date: 2026-11-27
-Deciders: human maintainer (direction chosen 2026-11-27: the new repository becomes canonical; ADR text pending acceptance)
+Deciders: human maintainer (direction chosen 2026-11-27: the new repository becomes canonical; ADR accepted 2026-11-28)
 Supersedes / superseded by: —
 
 ## Context (with evidence links and confidence)

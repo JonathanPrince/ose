@@ -5,15 +5,15 @@
 
 Copies the files listed in scripts/export/files.txt byte for byte, at the same paths,
 and generates README.md, THIRD-PARTY.md, HOSTS.md, LIMITATIONS.md, Makefile, VERSION,
-.gitignore and MANIFEST.json (every file: path, source path, source commit, sha256).
+.gitignore, LICENSE and MANIFEST.json (every file: path, source path, source commit, sha256).
 Refuses to export (exit 1, nothing written):
   - a listed file that is missing, or that differs from the commit (unless --allow-dirty,
     which is then recorded in MANIFEST.json);
   - a listed path under artifacts/, tasks/ or .claude/, or docs/status.md;
   - content that looks like a credential (a PASSWORD= value other than a placeholder).
 No third-party source or binary is copied: components are fetched at their pins by
-the build scripts. Repository name, destination, licence and publication are human
-decisions (spec section 9); NAME is a working name.
+the build scripts. Repository, licence and publication were decided by the human
+on 2026-11-28 (spec section 9): REPO_URL, MIT for the platform's own files.
 """
 import argparse
 import datetime
@@ -27,6 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 FILES = Path(__file__).with_name("files.txt")
+REPO_URL = "https://github.com/JonathanPrince/mvp-dev"
 FORBIDDEN = ("artifacts/", "tasks/", ".claude/", "docs/status.md")
 # A password value in JCL, scripts or config is only allowed as a placeholder or variable
 # (R14-2). The key matches in any case, with optional whitespace and a quote after it:
@@ -114,7 +115,9 @@ The base image is `{deb['base_image']}`. All other Debian packages come from the
 def readme(name, version, commit) -> str:
     return f"""# {name}: a reusable MVS/CE MVP package development platform
 
-Version {version}. Extracted from the OSE project at commit `{commit}`; see `MANIFEST.json` for every file's source. Versioning, ownership and how OSE consumes releases: `docs/adr/0008-platform-version-and-ose-consumption.md` (semantic versioning; until a platform repository exists, OSE is canonical and this tree is an unedited snapshot: make fixes in OSE and re-export). Working name; the repository name, licence and publication are decisions still to be made.
+Version {version}. Extracted from the OSE project at commit `{commit}`; see `MANIFEST.json` for every file's source. Versioning, ownership and how OSE consumes releases: `docs/adr/0008-platform-version-and-ose-consumption.md` (semantic versioning). Repository: {REPO_URL}. Until the ADR-0008 cut-over is complete on the OSE side, each release here is an unedited export from OSE: fixes are made in OSE and released here under a new version.
+
+Licence: MIT for the platform's own files (`LICENSE`). Third-party components are not included; they are fetched at their pins and keep their own licences (`THIRD-PARTY.md`).
 
 Build a C program with the pinned cc370 toolchain, package it in the pinned MVP format, install it on a disposable MVS/CE guest through MVP's own installation path, check its behaviour, and roll the guest back. Everything package-specific lives in one `package.ini` per package; the scripts are shared. Two independent example packages are included.
 
@@ -146,6 +149,29 @@ Build a C program with the pinned cc370 toolchain, package it in the pinned MVP 
 See `HOSTS.md` for where it has been run, `LIMITATIONS.md` before relying on it, and `THIRD-PARTY.md` for components and their licence status.
 """
 
+
+LICENSE = """MIT License
+
+Copyright (c) 2026 Jonathan Prince
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+"""
 
 HOSTS = """# Supported hosts and toolchain
 
@@ -215,7 +241,7 @@ def export(out: Path, name: str, version: str, allow_dirty: bool) -> dict:
     generated = {
         "README.md": readme(name, version, commit), "THIRD-PARTY.md": third_party(), "HOSTS.md": HOSTS,
         "LIMITATIONS.md": LIMITATIONS, "Makefile": makefile(), "VERSION": version + "\n",
-        ".gitignore": "artifacts/\n__pycache__/\n*.pyc\n",
+        ".gitignore": "artifacts/\n__pycache__/\n*.pyc\n", "LICENSE": LICENSE,
     }
     # every file, copied or generated, is scanned before anything is written
     for f, text in [*((f, b.decode("utf-8", errors="replace")) for f, b in content.items()), *generated.items()]:
@@ -250,7 +276,7 @@ def export(out: Path, name: str, version: str, allow_dirty: bool) -> dict:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--name", default="mvp-devkit")
+    ap.add_argument("--name", default="mvp-dev")
     ap.add_argument("--version", required=True)   # ADR-0008
     ap.add_argument("--out", type=Path)
     ap.add_argument("--allow-dirty", action="store_true")
