@@ -2,28 +2,59 @@
 # OSE-003: the in-container half of scripts/sysgen.sh. Implements
 # upstream/sysgen/MANIFEST.md steps 1-3b inside the Hercules image, as uid 1000,
 # with the repository at /ose (read for patches, pins.py and the lock) and the
-# leased DASD volume at /work. Evidence goes to /work/evidence.
+# leased DASD volume at /work. Evidence goes to /work/evidence/runs/$OSE_RUN_ID.
 #
 # Environment: SYSGEN_COMMIT RAKF_COMMIT MVP_COMMIT (pins), ATTEMPTS (sysgen
 # retries with --CONTINUE, default 3), TIMEOUT (per-step seconds, default 3600),
 # MVP_PIN_OVERRIDE (test 7 negative run only: a wrong MVP commit written into
 # mvslovers.conf after validation), CONTINUE_FLAG (default --CONTINUE; set it
-# empty for a --step restart), SYSGEN_STEP (sysgen --step value, for that restart).
+# empty for a --step restart), SYSGEN_STEP (sysgen --step value, for that restart),
+# OSE_RUN_ID (this invocation's evidence identity, from scripts/sysgen.sh).
+#
+# Evidence (R14-6): every invocation writes to its own new directory,
+# /work/evidence/runs/$OSE_RUN_ID, and refuses one that already exists. The
+# resume checkpoint is sysgen's own .step in /work/sysgen and is not evidence.
+# R14-7: on every exit (success, failure, refusal) the directory is redacted
+# by scripts/lib/redact_evidence.py and only then checksummed (SHA256SUMS);
+# nothing is written to it afterwards. A file that cannot be cleaned is moved
+# to /work/withheld/$OSE_RUN_ID, which is never exported, and the RC is 40.
 set -euo pipefail
 ATTEMPTS=${ATTEMPTS:-3}
 TIMEOUT=${TIMEOUT:-3600}
-LOCK=/ose/dependencies.lock.json
-PINS="python3 -I /ose/scripts/lib/pins.py --lock $LOCK"
-P01=${P01:-/ose/upstream/sysgen/patches/0001-pin-mvp-and-rakf-commits.patch}
+O=${OSE_ROOT:-/ose}
+PYTHON=${PYTHON:-python3}
+LOCK=$O/dependencies.lock.json
+PINS=${PINS:-"$PYTHON -I $O/scripts/lib/pins.py --lock $LOCK"}
+P01=${P01:-$O/upstream/sysgen/patches/0001-pin-mvp-and-rakf-commits.patch}
 S=${SYSGEN_DIR:-/work/sysgen}
-E=${EVIDENCE_DIR:-/work/evidence}
+RUN_ID=${OSE_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}
+case "$RUN_ID" in *[!A-Za-z0-9._-]*|'') echo "invalid OSE_RUN_ID '$RUN_ID'" >&2; exit 1 ;; esac
+E=${EVIDENCE_DIR:-${EVIDENCE_ROOT:-/work/evidence/runs}/$RUN_ID}
+W=${WITHHELD_DIR:-/work/withheld/$RUN_ID}
+[ ! -e "$E" ] || { echo "evidence directory $E already exists: refusing to overwrite an earlier run" >&2; exit 1; }
 mkdir -p "$E"
+seal() { # R14-7 then R14-6: redact, then hash; nothing is written to $E after this
+    local rc=$? r=0
+    trap - EXIT
+    "$PYTHON" -I "$O/scripts/lib/redact_evidence.py" --users "$S/users.conf" --withheld "$W" \
+        --report "$E/redaction.txt" "$E" || r=$?
+    if [ "$r" -eq 1 ]; then
+        echo "evidence redaction withheld files, see $W" >&2; rc=40
+    elif [ "$r" -ne 0 ]; then   # the redactor itself failed: withhold everything
+        mkdir -p "$W" && find "$E" -mindepth 1 -maxdepth 1 -exec mv {} "$W"/ \;
+        echo "redactor failed (rc=$r); all evidence withheld in $W" > "$E/WITHHELD.txt"; rc=40
+    fi
+    (cd "$E" && find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum > SHA256SUMS) \
+        || { [ "$rc" -ne 0 ] || rc=1; }
+    exit "$rc"
+}
+trap seal EXIT
 log() { echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*" | tee -a "$E/wrapper.log"; }
 (cd / && git config --global --add safe.directory '*')
 
 if [ ! -d "$S/.git" ]; then
     log "step 1: sysgen $SYSGEN_COMMIT, LF-safe, patch P-01"
-    git -c core.autocrlf=false clone -q --no-checkout /ose/artifacts/cache/src/sysgen "$S"
+    git -c core.autocrlf=false clone -q --no-checkout $O/artifacts/cache/src/sysgen "$S"
     git -C "$S" config core.autocrlf false
     git -C "$S" checkout -q "$SYSGEN_COMMIT"
     git -C "$S" apply --check "$P01"
@@ -113,7 +144,7 @@ for i in $(seq 1 "$ATTEMPTS"); do
     rc=$?
     set -e
     log "attempt $i rc=$rc ($(cat .step 2>/dev/null || echo 'no .step'))"
-    cp -f sysgen.log "$E/sysgen-attempt-$i.log" 2>/dev/null || true
+    cp sysgen.log "$E/sysgen-attempt-$i.log" 2>/dev/null || true   # redacted by seal() on exit
     [ $rc -eq 0 ] && break
 done
 [ $rc -eq 0 ] || { log "step 3a FAILED after $ATTEMPTS attempts"; exit 20; }

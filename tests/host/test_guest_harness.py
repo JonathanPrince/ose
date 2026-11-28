@@ -398,7 +398,17 @@ case "$1" in
   stop|kill) [ "${FAKE_STUCK:-}" = 1 ] || rm -f "$FAKE_STATE/running"; exit 0 ;;
   logs) echo "fake console"; exit 0 ;;
   run)  case "$*" in
-          "run -d "*) echo cafe01 > "$FAKE_STATE/running"; echo cafe01; exit 0 ;;
+          "run -d "*) echo cafe01 > "$FAKE_STATE/running"
+                      for a; do case "$a" in OSE_RUN_ID=*) echo "${a#OSE_RUN_ID=}" > "$FAKE_STATE/run_id" ;; esac; done
+                      echo cafe01; exit 0 ;;
+          *evidence/runs/*)   # sysgen.sh fetch_runs: the volume holds the last started run's evidence
+                      [ -f "$FAKE_STATE/run_id" ] || exit 0
+                      out=; prev=; for a; do [ "$prev" = -v ] && case "$a" in *:/out) out=${a%:/out} ;; esac; prev=$a; done
+                      id=$(cat "$FAKE_STATE/run_id"); d="$out/evidence/runs/$id"
+                      if [ ! -e "$d" ]; then
+                        mkdir -p "$d"; echo "attempt of $id rc=${FAKE_CONTAINER_RC:-0}" > "$d/sysgen-attempt-1.log"
+                        (cd "$d" && sha256sum ./sysgen-attempt-1.log > SHA256SUMS)
+                      fi; exit 0 ;;
           *awk*) echo "MVSCE02 FAKEPW1"; exit 0 ;;
         esac; exit 0 ;;
 esac
@@ -439,6 +449,7 @@ class ShellLeases(unittest.TestCase):
                    PYTHON=posix(Path(sys.executable)), GUEST_STOP_TRIES="2", FAKE_GIT_HEAD=self.sysgen_commit,
                    OSE011_EVIDENCE_ROOT=posix(self.tmp / "ev11"), OSE003_EVIDENCE_DIR=posix(self.tmp / "ev3"),
                    OSE_CACHE_DIR=posix(self.tmp / "cache"),     # never touch the real source cache
+                   OSE_SYSGEN_OUT=posix(self.tmp / "sysgen-out"),
                    **env_extra)
         cmd = (f'PATH="$(cygpath -u "{posix(self.bin)}" 2>/dev/null || echo "{posix(self.bin)}"):$PATH" '
                f'sh "{posix(ROOT / script)}" ' + " ".join(args))
@@ -540,6 +551,41 @@ class ShellLeases(unittest.TestCase):
         gitlog = (self.state / "gitlog").read_text()
         self.assertIn(posix(self.tmp / "cache"), gitlog)
         self.assertNotIn(posix(ROOT / "artifacts" / "cache"), gitlog)
+        # R14-6: the negative run has its own evidence identity, sealed on the host
+        runs = [d for d in (self.tmp / "ev3" / "sysgen-runs").iterdir() if d.is_dir()]
+        self.assertEqual(len(runs), 1)
+        self.assertTrue(runs[0].name.endswith("-negpin"), runs[0].name)
+        for f in ("sysgen-attempt-1.log", "SHA256SUMS", "negative-pin-summary.txt", "HOST-SHA256SUMS"):
+            self.assertTrue((runs[0] / f).is_file(), f)
+
+    # R14-6: a rerun (here a failed run, then a resumed one) never replaces earlier evidence
+    def test_R14_6_two_sysgen_runs_keep_both_evidence_sets(self):
+        ev = self.tmp / "ev3" / "sysgen-runs"
+        rc1, out1, _ = self.run_script("scripts/sysgen.sh", "run", DASD_VOLUME="fake-vol", FAKE_CONTAINER_RC="20")
+        self.assertEqual(rc1, 20, out1)
+        first = [d for d in ev.iterdir() if d.is_dir()]
+        self.assertEqual(len(first), 1, out1)
+        before = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in first[0].iterdir()}
+        for f in ("sysgen-attempt-1.log", "SHA256SUMS", "run-summary.txt", "container-run.log", "HOST-SHA256SUMS"):
+            self.assertIn(f, before)
+        self.assertIn("rc=20", (first[0] / "run-summary.txt").read_text())
+
+        rc2, out2, _ = self.run_script("scripts/sysgen.sh", "run", DASD_VOLUME="fake-vol", FAKE_CONTAINER_RC="0")
+        self.assertEqual(rc2, 0, out2)
+        runs = sorted(d for d in ev.iterdir() if d.is_dir())
+        self.assertEqual(len(runs), 2, out2)
+        self.assertNotEqual(runs[0].name, runs[1].name)
+        after = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in first[0].iterdir()}
+        self.assertEqual(before, after, "the first run's evidence changed")
+        self.assertIn("rc=20", (first[0] / "sysgen-attempt-1.log").read_text())
+        second = next(d for d in runs if d != first[0])
+        self.assertIn("rc=0", (second / "sysgen-attempt-1.log").read_text())
+        index = (ev / "index.txt").read_text().splitlines()
+        self.assertEqual([l.split()[0] for l in index], [first[0].name, second.name])
+        self.assertEqual([l.split()[1] for l in index], ["rc=20", "rc=0"])
+        # nothing is written to the old fixed paths any more
+        self.assertFalse((self.tmp / "ev3" / "run-summary.txt").exists())
+        self.assertFalse((self.tmp / "ev3" / "SHA256SUMS").exists())
 
 
 if __name__ == "__main__":

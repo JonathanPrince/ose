@@ -15,18 +15,24 @@ The run takes place in the Docker volume `ose-sysgen-1` (override with `DASD_VOL
 - validate them with `pins.py` **before** sysgen starts;
 - run `./sysgen.py --keep-temp --keep-backup --timeout 3600 --version ose-003 --CONTINUE`, with up to `ATTEMPTS=3` tries;
 - re-validate the pins afterwards;
-- export `MVSCE/` to `artifacts/sysgen/MVSCE` and the logs to `artifacts/evidence/ose-003/`.
+- redact the run's evidence, then checksum it (see *Evidence* below);
+- export `MVSCE/` to `artifacts/sysgen/MVSCE` and the run's evidence to `artifacts/evidence/ose-003/sysgen-runs/<run>/`.
+
+**Evidence (OSE-014 R14-6, R14-7).** Every `run` and `negative-pin` invocation has its own run identity, `<UTC>-<pid>` (`-negpin` appended for test 7). The container writes `/work/evidence/runs/<run>/` in the volume and refuses a directory that already exists; the resume checkpoint is sysgen's own `.step`, which is not evidence. A failed run and the later `run` that resumes it therefore keep separate, complete evidence sets. On every exit path (success, failure, refusal) the container first runs `scripts/lib/redact_evidence.py` over the directory, removing the Sysgen DEBUG records `Password set to …` and `Adding user: NAME PW …`, `PASSWORD=` values and every `users.conf` password, and only then writes `SHA256SUMS`. A file that still holds a credential afterwards is moved to `/work/withheld/<run>/`, which is never exported, and the RC is 40. The host copies the directory without replacing anything already retained, checks it against `SHA256SUMS`, redacts and hashes its own `run-summary.txt` and `container-*.log` (`HOST-SHA256SUMS`) and appends `<run> rc=N volume=V` to `sysgen-runs/index.txt`. The raw upstream `sysgen.log` stays in the guest's sysgen tree. Evidence from before 2026-11-28 is in the old fixed paths (`artifacts/evidence/ose-003/*.log`) and was **not** redacted; it is local only (`artifacts/` is never committed) and must not be shared.
 
 | Outcome | RC | Meaning |
 |---|---|---|
-| success | 0 | `run-summary.txt: sysgen run rc=0 elapsed=…` |
+| success | 0 | `sysgen-runs/<run>/run-summary.txt: sysgen run <run> rc=0 elapsed=…` |
 | 10 | source or pin validation failed | sysgen was **not** started; see `wrapper.log` (step 1b: sysgen tree) or `pins-pre.txt` (step 3: RAKF, MVP). A refused volume is not repaired: start again in a new volume |
 | 20 | sysgen failed `ATTEMPTS` times | see `sysgen-attempt-N.out` and `.log`; run it again (it continues from `.step`). A second hang counts as an escalation: the card goes BLOCKED |
 | 30 | post-run pin check failed | the build is invalid; see `pins-post.txt` |
+| 40 | evidence redaction withheld a file | the evidence directory holds the rest; the withheld file is in `/work/withheld/<run>/` in the volume. Do not export it; report it, because it is an unknown credential format |
 
-Observed 2026-11-26: **RC 0 on attempt 1, 2934 s (49 min)**. The result is 180 MB of compressed DASD: `mvsres` `mvs000` `page00` `spool1` `smp000` `work00` `work01` `syscpk` (3350), `pub000` (3380), `pub001` (3390) and `sortw1`–`sortw6` (2314). Log hashes are in `artifacts/evidence/ose-003/SHA256SUMS`.
+All files named here are in the run's directory, `artifacts/evidence/ose-003/sysgen-runs/<run>/`.
 
-Progress during a run: `sh scripts/sysgen.sh status`. Steps 1–14 print `[+] … Step N.` lines in `sysgen-attempt-1.out`. On this host, step 4 started at +11 min, step 9 (MVP) at +40 min and step 14 at +48 min.
+Observed 2026-11-26: **RC 0 on attempt 1, 2934 s (49 min)**. The result is 180 MB of compressed DASD: `mvsres` `mvs000` `page00` `spool1` `smp000` `work00` `work01` `syscpk` (3350), `pub000` (3380), `pub001` (3390) and `sortw1`–`sortw6` (2314). Log hashes are in `artifacts/evidence/ose-003/SHA256SUMS` (the layout before 2026-11-28).
+
+Progress during a run: `sh scripts/sysgen.sh status` (it shows the latest run's `wrapper.log`). Steps 1–14 print `[+] … Step N.` lines in `sysgen-attempt-1.out`. On this host, step 4 started at +11 min, step 9 (MVP) at +40 min and step 14 at +48 min.
 
 ## 2. IPL and smoke: `make smoke` (= `sh scripts/smoke.sh all`)
 Two cold IPLs of the built system, each a fresh Hercules start running `hercules -f conf/local.cnf -r conf/mvsce.rc`:
@@ -82,7 +88,7 @@ Evidence: a new directory per invocation, `artifacts/evidence/ose-003/smoke-runs
 Observed 2026-11-26: `make smoke` gave RC 0 in 3 min 5 s.
 
 ## 3. Negative pin test: `sh scripts/sysgen.sh negative-pin`
-This runs on a **copy** of the volume (`ose-sysgen-1-negpin`), because a `--step` restart restores step-8 DASD. It sets `[mvp] commit` in `mvslovers.conf` to `0000…0000` and runs `./sysgen.py --step step_09_mvp` once. Expected: a nonzero RC before the MVP install. Evidence is in `artifacts/evidence/ose-003/negative-pin/`. The result is recorded in the OSE-003 card.
+This runs on a **copy** of the volume (`ose-sysgen-1-negpin`), because a `--step` restart restores step-8 DASD. It sets `[mvp] commit` in `mvslovers.conf` to `0000…0000` and runs `./sysgen.py --step step_09_mvp` once. Expected: a nonzero RC before the MVP install. Evidence is in `artifacts/evidence/ose-003/sysgen-runs/<run>-negpin/` (before 2026-11-28: `negative-pin/`). The result is recorded in the OSE-003 card.
 
 ## 4. Ending the lease
 Delete the volume copies when they are no longer needed, with `docker volume rm ose-sysgen-1-negpin`. Keep `ose-sysgen-1` until OSE-009 defines snapshots. Then clear the `Guest lease:` line in `docs/status.md`.

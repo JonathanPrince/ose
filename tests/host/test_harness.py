@@ -6,8 +6,13 @@ Every test runs on the host with fakes: no Docker, no guest, no network.
   R03-3  mvs-smoke.py requires the ordered shutdown messages after the shutdown request
   R03-4  mvs-smoke.py ignores handshake files from earlier runs
   R03-5  upstream/debian/packages.lock.json is valid and debpins.py checks hashes before install
+  R14-6  each sysgen-in-container.sh invocation has its own evidence directory and refuses a used one
+  R14-7  Sysgen evidence is redacted (real DEBUG record formats) before it is hashed
 The shell tests need bash and git; they are skipped (not passed) when bash is missing.
 """
+import contextlib
+import hashlib
+import io
 import importlib.util
 import os
 import shutil
@@ -217,9 +222,8 @@ class Doctor(unittest.TestCase):
 
 
 # --- R03-1: sysgen-in-container.sh ------------------------------------------------
-@unittest.skipUnless(BASH and shutil.which("git"), "bash or git not found")
-class ResumeAdmission(unittest.TestCase):
-    """A resumed volume tree is admitted only if it is exactly SYSGEN_COMMIT + P-01."""
+class SysgenTree:
+    """A fake sysgen checkout at a pin, with P-01 applied, for sysgen-in-container.sh."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -247,17 +251,26 @@ class ResumeAdmission(unittest.TestCase):
         return subprocess.run(["git", "-C", str(self.repo), *a], check=True, capture_output=True,
                               text=True).stdout
 
-    def run_wrapper(self):
-        ev = self.tmp / "evidence"
+    def run_wrapper(self, ev=None, **extra):
+        ev = ev or self.tmp / "evidence"
         home = self.tmp / "home"
         home.mkdir(exist_ok=True)
         env = dict(os.environ, HOME=posix(home), SYSGEN_DIR=posix(self.repo), EVIDENCE_DIR=posix(ev),
                    P01=posix(self.patch), SYSGEN_COMMIT=self.pin, RAKF_COMMIT="0" * 40, MVP_COMMIT="0" * 40,
-                   ATTEMPTS="1", GIT_CONFIG_NOSYSTEM="1")
+                   ATTEMPTS="1", GIT_CONFIG_NOSYSTEM="1", OSE_ROOT=posix(ROOT), PYTHON=posix(Path(sys.executable)),
+                   WITHHELD_DIR=posix(self.tmp / "withheld"))
+        env.update(extra)
+        if "EVIDENCE_ROOT" in extra:
+            del env["EVIDENCE_DIR"]
         p = subprocess.run([BASH, posix(ROOT / "scripts" / "lib" / "sysgen-in-container.sh")],
                            env=env, capture_output=True, text=True)
         log = (ev / "wrapper.log").read_text() if (ev / "wrapper.log").exists() else ""
         return p.returncode, log + p.stdout + p.stderr
+
+
+@unittest.skipUnless(BASH and shutil.which("git"), "bash or git not found")
+class ResumeAdmission(SysgenTree, unittest.TestCase):
+    """A resumed volume tree is admitted only if it is exactly SYSGEN_COMMIT + P-01."""
 
     def assert_refused(self, why):
         rc, out = self.run_wrapper()
@@ -331,6 +344,164 @@ class ResumeAdmission(unittest.TestCase):
         self.assertEqual(rc, 10, out)
         self.assertIn("step 1b FAILED", out)
         self.assertFalse((self.repo / "RAN").exists())
+
+
+# Synthetic values only: the real formats of the two Sysgen DEBUG records (sysgen.py
+# __init__ and add_users), as the OSE-014 cold review found them in exported logs.
+FAKE_SYSGEN_LOG = """07:59:48 659 root :: DEBUG :: __init__ :: Version set to ose-003
+07:59:48 659 root :: DEBUG :: __init__ :: Password set to ADMPW9X
+07:59:48 659 root :: DEBUG :: __init__ :: users files set to /work/sysgen/users.conf
+08:52:41 342 root :: DEBUG :: print :: Adding user MVSCE01
+08:52:41 342 root :: DEBUG :: add_users :: Adding user: MVSCE01 FAKEPW01 IKJACCNT OPER   ACCT   JCL NOMOUNT ADMIN
+08:52:44 926 root :: DEBUG :: add_users :: Adding user: MVSCE02 FAKEPW02 IKJACCNT NOOPER NOACCT JCL NOMOUNT NOADMIN
+08:52:45 001 root :: DEBUG :: submit :: //MVSCE02A JOB (1),'ADDUSER',USER=MVSCE01,PASSWORD={pw}
+08:52:46 001 root :: DEBUG :: wait :: SYS1.PARMLIB ok; echo fakepw02 later
+08:44:52 827 root :: DEBUG :: print :: Applying usermod (44/63) ZP60034: Resolve &SYSUID variable and supply USER= and PASSWORD= on JOB card
+""".replace("{pw}", "FAKEPW01")   # built at run time: the export's own credential guard scans this file
+FAKE_USERS = ("#IBMUSER SYS1 IKJACCNT OPER ACCT JCL MOUNT\nMVSCE01 FAKEPW01 IKJACCNT OPER ACCT JCL NOMOUNT ADMIN\n"
+              "MVSCE02 FAKEPW02 IKJACCNT NOOPER NOACCT JCL NOMOUNT NOADMIN\nIBMUSER SYS1 IKJACCNT OPER ACCT JCL MOUNT\n")
+SECRETS = ("ADMPW9X", "FAKEPW01", "FAKEPW02", "fakepw02")
+
+
+class Redactor(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_module("redact_under_test", ROOT / "scripts" / "lib" / "redact_evidence.py")
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def quiet(self, argv):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return self.mod.main(argv)
+
+    def test_R14_7_real_record_formats_and_known_values_are_removed(self):
+        users = self.tmp / "users.conf"
+        users.write_text(FAKE_USERS)
+        ev = self.tmp / "ev"
+        ev.mkdir()
+        (ev / "sysgen-attempt-1.log").write_text(FAKE_SYSGEN_LOG)
+        (ev / "other.out").write_text("FAKEPW02 appears alone\n")
+        rc = self.quiet(["--users", str(users), "--report", str(self.tmp / "r.txt"), str(ev)])
+        self.assertEqual(rc, 0)
+        log = (ev / "sysgen-attempt-1.log").read_text()
+        for v in SECRETS:
+            self.assertNotIn(v, log)
+            self.assertNotIn(v, (ev / "other.out").read_text())
+            self.assertNotIn(v, (self.tmp / "r.txt").read_text())
+        self.assertIn("Password set to <redacted>", log)
+        self.assertIn("Adding user: MVSCE01 <redacted> IKJACCNT OPER", log)
+        self.assertIn("Adding user: MVSCE02 <redacted> IKJACCNT NOOPER", log)
+        self.assertIn("PASSWORD=<redacted>", log)
+        self.assertIn("Adding user MVSCE01", log)         # user ids and other text stay
+        self.assertIn("SYS1.PARMLIB ok", log)             # short values only by rules 1-3
+        self.assertIn("supply USER= and PASSWORD= on JOB card", log)   # real usermod prose, no value
+        self.assertEqual(log.count("\n"), FAKE_SYSGEN_LOG.count("\n"))
+
+    def test_R14_7_value_found_by_a_rule_is_removed_from_every_file(self):
+        ev = self.tmp / "ev"
+        ev.mkdir()
+        (ev / "a.log").write_text("x :: Password set to ADMPW9X\n")
+        (ev / "b.out").write_text("echo ADMPW9X\n")
+        self.assertEqual(self.quiet([str(ev)]), 0)
+        self.assertNotIn("ADMPW9X", (ev / "b.out").read_text())
+
+    def test_R14_7_redaction_is_idempotent_and_keeps_clean_files(self):
+        ev = self.tmp / "ev"
+        ev.mkdir()
+        (ev / "clean.txt").write_bytes(b"no secrets \xff\x00 here\n")
+        (ev / "a.log").write_text(FAKE_SYSGEN_LOG)
+        self.quiet([str(ev)])
+        once = (ev / "a.log").read_bytes()
+        self.quiet([str(ev)])
+        self.assertEqual((ev / "a.log").read_bytes(), once)
+        self.assertEqual((ev / "clean.txt").read_bytes(), b"no secrets \xff\x00 here\n")
+
+
+@unittest.skipUnless(BASH and shutil.which("git"), "bash or git not found")
+class SysgenRunEvidence(SysgenTree, unittest.TestCase):
+    """R14-6/R14-7 through the real sysgen-in-container.sh, with a fake sysgen.py."""
+
+    def setUp(self):
+        super().setUp()
+        (self.repo / "users.conf").write_text(FAKE_USERS)      # untracked, as in the real tree
+        script = ("#!/bin/sh\ncat > sysgen.log <<'EOF'\n" + FAKE_SYSGEN_LOG + "EOF\n"
+                  "echo step_05_usermods > .step\nexit ${FAKE_SYSGEN_RC:-0}\n")
+        # the fake sysgen.py is tracked at the pin, so step 1b admits the tree
+        self.git("stash", "-q")
+        (self.repo / "sysgen.py").write_text(script, newline="\n")
+        self.git("add", "sysgen.py")
+        self.git("commit", "-qm", "pin with fake sysgen.py")
+        self.pin = self.git("rev-parse", "HEAD").strip()
+        self.git("stash", "pop", "-q")
+        (self.repo / "sysgen.py").chmod(0o755)
+        self.root = self.tmp / "runs"
+
+    def run_id(self, rid, **extra):
+        return self.run_wrapper(ev=self.root / rid, EVIDENCE_ROOT=posix(self.root), OSE_RUN_ID=rid,
+                                PINS="true", **extra)
+
+    def sums(self, d):
+        # "<hash>  ./name" ("<hash> *./name" where sha256sum defaults to binary mode, e.g. Git for Windows)
+        return {l.split()[1].lstrip("*"): l.split()[0] for l in (d / "SHA256SUMS").read_text().splitlines()}
+
+    def hashes(self, d):
+        return {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in d.iterdir()}
+
+    def test_R14_6_failed_then_resumed_runs_keep_separate_evidence(self):
+        rc1, out1 = self.run_id("20261128T080000Z-1", FAKE_SYSGEN_RC="1")
+        self.assertEqual(rc1, 20, out1)
+        d1 = self.root / "20261128T080000Z-1"
+        h1 = self.hashes(d1)
+        rc2, out2 = self.run_id("20261128T090000Z-2")
+        self.assertEqual(rc2, 0, out2)
+        d2 = self.root / "20261128T090000Z-2"
+        self.assertEqual(h1, self.hashes(d1), "the failed run's evidence changed")
+        for d in (d1, d2):
+            sums = self.sums(d)
+            for f in ("./sysgen-attempt-1.log", "./sysgen-attempt-1.out", "./wrapper.log", "./redaction.txt"):
+                self.assertIn(f, sums)
+            for name, h in sums.items():
+                self.assertEqual(hashlib.sha256((d / name).read_bytes()).hexdigest(), h, name)
+        self.assertIn("step 3a FAILED", (d1 / "wrapper.log").read_text())
+        self.assertIn("] done", (d2 / "wrapper.log").read_text())
+
+    def test_R14_6_a_used_run_directory_is_refused(self):
+        (self.root / "20261128T080000Z-1").mkdir(parents=True)
+        (self.root / "20261128T080000Z-1" / "keep.txt").write_text("earlier")
+        rc, out = self.run_id("20261128T080000Z-1")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("refusing to overwrite", out)
+        self.assertEqual(os.listdir(self.root / "20261128T080000Z-1"), ["keep.txt"])
+        self.assertFalse((self.repo / "sysgen.log").exists(), "sysgen ran")
+
+    def test_R14_7_evidence_is_redacted_before_hashing_on_success_and_failure(self):
+        for rid, rc_want, extra in (("20261128T080000Z-1", 20, {"FAKE_SYSGEN_RC": "1"}),
+                                    ("20261128T090000Z-2", 0, {})):
+            rc, out = self.run_id(rid, **extra)
+            self.assertEqual(rc, rc_want, out)
+            d = self.root / rid
+            for f in d.iterdir():
+                text = f.read_text(encoding="latin-1")
+                for v in SECRETS:
+                    self.assertNotIn(v, text, f"{f.name} in {rid}")
+            self.assertIn("Password set to <redacted>", (d / "sysgen-attempt-1.log").read_text())
+            for name, h in self.sums(d).items():      # the hashes are of the redacted files
+                self.assertEqual(hashlib.sha256((d / name).read_bytes()).hexdigest(), h, name)
+        # the raw upstream log stays in the guest's sysgen tree, never under evidence
+        self.assertIn("FAKEPW01", (self.repo / "sysgen.log").read_text())
+
+    def test_R14_7_refused_tree_evidence_is_sealed_too(self):
+        with (self.repo / "sysgen.py").open("a", newline="\n") as f:
+            f.write("echo tampered\n")
+        rc, out = self.run_id("20261128T080000Z-1")
+        self.assertEqual(rc, 10, out)
+        self.assertIn("./wrapper.log", self.sums(self.root / "20261128T080000Z-1"))
+
+    def test_R14_7_redactor_failure_withholds_everything(self):
+        rc, out = self.run_id("20261128T080000Z-1", OSE_ROOT=posix(self.tmp / "no-ose"))
+        self.assertEqual(rc, 40, out)
+        d = self.root / "20261128T080000Z-1"
+        self.assertEqual(sorted(f.name for f in d.iterdir()), ["SHA256SUMS", "WITHHELD.txt"])
+        self.assertTrue((self.tmp / "withheld" / "sysgen-attempt-1.log").exists())
 
 
 # --- R03-5: Debian package pins ---------------------------------------------------
