@@ -1,5 +1,5 @@
 # OSE-014 — Reusable MVP development platform, export and M0a gate
-Status: REVIEW (R14-6 closed; R14-7 exception path fixed at 319ca7f, focused re-review requested; K14-IO1 open; human M0a acceptance pending)
+Status: REVIEW (fdf3646 focused re-review: R14-1..7 closed; new R14-8 unsealed-export/cache finding; cold result retained; K14-IO1/human M0a decisions pending)
 Milestone: M0a (first deliverable, spec §5.1)
 Dependencies: OSE-009 VERIFIED or MERGED; accepted inventory, pins and build/deploy/toolchain baseline (OSE-002, OSE-003, OSE-004, OSE-012, OSE-013). No OSE-010/006/007/008 dependency.
 Owner: coordinator session (standard tier)
@@ -386,3 +386,30 @@ Evidence `artifacts/evidence/ose-014/r14-7-round2/`:
 New tests: the reviewer's reproduction through the real wrapper and real redactor (the redactor's temporary path pre-created as a directory) gives RC 40, `redactor rc=4`, no file except `WITHHELD.txt`/`SHA256SUMS` in the run directory, no synthetic secret in it, and the raw log only under the withheld directory; stub redactors exiting 1, 3, 4 and 2 each withhold everything; unit check that withholding returns 3 and a real write exception returns 4 without printing the value. The earlier unavailable-script test now also checks the manifest content.
 
 Not done: no real Sysgen/guest run (no lease). K14-IO1 still open with the coordinator. Next: focused re-review of the R14-7 exception path, then human M0a and ADR-0007/0008 decisions.
+
+### Independent focused R14-7 round 2 re-review — 2026-11-28
+
+Reviewed `fdf3646` (fix `319ca7f`) in isolated worktree `artifacts/review/OSE-014-r6`, branch `review/OSE-014-r6`. **R14-7 closed; prior R14-1..R14-6 closures retained. Changes requested for new R14-8 below.** The exact earlier I/O-exception reproduction now returns40, places the raw synthetic log under withheld, and leaves only the safe notice/checksum in the exportable directory. Its manifest is valid and does not list a raw log. The suite also passes the explicit statuses1/2/3/4 withholding and unavailable-redactor cases. Normal redaction of the three original cold logs is unchanged, with all206 prior cold evidence hashes intact.
+
+**R14-8 [P2], `scripts/sysgen.sh:85–88`: validate and seal a run before publishing its host copy.** `fetch_runs` copies a source run wholesale to `artifacts/sysgen/evidence/runs/<id>/` before the host checks for SHA256SUMS at line95. A real-Docker test with a new leased synthetic volume and an unsealed run containing a synthetic credential log returned exportRC1 and printed “not copied”, yet the raw log was already present on the host. Such an unsealed run can exist while a producer is in progress or after the new cannot-empty/no-seal exit path; rejecting it after copying does not protect the export boundary.
+
+The same ordering also breaks recovery: a second real-Docker test first exported an unsealed run (RC1), then replaced the source log with a redacted version, wrote SHA256SUMS and successfully verified it inside the volume. Retrying the exporter still returnedRC1: `[ -e /out/evidence/runs/<id> ]` skipped refreshing the incomplete cached copy, which remained raw and had no manifest. No changes to product code were needed to reproduce either result. Validate the completed source seal/hashes before any exportable host copy, publish only complete verified transfers, and allow failed/unpublished staging to recover without overwriting genuinely retained evidence. Add both regressions: no raw copy on an unsealed export; a retry succeeds once the source is correctly sealed. This is a separate host export-order/cache issue, not a failure of the now-fixed redactor-exception quarantine.
+
+Independent commands/results (logs and RC sidecars under `artifacts/evidence/review-ose-014-r6/`):
+
+| Command/check | RC | Actual result |
+|---|---|---|
+| `PYTHON=python sh scripts/host/test-sources.sh`; `OSE_BASH='C:/Program Files/Git/bin/bash.exe' python -I -m unittest discover -s tests/host -v` | 0,0 | **190/190 passed, no skips** |
+| `python -I scripts/export/export.py --out artifacts/standalone --version 0.2.3` | 0 | Exact source fdf364627c51b829611460b9f75d9a5e8101d2a6,54 copied+7generated, all61 hashes verified |
+| Same source-fetch/host suite in standalone | 0,0 | **124 passed/four deliberate OSE-only skips**,128 total |
+| `python -I artifacts/evidence/review-ose-014-r6/redactor-write-failure.py` | 0 | Exact prior synthetic I/O failure now safely quarantined: wrapperRC40; no raw log in run or manifest; valid safe manifest; withheld directory exists |
+| `python -I artifacts/evidence/review-ose-014-r6/normal-redaction-audit.py` | 0 | Three real logs/six replacements, idempotent and byte-identical to prior sanitized copies; all206 cold-review hashes unchanged; raw inputs processed only in memory |
+| `python -I artifacts/evidence/review-ose-014-r6/export-author-audit.py` | 0 | Export61/61 and author evidence10/10 match; author manifest SHA256 d26f167bee307aef8d987adecd78b863ef192ba0ae0dceba72b3097e5847d79f |
+| `sh artifacts/evidence/review-ose-014-r6/unsealed-export.sh` | 0 (defect assertions) | Actual `sysgen.sh export` RC1 with a raw synthetic log already copied to host and no manifest; `unsealed-export-results.json`/command output retained |
+| `sh artifacts/evidence/review-ose-014-r6/unsealed-retry.sh` | 0 (defect assertions) | Actual exports1 then1; source successfully sealed and hash-verified before retry, but host cache remains raw/unsealed; `unsealed-retry-results.json` and both command outputs retained |
+
+The two Docker probes use only small synthetic file trees in two previously nonexistent, leased disposable volumes, with the real exporter and real Docker file copies (no emulated Docker responses). Reviewer-only tag mapping selects the prior independently built pinned Hercules helper image for file operations; no emulator is started. Both volumes were removed after testing, helper containers stopped and leases released. No existing guest, snapshot, source pin or real credential was changed; the original cold build/runtime result is retained. New raw probe text uses SYNTHPW9 only, not a real account credential. Real-log outputs are sanitized copies. No product source fixes, full bootstrap/IPL repetition, merge, push, publication or upstream outreach.
+
+Next: fix R14-8's validation/publication order and failed-copy recovery, then focused re-review of the real export cases. Keep the passing exception/retention tests and prior independent cold evidence. Human M0a/ADR-0007/0008 and repository/licence/publication decisions remain pending; K14-IO1 is still owned by the coordinator. No new OSE-specific work is authorized.
+
+Final repository and whitespace checks RC0. Reviewer evidence manifest `artifacts/evidence/review-ose-014-r6/REVIEW-SHA256SUMS`:56 files, SHA256 `5f88117b999a1dd4d55c49f1a32b8ccac2e9812f221a4e1a599db15089d4aaba`.

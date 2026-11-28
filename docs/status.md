@@ -24,7 +24,7 @@ Merged to main after independent review (2026-11-26):
 | Generic leases, isolated ports/volumes, snapshot/restore and corruption rejection | 009 | met: 6f13967 VERIFIED; all six findings closed; independent 15-check recovery repeat passes |
 | Package configuration and shared harness; real MVP package install/runtime/recovery | 014 | independent normal workflow passes; R14-1 negative verification gap closed at cd12962 |
 | Second independent example through unchanged shared harness | 014 | independently built/installed/run/recovered HELLOC and TALLY through one standalone harness |
-| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | R14-1..6 closed; cold result retained; R14-7 exception path fixed at 319ca7f, re-review pending; ADR-0008 Proposed; no publication authorization |
+| Standalone export, dependency rights/provenance, version and OSE consumption plan | 014 | R14-1..7 closed at fdf3646; new R14-8 unsealed export/failed-cache recovery open; cold result retained; ADR-0008 Proposed; no publication authorization |
 | Independent review and human M0a acceptance | 014 | pending; required before new OSE-specific work |
 
 ## M0b OSE gate → owning tasks (after M0a)
@@ -200,3 +200,9 @@ Independent OSE host187/187 pass; standalone121 pass/4 deliberate skips; export6
 ## OSE-014 R14-7 round 2 — 2026-11-28
 
 Fix `319ca7f`: redactor exit codes are distinct (0 clean, 3 withheld, 4 exception); the Sysgen wrapper withholds all of a run's evidence on any non-zero status, so a redactor I/O error can no longer leave a raw log exportable with valid checksums. Reviewer's reproduction added as a regression (fails on 24972b1). OSE host 190 OK; export 0.2.3 124 pass/4 deliberate skips. No guest run. Focused re-review requested; K14-IO1 open; human M0a/ADR decisions pending. See OSE-014 card and `artifacts/evidence/ose-014/r14-7-round2/`.
+
+## OSE-014 focused re-review at fdf3646 — 2026-11-28
+
+R14-7 closed: exact prior redactor write-failure probe now quarantines raw files, leaving only notice/checksum; all previous R14-1..7 findings closed. **New P2 R14-8:** actual `sysgen.sh export` copies an unsealed run to the host before checking its manifest. It returns1 but leaves the synthetic plaintext log under artifacts/sysgen/evidence/runs. After the source is redacted/sealed and verified, a retry still returns1 because the incomplete host cache is never refreshed. Validate before host publication and recover failed/unpublished staging; add both regressions. Real Docker/synthetic leased volumes used, no real credentials or guest data; both disposable volumes removed and leases released.
+
+Independent OSE190/190 pass; standalone124pass/4 deliberate skips; export61/61 and author10/10 hashes verified. Three original cold logs clean identically; all206 cold-review hashes unchanged. No new bootstrap or emulator run, source fix, main merge or publication. Prior cold result and K14-IO1 follow-up retained. M0a/ADR/human decisions remain pending. See task card and `artifacts/evidence/review-ose-014-r6/`.
