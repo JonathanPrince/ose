@@ -481,3 +481,26 @@ The MVP upstream issue is the human's to follow up; the draft was not posted by 
 | push to https://github.com/JonathanPrince/mvp-dev | 0 | `main` = `f26b91ceccf5`, annotated tag `v1.0.0` (`fd6e781f705f`) |
 
 The release commit uses the maintainer's GitHub noreply address, not a personal email, and was made with `core.autocrlf=false` so the published bytes match `MANIFEST.json`. The suite output is kept locally in `artifacts/evidence/ose-014/publish/`. Next: OSE-016 (cut-over steps 3–6), then M0b (OSE-006/007/008).
+
+
+### Independent post-acceptance/publication review — 2026-11-29
+
+**Accepted, no actionable findings.** Reviewed OSE `1d1bd3f..c1a79a7` on isolated branch/worktree `review/OSE-014-r8` / `artifacts/review/OSE-014-r8`. Scope includes publication preparation708ff6a, publication record7223e64, renumbering e800002 and merge c1a79a7. The supplied human M0a/ADR-0007/0008 acceptance, K14-IO1 deferral and MIT publication authorization agree with the recorded gate; this review does not issue a new release or change those decisions.
+
+Independent checks (commands, output/RC sidecars and audit code under `artifacts/evidence/review-ose-014-r8/`):
+
+| Check | RC | Actual result |
+|---|---|---|
+| `git clone --no-checkout https://github.com/JonathanPrince/mvp-dev.git artifacts/published`; inspect refs, commit and annotated tag | 0 | Public main f26b91ceccf545ad07cca50ef344618c1e6417e4; annotated v1.0.0 fd6e781f705f60206290aa1dc519787cf89b843d peels to that commit; one root commit; author, committer and tagger use GitHub noreply |
+| Detached clean checkout708ff6a: `python -I scripts/export/export.py --version 1.0.0 --out ../fresh-export` | 0 |55 copied+8generated from708ff6ad4a22; no dirty files |
+| `python -I artifacts/evidence/review-ose-014-r8/audit.py` | 0 | All63 payload blobs byte-identical to fresh export and their manifest hashes; exact64-file tag tree (63 payloads plus MANIFEST.json), no extra paths; parsed manifests differ only in `exported` |
+| `python -I -m unittest discover -s tests/host -p test_export.py -v` | 0 |11/11 pass: credential/placeholder/config handling, pre-write refusal, forbidden paths, manifest content, existing target and third-party coverage |
+| Four real-export generated-content probes in audit.py | 0 | Injected synthetic uppercase and quoted/lowercase password literals separately into LICENSE and README; every case refuses before target or partial directory creation |
+
+Published MANIFEST.json SHA256: `c68e747f88e2cdc73c6f5f6445bf0a5aa1b99184f2386db3137036a5c696eb01`. Comparison reads committed Git blobs, avoiding checkout newline conversions. The complete tracked tree has no artifacts/cache files, personal email, personal local path or credential-scanner match. The only content email is `t@example.invalid` in two Git test fixtures, a reserved synthetic address; the card's “no email” publication shorthand is understood as no personal email. No third-party source/binary payload is included; only pins, small reviewed patches, project code and documentation. Third-party components retain their licences and are fetched by the existing scripts. MIT text is the standard grant/disclaimer for platform-owned files.
+
+README, LICENSE, accepted ADR status lines, human/publication sections, gate/task-board rows and OSE-016 agree: version1.0.0 follows human acceptance/authorization; OSE remains canonical in phase A until cut-over; fixes are reviewed in OSE and re-exported with a new version. OSE-016 maps ADR-0008 decision4 steps3–6 to lock splitting, import/manifest enforcement, byte-identical pinned vendoring and exporter migration. OSE-015 remains the separate release-image task. c1a79a7 has two parents and integrates e800002; publication itself used the earlier708ff6a as recorded.
+
+The author's local host-suite and export-suite outputs were inspected and hashed in author-evidence.json:197 tests OK and135 tests OK with4 deliberate OSE-only skips. These full suites are author evidence, not newly rerun by this reviewer. Focused independent checks suffice because the post-acceptance executable change is limited to export naming/generated publication text, with no build, package, lease, guest or privileged behavior change. Prior independent cold/guest acceptance remains retained. No Sysgen, emulator/guest run, lease, K14-IO1 investigation, OSE-015/016 implementation, product source edit, main merge, push or publication performed by the reviewer.
+
+Final repository and whitespace checks RC0. MANIFEST.json also matches byte-for-byte after replacing only its exported timestamp. Reviewer evidence manifest `artifacts/evidence/review-ose-014-r8/REVIEW-SHA256SUMS`:22 files; SHA256 `2276c745471a5c26ffa7995867545b903c32c6140e09feff22da12a931b44e65`.

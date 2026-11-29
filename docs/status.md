@@ -222,3 +222,8 @@ Disposable synthetic probe volumes removed, no containers or leases remain. No r
 ## M0a accepted — 2026-11-28
 
 The human accepted M0a, ADR-0007 and ADR-0008, deferred K14-IO1, and authorized publishing the platform to https://github.com/JonathanPrince/mvp-dev under MIT as 1.0.0 (ADR-0008). The ADR-0008 cut-over steps 3–6 are OSE-016; phase A applies until then. M0b work (OSE-006/007/008) may start on the accepted platform. The MVP upstream issue is with the human.
+
+
+## OSE-014 post-acceptance publication review — 2026-11-29
+
+Independent review of1d1bd3f..c1a79a7 on `review/OSE-014-r8`: **accepted, no actionable findings**. Fresh unedited1.0.0 export from708ff6a matches public mvp-dev v1.0.0 exactly except MANIFEST.json's `exported` timestamp. All63 payload hashes match; tag has exactly64 files including manifest; commit f26b91c and annotated tag fd6e781 verified directly from GitHub. No private content found; metadata uses GitHub noreply, content emails only reserved test fixtures.11 focused export tests and4 generated LICENSE/README credential-refusal probes pass. Human/ADR/publication records and OSE-016 steps3–6 agree; phase A applies until cut-over. Author full-suite evidence inspected, not rerun. No guest run, source change, merge or publication; K14-IO1 remains human-deferred. See OSE-014 card and `artifacts/evidence/review-ose-014-r8/`.
