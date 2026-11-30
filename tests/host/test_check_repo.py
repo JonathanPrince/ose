@@ -24,6 +24,14 @@ class RepoCopy(unittest.TestCase):
         for d in ["tasks", "docs/adr", "docs/research", "docs/runbooks", "docs/architecture",
                   "docs/interfaces", "spec", "upstream"]:
             shutil.copytree(ROOT / d, self.tmp / d, dirs_exist_ok=True)
+        # the vendored platform files (ADR-0008), so the vendoring check sees a complete copy
+        lock = json.loads((ROOT / "ose.lock.json").read_text(encoding="utf-8"))
+        skip = set(next(c for c in lock["components"] if c["name"] == "mvp-dev")["not_vendored"])
+        manifest = json.loads((ROOT / "upstream/platform/MANIFEST.json").read_text(encoding="utf-8"))
+        for f in manifest["files"]:
+            if f["path"] not in skip:
+                (self.tmp / f["path"]).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(ROOT / f["path"], self.tmp / f["path"])
 
     def tearDown(self):
         shutil.rmtree(self.tmp)
@@ -79,6 +87,20 @@ class RepoCopy(unittest.TestCase):
         errs = check_repo.check_lock(self.tmp)
         self.assertTrue(any("excluded[0]: missing 'evidence'" in e for e in errs))
         self.assertTrue(any("unknown component 'nope'" in e for e in errs))
+
+    def test_component_pinned_in_both_locks(self):
+        p = self.tmp / "ose.lock.json"
+        d = json.loads(p.read_text(encoding="utf-8"))
+        plat = json.loads((self.tmp / "dependencies.lock.json").read_text(encoding="utf-8"))
+        d["components"].append(next(c for c in plat["components"] if c["name"] == "ufsd"))
+        p.write_text(json.dumps(d), encoding="utf-8")
+        self.assertTrue(any("'ufsd' is pinned in both locks" in e for e in check_repo.check_lock(self.tmp)))
+
+    def test_local_edit_to_a_vendored_platform_file_fails(self):
+        p = self.tmp / "scripts/lib/common.sh"
+        p.write_bytes(p.read_bytes() + b"# local edit\n")
+        errs = check_repo.check_vendored(self.tmp)
+        self.assertTrue(any("scripts/lib/common.sh" in e and "differs" in e for e in errs), errs)
 
     def test_usage_bad_line(self):
         (self.tmp / "tasks/usage.jsonl").write_text('{"task":"OSE-001"}\nnot json\n', encoding="utf-8")

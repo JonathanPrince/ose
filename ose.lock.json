@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "description": "OSE's own pins (ADR-0004, ADR-0008). dependencies.lock.json is vendored from the mvp-dev platform release pinned here and is never edited in OSE.",
+  "components": [
+    {
+      "name": "mvp-dev",
+      "source_url": "https://github.com/JonathanPrince/mvp-dev",
+      "commit": "f9ec8e8c48856baeebdf11994d89eb5ec2be7969",
+      "version": "1.0.1",
+      "tag": "v1.0.1",
+      "manifest_sha256": "78effacb5bb3327e3fe68deab9911afa0d37f1e3e5956f6fb243b5e229eeb189",
+      "license_spdx": "MIT",
+      "redistribution": "permitted (MIT; licence copy in upstream/platform/LICENSE)",
+      "pinned_by": "ADR-0008 decision 3; OSE-016 cut-over",
+      "verified_date": "2026-11-30",
+      "verified_by": "scripts/platform/vendor.py import --tag v1.0.1",
+      "vendoring": "files at their platform paths; manifest in upstream/platform/MANIFEST.json; check: scripts/platform/vendor.py check (run by scripts/check_repo.py)",
+      "not_vendored": [
+        "README.md",
+        "Makefile",
+        "LICENSE",
+        "HOSTS.md",
+        "LIMITATIONS.md",
+        "THIRD-PARTY.md",
+        "VERSION",
+        ".gitignore",
+        "MANIFEST.json",
+        "CHANGELOG.md",
+        "docs/releasing.md",
+        "scripts/release/manifest.py",
+        "tests/host/test_release.py"
+      ]
+    },
+    {
+      "name": "mbt",
+      "role": "MVS build tool (host compile, link, package, deploy)",
+      "source_url": "https://github.com/mvslovers/mbt",
+      "commit": "83fdb87697370dae10ad3106a9f961b909d11f0d",
+      "version": "3.0.1",
+      "tag": "v3.0.1",
+      "artifacts": [],
+      "license_spdx": "UNRESOLVED",
+      "license_evidence": "no LICENSE/COPYING at commit; README has no license statement",
+      "redistribution": "UNRESOLVED",
+      "patches": [],
+      "pinned_by": "ADR-0005 (proposed): ufsd mbt.toml@1a63bf52 'mbt = \"3.0\"'; newest 3.0.x is v3.0.1",
+      "verified_date": "2026-11-26",
+      "verified_by": "OSE-002 (coordinator session, high tier)",
+      "notes": "Annotated tag object 60d74845. Newest overall is v3.2.0. Go program (go.mod). Per README, v2+ builds entirely on the host and 'MVS is only touched by make deploy'; the deploy transport is for OSE-004 to establish."
+    }
+  ],
+  "excluded": [
+    {
+      "name": "ufs370",
+      "source_url": "https://github.com/mvslovers/ufs370",
+      "observed_head": "f1f209a8d9852702162b442784c717c2cf0c15b6",
+      "reason": "Not installed by pinned sysgen or MVP. Superseded by UFSD: libufs is 'a drop-in replacement for ufs370', and UFSD is based on Rayborn's 'in-address-space UFS370 filesystem'. An in-address-space design conflicts with spec section 3 (one cross-address-space filesystem owner).",
+      "evidence": "grep -i ufs370 over sysgen@4746195d *.py *.conf README.md jcl/ and MVP cache: no hits; ufsd README@1a63bf52 l.6, l.99, l.106; ufs370 README@f1f209a8 (license MIT per API, not read).",
+      "revisit": "If OSE-005 finds UFSD unsuitable, re-evaluate UFS370 (it advertises symlinks and access control)."
+    }
+  ],
+  "pending_enforcement": []
+}

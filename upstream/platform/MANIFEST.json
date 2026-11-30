@@ -1,0 +1,275 @@
+{
+ "name": "mvp-dev",
+ "version": "1.0.1",
+ "manifest_schema": 2,
+ "files": [
+  {
+   "path": ".gitattributes",
+   "sha256": "dc682ff6cb0c50326a42b49585949a4a687a7bcec21e9e0c9f5e3cddd9b3c62f"
+  },
+  {
+   "path": ".gitignore",
+   "sha256": "51c91ef3167129c06f8136c90379166622261cac922b5d8f4e5f2ea5e80759ed"
+  },
+  {
+   "path": "CHANGELOG.md",
+   "sha256": "bb58e3b1e366823eb7e310365e42689de1fb6205d03c8c93d722781e1da63216"
+  },
+  {
+   "path": "HOSTS.md",
+   "sha256": "a78ebf180efa45d49eae38a91dc79d4a50ff7d66267ed84593a420a4a4c38558"
+  },
+  {
+   "path": "LICENSE",
+   "sha256": "fd3b3207e74201e6d1fb46f381268f58aa93562067ef42ea962fbc80894a1a24"
+  },
+  {
+   "path": "LIMITATIONS.md",
+   "sha256": "ca60c75a8341f41a81f0215c44ae2a2ff2b7010331c0d441cd1ad9ceb68e274f"
+  },
+  {
+   "path": "Makefile",
+   "sha256": "d557399ce4c15158e981923dc20304abadafcfea95387e133927f8ba94c7eba2"
+  },
+  {
+   "path": "README.md",
+   "sha256": "3dd0c6031af84e19b54c98077c322ad57ddd7ef6415c3085eef2ab019e92010e"
+  },
+  {
+   "path": "THIRD-PARTY.md",
+   "sha256": "115e7e808c302e792baa7d2c5584528cee1f5b0a8b6fc797b03f1cdfe166cb5b"
+  },
+  {
+   "path": "VERSION",
+   "sha256": "44e161e4495cac2cf7858043e9e6418e9579f0ddcfae826f9a372622968ce066"
+  },
+  {
+   "path": "dependencies.lock.json",
+   "sha256": "8509231c14d17f512332b0a7fc7471cb991d8d77329698995f27b7de0242f845"
+  },
+  {
+   "path": "docs/adr/0003-m0-build-host.md",
+   "sha256": "55f45740916375ccc8ed9ed3394c1f60007975a18812ced7a147de52de9b325b"
+  },
+  {
+   "path": "docs/adr/0004-dependency-pinning.md",
+   "sha256": "39d21b8e43b3824295b499edceae5dd0594ef48ce9ba6efcf61cd3e61679c64a"
+  },
+  {
+   "path": "docs/adr/0005-pins-for-components-sysgen-does-not-pin.md",
+   "sha256": "d5202cad76412f46bedb7540e7b7bc1da5a28975b3feb549c42bf04f6340547c"
+  },
+  {
+   "path": "docs/adr/0006-hercules-direct-build-and-debian-package-pins.md",
+   "sha256": "1a82a987ba78ab9d95540a810290358914120dbd67cc7b2a48148308359ee955"
+  },
+  {
+   "path": "docs/adr/0007-mvp-package-workflow-for-the-platform.md",
+   "sha256": "fa448f77add82c2cbb712a15eaed2b3b11b205ef1c41f0ecc1bd4dbd92b8d909"
+  },
+  {
+   "path": "docs/adr/0008-platform-version-and-ose-consumption.md",
+   "sha256": "9886a1d854de4c8db63769fc7eb22f7fcc694bfdd2c91eb84ad5853d3f227855"
+  },
+  {
+   "path": "docs/releasing.md",
+   "sha256": "e324a698dfe2ae40f26c236a37d58f39eadd14e4d3aa02ec0f5e387f3c8105fa"
+  },
+  {
+   "path": "docs/research/2026-11-27-mvp-package-workflow.md",
+   "sha256": "97878331af3914feaa17ececfcf356d84a147563a9df8e53366b5b674e791c1c"
+  },
+  {
+   "path": "docs/runbooks/build-host.md",
+   "sha256": "fc95fbd578aae3eb217edcf92478230077da11b51b2109034d043be28e0891cb"
+  },
+  {
+   "path": "docs/runbooks/guest-lease-snapshot-restore.md",
+   "sha256": "7bfa8c6e2bd06e252fbbfde58ee8438baed9c47876feb61dd52d6f6d2aae62b6"
+  },
+  {
+   "path": "docs/runbooks/mvp-package-development.md",
+   "sha256": "1b8759efd0f3979fbacbf84db63f72e16288ac1b97639558a308a7ace67368da"
+  },
+  {
+   "path": "docs/runbooks/sysgen-and-ipl.md",
+   "sha256": "93a5317cd1e072e6357a76ae65315b8d1276f42badffee2dca98c8f596b78f0c"
+  },
+  {
+   "path": "examples/mvp-hello/package.ini",
+   "sha256": "575741266b66dc545e8e17a68c461e3c9104b1d8b6fc0ed62a08833881465c44"
+  },
+  {
+   "path": "examples/mvp-tally/package.ini",
+   "sha256": "013dd2b84a9380fbdae27199ca21742f501f37cc6cdad9fe6bad5e5f02617a08"
+  },
+  {
+   "path": "examples/mvp-tally/src/tally.c",
+   "sha256": "db3093529633eca9fbbdf6a1b943e71cc1513b6578662ee36336c57050128eba"
+  },
+  {
+   "path": "jcl/smoke/jes2-smoke.jcl",
+   "sha256": "4716b30b48a00a4ba44edb1ccd66d628cb5f87f90ab769ee70392f336f694ca1"
+  },
+  {
+   "path": "scripts/build.sh",
+   "sha256": "897f91843cbd2018703d64c2034f1f4fcf4c0f657e15e403dfbc52a93cf52665"
+  },
+  {
+   "path": "scripts/doctor.sh",
+   "sha256": "a37e7bf9c9419a1b7641baa03b780b5a31c8b1bff3525ca82c115ff83887738d"
+  },
+  {
+   "path": "scripts/guest/guest.py",
+   "sha256": "bd510c135479f592edbd55e02ce9bd527a6ededf0d1e00c969996f9558d93dd0"
+  },
+  {
+   "path": "scripts/guest/mvp_guest.py",
+   "sha256": "2e26e2eeb0a45950c36d92cf516d9c0c53f0b3e44d1a30d7e986461dea186549"
+  },
+  {
+   "path": "scripts/host/hercules-image.sh",
+   "sha256": "770542274e218be824798348804e67695f6d1481186c7c50bfaee0aa0ba0c764"
+  },
+  {
+   "path": "scripts/host/test-sources.sh",
+   "sha256": "3516850e6783f7290f9511c7bd8188caddb1f55385d30142d488b0bd3b012e89"
+  },
+  {
+   "path": "scripts/lib/common.sh",
+   "sha256": "916a01f45552ccaacb49adccdfb6ddbe3fbf27df08a9b07dd44542d1b172cd2d"
+  },
+  {
+   "path": "scripts/lib/debpins.py",
+   "sha256": "2a77574cc5f65c07f7b256f749ff6d9bd49d086e3ac64a4ba6e63268a0e61a71"
+  },
+  {
+   "path": "scripts/lib/guestjob.py",
+   "sha256": "300cc4ec68e58e7f6b27de355c83d937bf70a9b1fe57423217d119e32866f3f9"
+  },
+  {
+   "path": "scripts/lib/mvs-smoke.py",
+   "sha256": "8b2de1f064e4aa69149ee0ce45d60cae8a1e335a55ddfdaa8ae27e239a401175"
+  },
+  {
+   "path": "scripts/lib/pins.py",
+   "sha256": "7edb816595d5fc9ba969bd2ca49643f4dfec22bc707ba81b47b1c151282585f0"
+  },
+  {
+   "path": "scripts/lib/pkgxmit.py",
+   "sha256": "04e6b2887f27f93302d8c00850fbaa9687fbb0370eccafaeba836201fd904691"
+  },
+  {
+   "path": "scripts/lib/publish-runs.sh",
+   "sha256": "7d80d4cb48a185005ca72dd7745778df760aa8dc4d4d8e5a34849c59e7790890"
+  },
+  {
+   "path": "scripts/lib/redact_evidence.py",
+   "sha256": "7ede012c9accee097f348d9547818519fd6f074f805de9f33653adb283002144"
+  },
+  {
+   "path": "scripts/lib/sysgen-in-container.sh",
+   "sha256": "a2c9f0db9fc608a29fa09e1a3ffaf184e364ef770247d9ab559626c05131a847"
+  },
+  {
+   "path": "scripts/lib/tso-smoke.py",
+   "sha256": "d490e1c91d20423ffb258a426140fba8ab231ab7a08c5b5d91b928d1dc8e2e30"
+  },
+  {
+   "path": "scripts/pkg-guest.sh",
+   "sha256": "a1bbed0cbe518e45da7acf9d7854128050028e9afff197c558a86829fd023a01"
+  },
+  {
+   "path": "scripts/pkg/install.jcl",
+   "sha256": "0be17c049785de9bc134b49749a6618a18868f6fef9bc5b599defa6ab86893f5"
+  },
+  {
+   "path": "scripts/pkg/pkg.py",
+   "sha256": "923a39950e86db277fe316bd1a0f031157529040ddcf58acfaa94c38083904ee"
+  },
+  {
+   "path": "scripts/release/manifest.py",
+   "sha256": "326df488eb7c8bbcdf8cd1cd7090d4c41233abe05afd98ec9501d1b602fec2a8"
+  },
+  {
+   "path": "scripts/smoke.sh",
+   "sha256": "7a857e911094eb60d1e65ddd0f2fc5cb88d33dae9a25ad23d4f3ec5545fff61f"
+  },
+  {
+   "path": "scripts/sysgen.sh",
+   "sha256": "2ea179436e205888a8df70d4296d2313772cca4bfe4fdb35bd018d87b19cc550"
+  },
+  {
+   "path": "src/utils/hello/hello.c",
+   "sha256": "c6a5fdea132858d983855d857c3661f4fe15f126edd8405d0ade98393a9000e7"
+  },
+  {
+   "path": "tests/host/test_guest_harness.py",
+   "sha256": "d907067002520e50563effb7ac496dfdf6d0e61186d146efcbb13a78c41c432c"
+  },
+  {
+   "path": "tests/host/test_harness.py",
+   "sha256": "461796828691a286fd6b6226ba91732e77cb9c474dc05df1fcbd262fa06a3aa7"
+  },
+  {
+   "path": "tests/host/test_mvp_patch.py",
+   "sha256": "956d27a43b967d91a0697f0a59a4a0de6560be4ece8f0ee651995be8cfebe95f"
+  },
+  {
+   "path": "tests/host/test_pins.py",
+   "sha256": "574550134e3887ba0752497d10c8277c04ca36101f227457a166c9026b0ee41f"
+  },
+  {
+   "path": "tests/host/test_pkg.py",
+   "sha256": "81ebc42be32284ff181064646b232ac7a5e015a6caf72a3c2b350457eb6283f8"
+  },
+  {
+   "path": "tests/host/test_pkgxmit.py",
+   "sha256": "39da141b9bf50d0a7d7ea0b8e76dd9ab60cc8cdb7cafaaf743ab65b5ec4a23a0"
+  },
+  {
+   "path": "tests/host/test_release.py",
+   "sha256": "739bddc1d3cc12e3768d7d3bb72879f5be2fd4ccf856d4c45c12daa0cbe225d7"
+  },
+  {
+   "path": "tests/integration/harness/marker.py",
+   "sha256": "7d73ae49272f7e868e86f56fa2d1d592e348d20a8b22023fbcf613d7225d48d7"
+  },
+  {
+   "path": "tests/integration/harness/recovery.sh",
+   "sha256": "81a4117d223ad2f09376d1cf342a28263710cba3ebf65411cf5c6ea2bd9a242a"
+  },
+  {
+   "path": "tests/integration/harness/restore_faults_in_image.py",
+   "sha256": "b2a8f9711aa7340ba43f6bac5bf39fbb8bb7aa831db3e52ee8ae5b5ffd77292b"
+  },
+  {
+   "path": "tests/integration/mvp/mvp_e2e.sh",
+   "sha256": "1fbb6c835c8ec136ef1550aca3e9cb6f6c2db715304b7b2c6c092625d761bacd"
+  },
+  {
+   "path": "upstream/README.md",
+   "sha256": "96814186a8abac14acfa31edb6cb3ad418381370d1953dd230df9388639d6517"
+  },
+  {
+   "path": "upstream/debian/packages.lock.json",
+   "sha256": "1ebfcb35925f765ec07102ea8193c8a5d08a1f6d900a910381951f79ba8d26da"
+  },
+  {
+   "path": "upstream/mvp/MANIFEST.md",
+   "sha256": "79fa681d632b11580ef5a769d4df2ec483653e798a02d3f6e811400c391a1438"
+  },
+  {
+   "path": "upstream/mvp/patches/0001-offline-update-without-git-pull.patch",
+   "sha256": "ebb59efac3ef5f8a94bbd6ffbd59345d356e3d932a6587931ee1365bdea378b1"
+  },
+  {
+   "path": "upstream/sysgen/MANIFEST.md",
+   "sha256": "445d6ac4c3d9887ade3fe9ba6c0934348b92306c0eda19d05636eca0f28453c1"
+  },
+  {
+   "path": "upstream/sysgen/patches/0001-pin-mvp-and-rakf-commits.patch",
+   "sha256": "32aec1c85329cd1d24d939897ce197b240cb1b11ad5f7e0aa925542931cf7d70"
+  }
+ ]
+}
