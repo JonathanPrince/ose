@@ -54,7 +54,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-012 | C subset and libc POSIX inventory | MERGED (VERIFIED, static inventory and compile probes) | economy, standard review | — |
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
-| OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | REVIEW (OSE vendors local mvp-dev v1.0.1; v1.0.1 push pending review) | standard | coordinator |
+| OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | REVIEW (R16-1..3 fixed; re-review requested; v1.0.1 push pending) | standard | coordinator |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
@@ -240,3 +240,7 @@ Reviewed OSE267cf71 and local mvp-dev v1.0.1 f9ec8e8 on `review/OSE-016-r1`: **c
 Current release/pin/lock checks pass:67 platform payload hashes,55 vendored files,53 unchanged from1.0.0; only lock and ADR differ. Moved mbt/ufs370 entries retain all values, LICENSE/manifest match the local tag, and a real local repeat import reports0 changed/0 removed. No guest code changed or guest gate rerun; prior M0a result retained. No product fixes, original release/tag mutation, main merge, push or publication; K14-IO1 and OSE-015 remain out of scope. Fix importer refusals before cut-over acceptance; human owns publication/integration.
 
 Independent full suites: OSE196/196 pass (no skips); platform136 pass/4 deliberate skips (140 total). Existing manifest-write/check, vendor and duplicate-lock regressions pass; the three new refusal gaps remain open.
+
+## OSE-016 R16 rework — 2026-11-30
+
+Importer fixes in `scripts/platform/vendor.py`: whole release contract verified (exact tracked inventory, VERSION/tag/manifest agreement, unique safe paths, regular files); every destination preflighted (no links/junctions, no file where a directory is needed, inside OSE) with staged writes; kept manifest trusted only when it matches the pin. 7 refusal regressions (fail on the old importer, pass now); repeat import of v1.0.1: 0 changed; host suite 203 OK. Focused re-review requested.

@@ -1,5 +1,5 @@
 # OSE-016 — Platform repository cut-over (ADR-0008 decision 4, steps 3–6)
-Status: REVIEW (independent review requests changes R16-1..3 in importer; local mvp-dev v1.0.1 manifest/lock checks pass; not merged/pushed)
+Status: REVIEW (R16-1..3 importer fixes; focused re-review requested; then maintainer push/tag of mvp-dev v1.0.1)
 Milestone: M0a follow-up (before M0b OSE work changes platform files)
 Dependencies: OSE-014 (merged); mvp-dev 1.0.0 published at https://github.com/JonathanPrince/mvp-dev; mvp-dev 1.0.1 (this task, platform side)
 Owner: coordinator
@@ -92,3 +92,25 @@ Independent commands/results (logs, RC sidecars and reproducible probe programs 
 Full-suite success does not close the separately reproduced negative-path findings. Acceptance remains changes requested; no platform source defect found in the requested manifest/write/check or lock work. Preserve these passing results for focused importer rework. No full Sysgen/guest repeat was needed because the53 guest/build files did not change; GitHub import is deferred until human publication.
 
 Final repository/whitespace checks RC0. Reviewer evidence manifest `artifacts/evidence/review-ose-016-r1/REVIEW-SHA256SUMS`:47 files; SHA256 `adf7bda1c5db45efbca8166737bb59aad7a951a0acaab95a827be4bd2d8404b7`. All47 hashes independently rechecked before commit.
+
+### R16-1..3 rework (author) — 2026-11-30
+
+Review `3266184` merged. All three findings are in `scripts/platform/vendor.py`; mvp-dev 1.0.1 is unchanged (still `f9ec8e8`, local tag).
+
+- **R16-1** `verify_release` now checks the whole release contract before anything changes: the manifest lists exactly the tag's tracked files except `MANIFEST.json` (`git ls-files -s`), each once (case-folded), as regular files (git mode 100644/100755: no links or submodules), each hash matches, and tag = `v` + manifest version = `VERSION`. Manifest entries are validated (`safe` path, 64-hex sha256); `safe` also rejects empty, `.`, trailing-dot/space and control-character components.
+- **R16-2** every path to be written or removed (vendored files, removals, kept manifest, LICENSE, lock) is preflighted by `unsafe_path`: walking from the OSE root, no component may be a link or junction, an existing ancestor must be a directory and an existing leaf a regular file, and the resolved path must stay inside the root. A failure refuses the import with nothing changed. Writes are staged beside their targets (directories it creates are removed again if staging fails) and then renamed into place, the lock last. `check` also reports a vendored file reached through a link.
+- **R16-3** the kept manifest is trusted as the list of files OSE may replace or delete only if its sha256 matches the pin; otherwise the import is refused. Without a kept manifest only `--adopt-existing` (the initial cut-over) may import, and adoption does not bypass a mismatching one.
+
+Regressions (`tests/host/test_platform_vendor.py`, 7 new; each asserts the whole synthetic OSE tree is byte-identical after the refusal): manifest omitting a still-tracked file; VERSION disagreeing with tag/manifest (internally hash-consistent); path listed twice; junction (Windows) or symlink out of OSE, plus `check` through the link; existing file where a directory is needed, with a file sorted earlier not written; tampered kept manifest naming an OSE-owned file, with and without `--adopt-existing`; missing kept manifest without the flag. Against the previous importer the 7 fail (6 failures, 1 error: the parent-file `FileExistsError`); with the fix all pass.
+
+| Command | RC | Result |
+|---|---|---|
+| vendor tests | 0 | 15 OK |
+| the 7 R16 tests against the previous `vendor.py` (`git show HEAD:…`, restored after) | 1 | 6 FAIL, 1 ERROR, as expected |
+| `vendor.py import --tag v1.0.1 --source <local clone>` (no `--adopt-existing`) | 0 | 55 vendored, 0 changed, 0 removed; `ose.lock.json` unchanged |
+| `vendor.py check`; `check_repo.py`; `git diff --check` | 0; 0; 0 | OK |
+| OSE host suite | 0 | 203 tests OK |
+
+Evidence (local): `artifacts/evidence/ose-016/r16-suite.txt`, `r16-tests-against-old-importer.txt`.
+
+Not done: GitHub import (v1.0.1 not pushed); no guest gate (no platform file changed). The final renames and removals are not transactional across files; a failure there (after a passing preflight and staging) leaves `check` failing loudly rather than a silent partial import. Next: focused re-review of R16-1..3.

@@ -2,8 +2,10 @@
 import hashlib
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -32,7 +34,7 @@ class Vendor(unittest.TestCase):
         (self.ose / "ose.lock.json").write_text(json.dumps({"schema_version": 1, "components": [{
             "name": "mvp-dev", "source_url": str(self.rel), "commit": "0" * 40, "version": "0.0.0",
             "tag": "v0.0.0", "manifest_sha256": "0" * 64,
-            "not_vendored": ["README.md", "LICENSE", "MANIFEST.json"]}]}, indent=2) + "\n")
+            "not_vendored": ["README.md", "LICENSE", "MANIFEST.json", "VERSION"]}]}, indent=2) + "\n")
 
     def git(self, *args):
         return subprocess.run([GIT, "-C", str(self.rel), "-c", "core.autocrlf=false", "-c", "user.name=t",
@@ -43,7 +45,8 @@ class Vendor(unittest.TestCase):
         for p in self.rel.iterdir():
             if p.name != ".git":
                 shutil.rmtree(p) if p.is_dir() else p.unlink()
-        files = {"README.md": b"platform readme\n", "LICENSE": b"MIT License\n", **files}
+        files = {"README.md": b"platform readme\n", "LICENSE": b"MIT License\n",
+                 "VERSION": (version + "\n").encode(), **files}
         for rel, b in files.items():
             (self.rel / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.rel / rel).write_bytes(b)
@@ -60,7 +63,7 @@ class Vendor(unittest.TestCase):
 
     def test_import_vendors_files_updates_the_pin_and_check_passes(self):
         commit = self.release("1.0.0", {"scripts/a.sh": b"echo a\n", "docs/x.md": b"x\n"})
-        self.assertEqual(self.imp("v1.0.0"), 0)
+        self.assertEqual(self.imp("v1.0.0", "--adopt-existing"), 0)
         self.assertEqual((self.ose / "scripts/a.sh").read_bytes(), b"echo a\n")
         self.assertFalse((self.ose / "README.md").exists())                 # not vendored
         self.assertEqual((self.ose / "upstream/platform/LICENSE").read_bytes(), b"MIT License\n")
@@ -71,7 +74,7 @@ class Vendor(unittest.TestCase):
 
     def test_local_edit_or_missing_file_or_tampered_manifest_fails_the_check(self):
         self.release("1.0.0", {"scripts/a.sh": b"echo a\n", "docs/x.md": b"x\n"})
-        self.imp("v1.0.0")
+        self.imp("v1.0.0", "--adopt-existing")
         (self.ose / "scripts/a.sh").write_bytes(b"echo local fork\n")
         (self.ose / "docs/x.md").unlink()
         errs = vendor.check(self.ose)
@@ -84,7 +87,7 @@ class Vendor(unittest.TestCase):
 
     def test_update_removes_dropped_files_and_adds_new_ones(self):
         self.release("1.0.0", {"scripts/a.sh": b"a\n", "scripts/old.sh": b"old\n"})
-        self.imp("v1.0.0")
+        self.imp("v1.0.0", "--adopt-existing")
         self.release("1.1.0", {"scripts/a.sh": b"a2\n", "scripts/new.sh": b"new\n"})
         self.assertEqual(self.imp("v1.1.0"), 0)
         self.assertFalse((self.ose / "scripts/old.sh").exists())
@@ -110,7 +113,7 @@ class Vendor(unittest.TestCase):
         (self.rel / "scripts/a.sh").write_bytes(b"tampered\n")
         self.git("commit", "-q", "-am", "tamper")
         self.git("tag", "-f", "v1.0.0")
-        self.assertEqual(self.imp("v1.0.0"), 1)
+        self.assertEqual(self.imp("v1.0.0", "--adopt-existing"), 1)
         self.assertFalse((self.ose / "scripts/a.sh").exists())
 
     def test_manifest_with_an_escaping_path_is_refused(self):
@@ -120,13 +123,126 @@ class Vendor(unittest.TestCase):
         (self.rel / "MANIFEST.json").write_text(json.dumps(m))
         self.git("commit", "-q", "-am", "escape")
         self.git("tag", "-f", "v1.0.0")
-        self.assertEqual(self.imp("v1.0.0"), 1)
+        self.assertEqual(self.imp("v1.0.0", "--adopt-existing"), 1)
         self.assertFalse((self.tmp / "outside.txt").exists())
 
     def test_tag_and_manifest_version_must_agree(self):
         self.release("1.0.0", {"scripts/a.sh": b"a\n"})
         self.git("tag", "v2.0.0")
-        self.assertEqual(self.imp("v2.0.0"), 1)
+        self.assertEqual(self.imp("v2.0.0", "--adopt-existing"), 1)
+
+    # --- R16 regressions: every refusal leaves OSE byte-for-byte unchanged
+
+    def snapshot(self):
+        return {str(f.relative_to(self.ose)): f.read_bytes() for f in sorted(self.ose.rglob("*")) if f.is_file()}
+
+    def base(self):
+        self.release("1.0.0", {"scripts/a.sh": b"a\n", "scripts/drop.sh": b"drop\n"})
+        self.assertEqual(self.imp("v1.0.0", "--adopt-existing"), 0)
+        return self.snapshot()
+
+    def refused(self, before, *args):
+        self.assertEqual(self.imp(*args), 1)
+        self.assertEqual(self.snapshot(), before)
+
+    def retag(self, version):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "x")
+        self.git("tag", "-f", "v" + version)
+
+    def edit_manifest(self, fn):
+        m = json.loads((self.rel / "MANIFEST.json").read_text())
+        fn(m)
+        (self.rel / "MANIFEST.json").write_text(json.dumps(m))
+
+    def test_R16_1_manifest_missing_a_tracked_file_is_refused(self):
+        before = self.base()
+        self.release("1.1.0", {"scripts/a.sh": b"a2\n", "scripts/drop.sh": b"drop\n"})
+        self.edit_manifest(lambda m: m.update(files=[f for f in m["files"] if f["path"] != "scripts/drop.sh"]))
+        self.retag("1.1.0")                                     # drop.sh is still tracked
+        self.refused(before, "v1.1.0")
+        self.assertTrue((self.ose / "scripts/drop.sh").is_file())
+
+    def test_R16_1_version_file_must_agree_with_tag_and_manifest(self):
+        before = self.base()
+        self.release("1.1.0", {"scripts/a.sh": b"a2\n", "scripts/drop.sh": b"drop\n"})
+        (self.rel / "VERSION").write_bytes(b"2.0.0\n")
+
+        def fix(m):                                             # internally hash-consistent
+            for f in m["files"]:
+                if f["path"] == "VERSION":
+                    f["sha256"] = h(b"2.0.0\n")
+        self.edit_manifest(fix)
+        self.retag("1.1.0")
+        self.refused(before, "v1.1.0")
+
+    def test_R16_1_path_listed_twice_is_refused(self):
+        before = self.base()
+        self.release("1.1.0", {"scripts/a.sh": b"a2\n", "scripts/drop.sh": b"drop\n"})
+        self.edit_manifest(lambda m: m["files"].append(dict(m["files"][0])))
+        self.retag("1.1.0")
+        self.refused(before, "v1.1.0")
+
+    def link_dir(self, link, target):
+        target.mkdir(parents=True, exist_ok=True)
+        if sys.platform == "win32":
+            import _winapi
+            _winapi.CreateJunction(str(target), str(link))
+        else:
+            os.symlink(target, link, target_is_directory=True)
+
+        def unlink():
+            if os.path.lexists(link):
+                os.rmdir(link) if sys.platform == "win32" else os.unlink(link)
+        self.addCleanup(unlink)
+
+    def test_R16_2_junction_or_symlink_out_of_ose_is_refused(self):
+        self.base()
+        outside = self.tmp / "outside"
+        self.link_dir(self.ose / "docs", outside)
+        before = self.snapshot()
+        self.release("1.1.0", {"scripts/a.sh": b"a\n", "scripts/drop.sh": b"drop\n", "docs/new.md": b"n\n"})
+        self.refused(before, "v1.1.0")
+        self.assertEqual(list(outside.iterdir()), [])
+        # a vendored file reached through the link does not satisfy the check either
+        (outside / "x.md").write_bytes(b"x\n")
+        m = json.loads((self.ose / "upstream/platform/MANIFEST.json").read_text())
+        m["files"].append({"path": "docs/x.md", "sha256": h(b"x\n")})
+        raw = (json.dumps(m) + "\n").encode()
+        (self.ose / "upstream/platform/MANIFEST.json").write_bytes(raw)
+        lock = json.loads((self.ose / "ose.lock.json").read_text())
+        lock["components"][0]["manifest_sha256"] = h(raw)
+        (self.ose / "ose.lock.json").write_text(json.dumps(lock))
+        errs = vendor.check(self.ose)
+        self.assertTrue(any("docs/x.md" in e and "link or junction" in e for e in errs), errs)
+
+    def test_R16_2_existing_file_where_a_directory_is_needed_is_refused(self):
+        self.base()
+        (self.ose / "docs").write_bytes(b"OSE-owned file\n")
+        before = self.snapshot()
+        self.release("1.1.0", {"aaa.sh": b"first in sort order\n", "scripts/a.sh": b"a2\n",
+                               "scripts/drop.sh": b"drop\n", "docs/new.md": b"n\n"})
+        self.refused(before, "v1.1.0")
+        self.assertFalse((self.ose / "aaa.sh").exists())
+
+    def test_R16_3_tampered_kept_manifest_cannot_delete_an_ose_file(self):
+        self.base()
+        native = self.ose / "src" / "ose-native.c"
+        native.parent.mkdir()
+        native.write_bytes(b"int main(void) { return 0; }\n")
+        mp = self.ose / "upstream/platform/MANIFEST.json"
+        m = json.loads(mp.read_text())
+        m["files"].append({"path": "src/ose-native.c", "sha256": h(native.read_bytes())})
+        mp.write_text(json.dumps(m))
+        before = self.snapshot()
+        self.refused(before, "v1.0.0")
+        self.refused(before, "v1.0.0", "--adopt-existing")      # adoption does not bypass it
+        self.assertTrue(native.is_file())
+
+    def test_R16_3_missing_kept_manifest_needs_the_cut_over_flag(self):
+        self.base()
+        (self.ose / "upstream/platform/MANIFEST.json").unlink()
+        self.refused(self.snapshot(), "v1.0.0")
 
     def test_real_repo_vendoring_matches_its_pin(self):
         self.assertEqual(vendor.check(ROOT), [])
