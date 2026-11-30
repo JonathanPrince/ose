@@ -1,5 +1,5 @@
 # OSE-006 — UFSD cross-address-space filesystem tests
-Status: IMPLEMENTED (r1 findings R06-1..3 addressed; run 20261130T175717Z-15258 T001–T008 PASS; focused re-review next)
+Status: VERIFIED (d062852; R06-1..3 closed; UFSD session leak and disclosed follow-ups retained; human merge pending)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-003, OSE-004, OSE-005 (OSE-009 strongly preferred for snapshot and restore)
 Owner: coordinator
@@ -158,3 +158,33 @@ All three findings addressed; ready for focused re-review.
 | `python scripts/check_repo.py`; `git diff --check` | 0; 0 | OK; clean |
 
 The reviewer's phase-1 enabled wait was not seen here. Both IPLs completed unattended in 8–9 s. The cause of the reviewer's wait is still unconfirmed and is tracked as a platform reliability observation.
+
+
+### Independent focused re-review — 2026-11-30 (high tier)
+
+Reviewed d062852 against5b4abef in isolated branch/worktree `review/OSE-006-r2` / `artifacts/review/OSE-006-r2`. **VERIFIED: R06-1, R06-2 and R06-3 closed, no new actionable findings.** Review escalated after r1 under tasks/README.md. No product source fixes made; human owns integration.
+
+**R06-1:** the real t008 function now fails the earlier empty-stop-file and torn-cancel-file replays and records the failed integrity criterion in Test.corrupt. An additional misplaced-counter case fails and records corruption. Missing CHECKLOOP or missing operator-console evidence fails without inventing corruption; a fully drained write with matching intact read-back passes. The host independently recalculates read-back size, chunk/tag counts, sequence validity, acknowledged-byte retention and the bound of one unacknowledged in-flight chunk for each interrupted file. No particular client error is prescribed. A separate simulation executes the actual driver main/finalization with a fake emulator only: corruption produces phase tainted=true, ok=false, test FAIL and exit1; missing console evidence produces FAIL/exit1 but tainted=false; intact evidence gives exit0. Thus the taint is propagated to the saved phase result and exit status, not merely a test-local list. `criteria-replay.py` and `phase-taint.py` with their result/output files capture this.
+
+**R06-2:** overlap requires both start/end pairs and each start before the other end. Serial events fail the real t007 replay; intact events pass. Writers must acknowledge all150 chunks without error, and the final files must have the expected150 correctly placed whole chunks and allowed tags. Missing/old-format read-back cannot certify success. The23 new host cases cover these criteria plus the real t007/t008 paths; all33 UFSD host tests (10 original+23 new) pass in the complete suite.
+
+**CHECKLOOP C change:** inspected the exact source loop: only full, structurally valid chunks contribute to the eight-EBCDIC-digit sequence conversion, compared with the zero-based read position; torn/short/invalid-digit chunks remain bad. Independently compiled the exact extracted do_checkloop function with a memory-backed UFS reader and EBCDIC buffers under installed host GCC: intact pair bad0/misplaced0; swapped pair0/2; duplicated counter0/1; invalid digit1/0; short final chunk1/0. This is a host test of the actual C function, not a fresh guest run. The whole MVS test client was independently rebuilt with byte-verified existing pinned prerequisites: UFSTEST sha256 ae2e6d0c13735b4a905a2f80688e50c88845cd62b525d5b23b274c5e86d7c942; XMIT811ade0a7d24296168a0581ce0567e67ce6bdeb910a893ca59c60b98c69c79b7. Both match the new guest run summary and phase1 XMIT hash. `c-counter.py`, generated counter-extracted.c, counter-results.json and build.txt retain the checks.
+
+**R06-3:** research/card/status now distinguish tested ADMIN identities and USER rejection from the other configured, untested SVC244 grants. The inode limit is60 successful one-byte creates plus the refused61st attempt. The retained session/FD and PRUNE0 are explicitly observed; the initiator/ASID explanation remains likely/not measured. No broader identity/security gate is accepted, and the upstream session leak remains a known observation.
+
+**New guest evidence audit:** read and hashed all11 author files for run20261130T175717Z-15258. Every reported job run matches the final printer spool; recomputed overlap, complete-writer, loop-file and interrupted-write criteria pass against raw console/results. Both interrupted files retain44 acknowledged chunks/22528 bytes with bad0/misplaced0. AllT001–T008 outcomes PASS, all reported checks true, corruption lists empty; phases233s/134s, IPLs9s/8s, clean shutdowns, HerculesRC0, no quit fallback or taint. The session with an open fd and PRUNE0 remain observable. This audits the author's new run; the reviewer did **not** perform a fresh IPL/guest suite in this focused round. The earlier independent operator-assisted repeat remains retained, including its startup-reply caveat; the new author's short IPL records are consistent with the reported unassisted repeat and do not establish the old wait's cause. Author-run-hashes.json binds all11 files; run-audit.py/result recompute the claims.
+
+| Independent command/check | RC | Result |
+|---|---|---|
+| Pinned test-sources.sh; full `OSE_BASH='C:/Program Files/Git/bin/bash.exe' python -I -m unittest discover -s tests/host -v` |0,0|**241/241 passed, no skips**, including all33 UFSD tests/23 new regressions |
+| UFSTEST build.sh with existing byte-verified prerequisites and pinned UFSD clone |0|Fresh test-client module/XMIT match new guest evidence; no new compiler build claimed |
+| criteria-replay.py; phase-taint.py |0,0|Old false-pass cases now fail; intact/drained cases pass; corruption reaches phase taint/exit1; missing evidence fails without taint |
+| c-counter.py |0|Exact C function tested against intact, swapped, duplicated, invalid-digit and short EBCDIC chunks |
+| run-audit.py |0|New author run/spool/console/hash claims verified;55 vendored files unchanged;64/64 prior reviewer evidence hashes intact |
+| privacy.py |0|Credential values only in memory from the stopped reviewer volume restored from the same baseline; no matching files in scanned shareable evidence after host-log sanitization |
+
+Privacy: as in r1, a host-suite diagnostic substring matching a default credential was removed from the shareable log. Raw original remains private under artifacts/private-review-ose-006-r2, with raw/clean SHA mapping in host-tests-redaction.json. The brief read-only evidence helper held/released its own lease on the stopped r1 reviewer volume; it did not run Hercules or mutate the guest. No containers or leases remain. No actual corruption injected into a guest: damaged evidence and fake-emulator phase tests are host-only. No reference guest/snapshot change, new dependency, upstream outreach, merge, push or publication.
+
+The eight-test card is technically accepted within its declared scope. G-6/U-5.7/G-15 follow-ups, the UFSD session leak, the unconfirmed startup reliability observation and OSE-007/OSE-010 responsibilities remain recorded. Next: human integration of this reviewed branch; no further code rework requested.
+
+Final repository/whitespace checks RC0. Reviewer shareable manifest `artifacts/evidence/review-ose-006-r2/REVIEW-SHA256SUMS`:46 files; SHA256 `8a99deec2717158026f8c3c8f99afeb2c324ebe5a140e718f4a57ded46218bda`. All46 hashes rechecked before commit. New author-run inputs are bound by the11-file author-run-hashes.json; raw private host diagnostic and host-only executable are excluded.

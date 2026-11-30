@@ -1,6 +1,6 @@
 # Project status
 
-Updated: 2026-11-30 by the coordinator (OSE-006 implemented: UFSD guest tests T001–T008 pass; awaiting independent review)
+Updated: 2026-11-30 by the independent reviewer (OSE-006 d062852 VERIFIED; R06-1..3 closed; human merge pending)
 Milestone: **M0b, OSE audits** (M0a accepted 2026-11-28; platform vendored from mvp-dev v1.0.1)
 Guest lease: use `make lease-status` / scripts/guest/guest.py; the tool registry is authoritative (OSE-009 merged 2026-11-27; tasks/README.md Guest resources). This line is a pointer, not a lock.
 
@@ -31,7 +31,7 @@ Merged to main after independent review (2026-11-26):
 
 | Gate criterion | Tasks | Evidence/state |
 |---|---|---|
-| UFSD read/write across two guest clients, persistence and failures | 005, 006 | source audit accepted; 006 IMPLEMENTED: T001–T008 pass on the guest (run 20261130T161317Z-6120), review pending |
+| UFSD read/write across two guest clients, persistence and failures | 005, 006 | source audit and OSE-006 VERIFIED at d062852; independent guest repeat retained, stricter criteria/new guest evidence reviewed; session leak and disclosed follow-ups tracked |
 | Trusted identity, alternate access paths and OSE security feasibility | 005, 007 | known gaps retained; 007 waits for M0a |
 | Execution mechanisms/runtime feasibility and actual OSE interfaces | 008, 011, 012 | 011/012 accepted evidence; 008 waits for M0a |
 | Remaining M0 questions, UFSD/toolchain/process decisions and M1 decomposition | 010 | requires M0a and OSE audits; no security requirement waived |
@@ -45,7 +45,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-003 | Build host doctor and sysgen | MERGED (VERIFIED at 85414c2; ADR-0006 accepted) | standard | coordinator |
 | OSE-004 | CC/370 + MBT hello | MERGED (VERIFIED; host and guest parts) | standard | coordinator |
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
-| OSE-006 | UFSD cross-space tests | IMPLEMENTED (r1 rework: R06-1..3 addressed, run 20261130T175717Z-15258 T001–T008 PASS; focused re-review next) | standard | coordinator |
+| OSE-006 | UFSD cross-space tests | VERIFIED (d062852; R06-1..3 closed; known leak/follow-ups retained) | high focused re-review | coordinator |
 | OSE-007 | RAKF/SSI identity audit | BACKLOG (M0b; waits for M0a/014; existing escalations retained) | high | — |
 | OSE-008 | Execution model and runtime audit | BACKLOG (M0b; waits for M0a/014) | high | — |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
@@ -293,3 +293,10 @@ All three r1 findings are addressed:
 - The ADMIN and inode-limit wording is corrected.
 
 The rebuilt UFSTEST's CHECKLOOP also counts misplaced chunks. 23 new host regressions cover intact and damaged evidence. Guest run `20261130T175717Z-15258`: T001–T008 PASS, both phases rc 0, clean shutdowns, untainted, no operator assistance. Host suite: 241 tests OK (218 before + 23 new). Next: focused re-review of the criteria change.
+
+
+## OSE-006 focused independent acceptance — 2026-11-30
+
+Reviewed d062852 on `review/OSE-006-r2`: **VERIFIED, R06-1..3 closed, no new actionable findings.** Independent host241/241 pass (33 UFSD tests,23 new). Serial T007, lost stop data and torn/misplaced cancel data now fail; corruption reaches phase tainted=true/exit1, missing evidence fails without taint, and intact/drained writes pass. Exact C CHECKLOOP misplaced-counter logic passes host EBCDIC-buffer tests; rebuilt MVS module/XMIT match the new run.
+
+Audited author run20261130T175717Z-15258:11 files hashed, job reports match spool, all criteria recomputed against console/results; both interrupted files retain44 chunks/22528 bytes, bad0/misplaced0. All eight outcomes pass, clean shutdowns, untainted; phases233/134s and IPLs9/8s. No fresh guest run by the reviewer this focused round; the prior independent repeat and its startup-assistance caveat remain retained. All64 prior evidence hashes intact;55 vendored files unchanged. Research qualifications/counts corrected; session leak remains observed and its initiator explanation a hypothesis. Disclosed follow-ups/security work are not waived. No containers/leases, source fixes, outreach, merge or push. See task card and artifacts/evidence/review-ose-006-r2/.
