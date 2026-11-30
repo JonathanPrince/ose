@@ -6,6 +6,7 @@ Exit status: 0 if all checks pass, 1 if any check fails.
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import sys
@@ -23,6 +24,7 @@ REQUIRED_FILES = [
     "tasks/TEMPLATE.md",
     "tasks/BOOTSTRAP.md",
     "dependencies.lock.json",
+    "ose.lock.json",
 ]
 TASK_STATUSES = {"BACKLOG", "READY", "CLAIMED", "IMPLEMENTED", "REVIEW",
                  "VERIFIED", "MERGED", "BLOCKED"}
@@ -33,6 +35,7 @@ TASK_SECTIONS = ["## Goal", "## Acceptance tests", "## Escalation triggers",
 ADR_STATUSES = {"Proposed", "Accepted", "Rejected", "Superseded", "Deprecated"}
 LOCK_KEYS = ["name", "source_url", "commit", "version", "license_spdx",
              "redistribution", "pinned_by", "verified_date", "verified_by"]
+LOCK_FILES = ["dependencies.lock.json", "ose.lock.json"]
 EXCLUDED_KEYS = ["name", "source_url", "reason", "evidence"]
 PENDING_KEYS = ["component", "issue", "owner"]
 USAGE_KEYS =["task", "attempt", "date", "role", "tier"]
@@ -100,26 +103,39 @@ def check_adrs(root: Path) -> list[str]:
 
 
 def check_lock(root: Path) -> list[str]:
-    path = root / "dependencies.lock.json"
+    """Both locks: the platform's (vendored) and OSE's own (ADR-0008)."""
+    errs: list[str] = []
+    names: dict[str, set[str]] = {}
+    for name in LOCK_FILES:
+        errs.extend(_check_one_lock(root, name, names))
+    both = names.get(LOCK_FILES[0], set()) & names.get(LOCK_FILES[1], set())
+    for n in sorted(both):
+        errs.append(f"component '{n}' is pinned in both locks")
+    return errs
+
+
+def _check_one_lock(root: Path, lockname: str, seen: dict[str, set[str]]) -> list[str]:
+    path = root / lockname
     if not path.is_file():
         return []  # reported by check_required
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as e:
-        return [f"dependencies.lock.json: invalid JSON: {e}"]
+        return [f"{lockname}: invalid JSON: {e}"]
     errs: list[str] = []
     if data.get("schema_version") != 1:
-        errs.append("dependencies.lock.json: schema_version must be 1")
+        errs.append(f"{lockname}: schema_version must be 1")
     comps = data.get("components")
     if not isinstance(comps, list):
-        return errs + ["dependencies.lock.json: 'components' must be a list"]
+        return errs + [f"{lockname}: 'components' must be a list"]
     names: set[str] = set()
+    seen[lockname] = names
     for i, c in enumerate(comps):
-        label = f"dependencies.lock.json component[{i}]"
+        label = f"{lockname} component[{i}]"
         if not isinstance(c, dict):
             errs.append(f"{label}: must be an object")
             continue
-        label = f"dependencies.lock.json {c.get('name', f'[{i}]')}"
+        label = f"{lockname} {c.get('name', f'[{i}]')}"
         for k in LOCK_KEYS:
             if k not in c:
                 errs.append(f"{label}: missing key '{k}'")
@@ -136,13 +152,13 @@ def check_lock(root: Path) -> list[str]:
     for i, x in enumerate(data.get("excluded", []) or []):
         for k in EXCLUDED_KEYS:
             if not isinstance(x, dict) or not x.get(k):
-                errs.append(f"dependencies.lock.json excluded[{i}]: missing '{k}'")
+                errs.append(f"{lockname} excluded[{i}]: missing '{k}'")
     for i, x in enumerate(data.get("pending_enforcement", []) or []):
         for k in PENDING_KEYS:
             if not isinstance(x, dict) or not x.get(k):
-                errs.append(f"dependencies.lock.json pending_enforcement[{i}]: missing '{k}'")
+                errs.append(f"{lockname} pending_enforcement[{i}]: missing '{k}'")
         if isinstance(x, dict) and x.get("component") not in names:
-            errs.append(f"dependencies.lock.json pending_enforcement[{i}]: unknown component "
+            errs.append(f"{lockname} pending_enforcement[{i}]: unknown component "
                         f"'{x.get('component')}'")
     return errs
 
@@ -183,7 +199,17 @@ def check_links(root: Path) -> list[str]:
     return errs
 
 
-CHECKS = [check_required, check_tasks, check_adrs, check_lock, check_usage, check_links]
+def check_vendored(root: Path) -> list[str]:
+    """The vendored mvp-dev release matches its pin (ADR-0008; scripts/platform/vendor.py)."""
+    spec = importlib.util.spec_from_file_location(
+        "ose_vendor", Path(__file__).resolve().parent / "platform" / "vendor.py")
+    vendor = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(vendor)
+    return [f"platform: {e}" for e in vendor.check(root)]
+
+
+CHECKS = [check_required, check_tasks, check_adrs, check_lock, check_usage, check_links,
+          check_vendored]
 
 
 def run(root: Path) -> list[str]:

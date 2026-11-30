@@ -54,7 +54,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-012 | C subset and libc POSIX inventory | MERGED (VERIFIED, static inventory and compile probes) | economy, standard review | — |
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
-| OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | BACKLOG | standard | coordinator |
+| OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
@@ -227,3 +227,47 @@ The human accepted M0a, ADR-0007 and ADR-0008, deferred K14-IO1, and authorized 
 ## OSE-014 post-acceptance publication review — 2026-11-29
 
 Independent review of1d1bd3f..c1a79a7 on `review/OSE-014-r8`: **accepted, no actionable findings**. Fresh unedited1.0.0 export from708ff6a matches public mvp-dev v1.0.0 exactly except MANIFEST.json's `exported` timestamp. All63 payload hashes match; tag has exactly64 files including manifest; commit f26b91c and annotated tag fd6e781 verified directly from GitHub. No private content found; metadata uses GitHub noreply, content emails only reserved test fixtures.11 focused export tests and4 generated LICENSE/README credential-refusal probes pass. Human/ADR/publication records and OSE-016 steps3–6 agree; phase A applies until cut-over. Author full-suite evidence inspected, not rerun. No guest run, source change, merge or publication; K14-IO1 remains human-deferred. See OSE-014 card and `artifacts/evidence/review-ose-014-r8/`.
+
+## OSE-016 platform cut-over — 2026-11-30
+
+Human decisions: lock split by use (ADR-0008 clarification); platform side released as mvp-dev 1.0.1 after review. mvp-dev `release/1.0.1` (local, `f9ec8e8`, tag not pushed): repository canonical, `scripts/release/manifest.py`, lock without `mbt`/`ufs370`; 140 tests OK. OSE: `ose.lock.json` (platform pin + `mbt`, `ufs370`), `scripts/platform/vendor.py` with the vendoring check in `check_repo.py`, v1.0.1 vendored (53 files identical, lock and ADR-0008 updated), `scripts/export/` removed; host suite 196 OK. Review requested for both sides; then the maintainer pushes v1.0.1 and OSE re-imports from GitHub.
+
+
+## OSE-016 independent review — 2026-11-30
+
+Reviewed OSE267cf71 and local mvp-dev v1.0.1 f9ec8e8 on `review/OSE-016-r1`: **changes requested, R16-1..3 (P2) in the importer**. R16-1: an incomplete release manifest (or mismatched VERSION) is accepted; a still-tracked omitted file is deleted as dropped. R16-2: destination ancestors are not preflighted; a junction permits writes outside OSE, while a parent-file conflict leaves an import partially applied. R16-3: an unverified old kept manifest can claim an OSE-native file and cause its deletion on re-import, despite an initial pin/hash mismatch. All cases independently reproduced using disposable synthetic repositories; see OSE-016 card and `artifacts/evidence/review-ose-016-r1/`.
+
+Current release/pin/lock checks pass:67 platform payload hashes,55 vendored files,53 unchanged from1.0.0; only lock and ADR differ. Moved mbt/ufs370 entries retain all values, LICENSE/manifest match the local tag, and a real local repeat import reports0 changed/0 removed. No guest code changed or guest gate rerun; prior M0a result retained. No product fixes, original release/tag mutation, main merge, push or publication; K14-IO1 and OSE-015 remain out of scope. Fix importer refusals before cut-over acceptance; human owns publication/integration.
+
+Independent full suites: OSE196/196 pass (no skips); platform136 pass/4 deliberate skips (140 total). Existing manifest-write/check, vendor and duplicate-lock regressions pass; the three new refusal gaps remain open.
+
+## OSE-016 R16 rework — 2026-11-30
+
+Importer fixes in `scripts/platform/vendor.py`: whole release contract verified (exact tracked inventory, VERSION/tag/manifest agreement, unique safe paths, regular files); every destination preflighted (no links/junctions, no file where a directory is needed, inside OSE) with staged writes; kept manifest trusted only when it matches the pin. 7 refusal regressions (fail on the old importer, pass now); repeat import of v1.0.1: 0 changed; host suite 203 OK. Focused re-review requested.
+
+
+## OSE-016 focused re-review at a99bf2b — 2026-11-30
+
+On `review/OSE-016-r2`: R16-1/R16-3 closed; all seven original refusal replays now preserve file bytes. **Changes requested:** R16-2 remains open because predictable staging names are opened without exclusive creation: actual synthetic imports delete a pre-existing OSE-owned stage file or overwrite an external hard-link target while reporting success. New P2 R16-4: unconditional Path.is_junction crashes make check on documented Python3.9–3.11 hosts; independently reproduced with pinned Debian Python3.11.2/read-only mount. See OSE-016 card and `artifacts/evidence/review-ose-016-r2/`.
+
+Current67 release hashes/55 vendored paths/lock split match; actual local repeat import gives0 changed/removed with pin unchanged, all47 prior reviewer hashes intact. Platform code/tag unchanged; prior platform acceptance retained. No guest run, source fix, original tag mutation, merge, push or publication. Final-rename nontransactionality is a recorded limit; it does not cover these stage-path writes or Python crash.
+
+
+Additional P2 R16-5 in the same re-review: finalization publishes the new manifest/pin before removals. An actual Windows open-file deletion failure leaves the dropped file behind with version1.1.0 pinned and a clean vendor check, contrary to the recorded failure-detection limit. Publish completion metadata after removals or retain detectable incomplete state; full transaction rollback is not required. Reproduction retained in removal-results.json.
+
+Focused re-review verification: independent Windows host203/203 pass (no skips); seven original refusal replays pass; native vendor/repo checks pass. Python3.11 check fails as recorded in R16-4; staging and removal probes reproduce the other open findings. R16-1/R16-3 closed; R16-2/R16-4/R16-5 require rework.
+
+## OSE-016 R16-2/4/5 rework — 2026-11-30
+
+Importer: staging files created exclusively with unique names; link/junction detection via `os.lstat` (Python 3.9+; verified on Linux 3.11 in the pinned image and Windows 3.10); completion pin/manifest published only after all renames and removals succeed. 5 new regressions; host suite 208 OK. Focused re-review requested.
+
+
+## OSE-016 independent technical acceptance — 2026-11-30
+
+Reviewed394769d on `review/OSE-016-r3`: **VERIFIED, R16-1..5 closed, no new actionable findings**. Independent208/208 Windows host tests pass, no skips. Exact stage-name/hard-link reproductions now preserve files; staging failure preserves the tree; actual open-file removal failure retains old metadata, fails the check, cleans stages and recovers on retry. Compatibility checks pass on native Windows Python3.10.2 (including junction regression) and pinned Debian Python3.11.2 with read-only/network-disabled helpers. Prior refusal,67 release hashes/55 vendored paths/lock checks pass, and91 prior evidence hashes remain intact. Real local repeat import returns0 changed/removed, pin unchanged.
+
+mvp-dev remains unchanged at reviewed f9ec8e8/local v1.0.1; its prior platform/cold/guest acceptance is retained. No guest rerun, product source fix, original tag edit, merge, push or publication. Documented nontransactional payload renames remain a limit. Maintainer publication and the normal GitHub repeat import (require0 changed) remain pending before OSE integration. See OSE-016 card and `artifacts/evidence/review-ose-016-r3/`.
+
+## Platform cut-over complete — 2026-11-30
+
+mvp-dev v1.0.1 published (https://github.com/JonathanPrince/mvp-dev, tag `v1.0.1` → `f9ec8e8`) and vendored into OSE from GitHub with no change. ADR-0008 phase B: platform changes go to mvp-dev; OSE updates through `scripts/platform/vendor.py import` and `make check` fails on any local edit to a platform file. Next: M0b (OSE-006/007/008), OSE-015 when scheduled.

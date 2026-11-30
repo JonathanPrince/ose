@@ -63,3 +63,7 @@ No platform repository exists yet. Its name, destination, licence and publicatio
 - OSE gains one pinned component and a recurring update task.
 - Platform pins move out of OSE's lock at cut-over. An OSE need for a newer pin then goes through a platform release.
 - Revisit if the human chooses a destination that cannot host tags, or if OSE needs to diverge from the platform for long, which would call for a fork decision instead.
+
+## Clarification — cut-over (human decision 2026-11-30)
+- **Lock split by use.** Decision 4 step 3 named UFSD and BREXX as OSE components. The pinned sysgen installs `ufsd`, `brexx370`, `ftpd`, `httpd`, `mvsmf`, `sdsf` and `ufsd-utils` into every platform guest, so they are part of the platform guest's provenance and stay in this lock. Only components that nothing in the platform uses move to OSE's lock: `mbt` and the `ufs370` exclusion. Release 1.0.1 removes them here.
+- **Phase B from 1.0.1.** Steps 1–2 were done with 1.0.0 (2026-11-28). Release 1.0.1 replaces OSE's `scripts/export/` with `scripts/release/manifest.py` (step 6); the manifest lists every tracked file and its sha256, with no source-commit fields. OSE completes steps 3–5 by vendoring 1.0.1 (OSE task OSE-016). From 1.0.1 this repository is canonical and platform changes are made here (`docs/releasing.md`).

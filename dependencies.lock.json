@@ -321,23 +321,6 @@
       "notes": "Lightweight tag pointing at the commit. Content taken from a TK5 Update 5 system, not MVS/CE, including TK5 usermods (GETMAIN ZP60033 LOC=, WTO, WTOR, GTTERM, STFSMODE, IKTTCAST, IKTTVWA, IHADVA, IEAPMNIP, IEAPPNIP). 'tools/extract.py --verify' re-encodes 1035/1035 members to the EBCDIC SHA-256 in MANIFEST.tsv (RC 0, 2026-11-26). Compatibility of TK5 macro expansions with the pinned MVS/CE must be shown by a guest run (research 2026-11-26-toolchain T-1). Missed by the OSE-002 inventory."
     },
     {
-      "name": "mbt",
-      "role": "MVS build tool (host compile, link, package, deploy)",
-      "source_url": "https://github.com/mvslovers/mbt",
-      "commit": "83fdb87697370dae10ad3106a9f961b909d11f0d",
-      "version": "3.0.1",
-      "tag": "v3.0.1",
-      "artifacts": [],
-      "license_spdx": "UNRESOLVED",
-      "license_evidence": "no LICENSE/COPYING at commit; README has no license statement",
-      "redistribution": "UNRESOLVED",
-      "patches": [],
-      "pinned_by": "ADR-0005 (proposed): ufsd mbt.toml@1a63bf52 'mbt = \"3.0\"'; newest 3.0.x is v3.0.1",
-      "verified_date": "2026-11-26",
-      "verified_by": "OSE-002 (coordinator session, high tier)",
-      "notes": "Annotated tag object 60d74845. Newest overall is v3.2.0. Go program (go.mod). Per README, v2+ builds entirely on the host and 'MVS is only touched by make deploy'; the deploy transport is for OSE-004 to establish."
-    },
-    {
       "name": "mvp-pkg-nje38",
       "role": "MVP package NJE38 installed during sysgen",
       "source_url": "https://github.com/MVS-sysgen/MVP/blob/4c004a599f6a49442fade63cdb3cc3a9e0fdf58a/packages/NJE38",
@@ -823,14 +806,6 @@
     }
   ],
   "excluded": [
-    {
-      "name": "ufs370",
-      "source_url": "https://github.com/mvslovers/ufs370",
-      "observed_head": "f1f209a8d9852702162b442784c717c2cf0c15b6",
-      "reason": "Not installed by pinned sysgen or MVP. Superseded by UFSD: libufs is 'a drop-in replacement for ufs370', and UFSD is based on Rayborn's 'in-address-space UFS370 filesystem'. An in-address-space design conflicts with spec section 3 (one cross-address-space filesystem owner).",
-      "evidence": "grep -i ufs370 over sysgen@4746195d *.py *.conf README.md jcl/ and MVP cache: no hits; ufsd README@1a63bf52 l.6, l.99, l.106; ufs370 README@f1f209a8 (license MIT per API, not read).",
-      "revisit": "If OSE-005 finds UFSD unsuitable, re-evaluate UFS370 (it advertises symlinks and access control)."
-    },
     {
       "name": "docker-mvsce",
       "source_url": "https://github.com/MVS-sysgen/docker-mvsce",

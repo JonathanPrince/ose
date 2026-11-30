@@ -2,7 +2,7 @@
 
 OSE is a proposed native UNIX-style subsystem for MVS 3.8j under Hercules. It will be distributed as an optional MVS/CE Sysgen profile.
 
-**Current priority: M0a, a reusable MVP package development platform.** The pinned build/guest/HELLO baseline is accepted. Finish generic isolation/recovery (OSE-009), then package configuration, MVP examples and export acceptance (OSE-014), before new OSE-specific audits (M0b) or subsystem work. Current state, blockers and next tasks: [docs/status.md](docs/status.md).
+**M0a is accepted (2026-11-28).** The reusable MVP package development platform is its own repository, [mvp-dev](https://github.com/JonathanPrince/mvp-dev); OSE vendors a pinned release of it ([upstream/platform/](upstream/platform/README.md)). Next: M0b OSE audits. Current state, blockers and next tasks: [docs/status.md](docs/status.md).
 
 ## Start here
 
@@ -10,14 +10,15 @@ OSE is a proposed native UNIX-style subsystem for MVS 3.8j under Hercules. It wi
 |---|---|
 | Any agent or contributor | [AGENTS.md](AGENTS.md), then [spec/OSE-SPEC.md](spec/OSE-SPEC.md), [docs/status.md](docs/status.md), [tasks/README.md](tasks/README.md) |
 | Picking up a task | your card in [tasks/](tasks/), plus the ADRs and interfaces it names |
-| Reviewing evidence | [docs/research/](docs/research/) and [dependencies.lock.json](dependencies.lock.json) |
+| Reviewing evidence | [docs/research/](docs/research/), [ose.lock.json](ose.lock.json) (OSE's pins, including the platform release) and [dependencies.lock.json](dependencies.lock.json) (the platform's pins, vendored) |
+| Changing platform files | [docs/runbooks/platform-vendoring.md](docs/runbooks/platform-vendoring.md): changes go to mvp-dev, never edited here |
 | Making a decision | [docs/adr/](docs/adr/) |
 
 Model-specific wrapper files (for example `CLAUDE.md`) only point to `AGENTS.md`. They must not add rules.
 
 ## Layout
 
-See spec section 4. In short: `spec/` holds the normative spec, `docs/` the ADRs, research, interfaces, runbooks and status, `tasks/` the task cards and usage log, `upstream/` manifests and patches (never vendored copies), and `src/`, `include/ose/`, `jcl/` and `tests/` hold code and verification fixtures. `artifacts/` is git-ignored and holds logs, dumps and DASD images.
+See spec section 4. In short: `spec/` holds the normative spec, `docs/` the ADRs, research, interfaces, runbooks and status, `tasks/` the task cards and usage log, `upstream/` manifests and patches (no third-party copies; `upstream/platform/` holds the manifest and licence of the vendored mvp-dev release, whose files sit at their own paths and are checked by `make check`), and `src/`, `include/ose/`, `jcl/` and `tests/` hold code and verification fixtures. `artifacts/` is git-ignored and holds logs, dumps and DASD images.
 
 ## Commands
 
