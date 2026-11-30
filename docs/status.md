@@ -45,7 +45,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-003 | Build host doctor and sysgen | MERGED (VERIFIED at 85414c2; ADR-0006 accepted) | standard | coordinator |
 | OSE-004 | CC/370 + MBT hello | MERGED (VERIFIED; host and guest parts) | standard | coordinator |
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
-| OSE-006 | UFSD cross-space tests | IMPLEMENTED (T001–T008 pass on the guest; independent review next) | standard | coordinator |
+| OSE-006 | UFSD cross-space tests | REVIEW (aec9683; guest/218 host tests pass, criteria changes R06-1/2 and docs R06-3) | standard | coordinator |
 | OSE-007 | RAKF/SSI identity audit | BACKLOG (M0b; waits for M0a/014; existing escalations retained) | high | — |
 | OSE-008 | Execution model and runtime audit | BACKLOG (M0b; waits for M0a/014) | high | — |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
@@ -276,3 +276,10 @@ mvp-dev v1.0.1 published (https://github.com/JonathanPrince/mvp-dev, tag `v1.0.1
 ## OSE-006 implemented — 2026-11-30
 
 UFSD cross-address-space tests T-UFSD-001..008 run on a disposable guest restored from the OSE-009 baseline and all pass (`make test-guest`; run `20261130T161317Z-6120`, both shutdowns clean, no unexpected UFSD ABEND). Two clients (MVSCE01 and IBMUSER batch jobs) read each other's data with matching sha256, data persists across an IPL, full-disk errors (NOSPACE 44, NOINODES 48) are reported without silent truncation, and UFSD survives `P` and `C` mid-write with whole-chunk data. Findings: `docs/research/2026-11-30-ufsd-guest-tests.md`. Recorded behaviour: only RAKF group ADMIN can be a UFSD client; same-file writers silently overwrite each other; client-ABEND sessions are not pruned. Not covered: G-6, U-5.7, G-15 (follow-up proposed). Next: independent standard-tier review.
+
+
+## OSE-006 independent review — 2026-11-30
+
+Reviewed aec9683 (base fffa4da) on `review/OSE-006-r1`, standard tier: **changes requested**. R06-1/P2: T008 accepts an empty stop-file despite acknowledged writes and ignores torn cancellation read-back; altered-evidence replays still report PASS. R06-2/P2: T007 reports PASS for serialized event traces with overlap=false. R06-3/P3: qualify ADMIN-only wording to the tested identities/configured grants and correct inode limit to60 successful files plus the61st refused attempt. T006 criteria correctly reject read-back corruption/missing errors. See card and `artifacts/evidence/review-ose-006-r1/`.
+
+Independent gmake test-guest RC0: T001–T008 PASS, both phase RC0/clean shutdowns, no actual corruption or taint; repeat volume ose-review-006-r1 restored under lease. Phase1 required one blank console reply to recover an enabled-wait IPL (691s total); phase2 unassisted138s. This is operator-assisted, not unattended first-attempt success. Full host218/218 pass; repo/vendor checks pass,55 platform files unchanged. Session/FD retained after client ABEND and PRUNE0 are observed; initiator explanation remains a hypothesis. Shareable evidence sanitized with raw-host-log provenance preserved privately. Reviewer guest retained stopped, no containers or leases. No source fix, upstream outreach, merge or push. Positive guest evidence retained for criteria rework.
