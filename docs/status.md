@@ -1,7 +1,7 @@
 # Project status
 
-Updated: 2026-11-27 by the coordinator (OSE-009 merged to main on the human maintainer's instruction; tool lease protocol active)
-Milestone: **M0a, reusable MVP development platform**: in progress; M0b OSE audits follow its acceptance
+Updated: 2026-11-30 by the coordinator (OSE-006 implemented: UFSD guest tests T001–T008 pass; awaiting independent review)
+Milestone: **M0b, OSE audits** (M0a accepted 2026-11-28; platform vendored from mvp-dev v1.0.1)
 Guest lease: use `make lease-status` / scripts/guest/guest.py; the tool registry is authoritative (OSE-009 merged 2026-11-27; tasks/README.md Guest resources). This line is a pointer, not a lock.
 
 ## Summary
@@ -31,7 +31,7 @@ Merged to main after independent review (2026-11-26):
 
 | Gate criterion | Tasks | Evidence/state |
 |---|---|---|
-| UFSD read/write across two guest clients, persistence and failures | 005, 006 | source audit accepted; 006 waits for M0a |
+| UFSD read/write across two guest clients, persistence and failures | 005, 006 | source audit accepted; 006 IMPLEMENTED: T001–T008 pass on the guest (run 20261130T161317Z-6120), review pending |
 | Trusted identity, alternate access paths and OSE security feasibility | 005, 007 | known gaps retained; 007 waits for M0a |
 | Execution mechanisms/runtime feasibility and actual OSE interfaces | 008, 011, 012 | 011/012 accepted evidence; 008 waits for M0a |
 | Remaining M0 questions, UFSD/toolchain/process decisions and M1 decomposition | 010 | requires M0a and OSE audits; no security requirement waived |
@@ -45,7 +45,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-003 | Build host doctor and sysgen | MERGED (VERIFIED at 85414c2; ADR-0006 accepted) | standard | coordinator |
 | OSE-004 | CC/370 + MBT hello | MERGED (VERIFIED; host and guest parts) | standard | coordinator |
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
-| OSE-006 | UFSD cross-space tests | BACKLOG (M0b; waits for M0a/014) | standard | — |
+| OSE-006 | UFSD cross-space tests | IMPLEMENTED (T001–T008 pass on the guest; independent review next) | standard | coordinator |
 | OSE-007 | RAKF/SSI identity audit | BACKLOG (M0b; waits for M0a/014; existing escalations retained) | high | — |
 | OSE-008 | Execution model and runtime audit | BACKLOG (M0b; waits for M0a/014) | high | — |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
@@ -74,7 +74,8 @@ Resolved 2026-11-26:
 
 ## Risks (hypotheses until tested on a guest)
 - **UFSD identity is client-asserted** (`SESS_OPEN`/`SETUSER`, never verified), every client must be APF-authorized, and sessions are not bound to an ASID (OSE-005 U-1, U-3, U-5). A trusted broker is required. Owner: OSE-007, then OSE-010.
-- UFSD integrity: an unmount with open handles redirects them to another file system (G-6), and an I/O failure in truncate or unlink can double-allocate blocks (G-15). Both are rated M1. Owner: OSE-006.
+- UFSD integrity: an unmount with open handles redirects them to another file system (G-6), and an I/O failure in truncate or unlink can double-allocate blocks (G-15). Both are rated M1. Not covered by the OSE-006 acceptance tests; a follow-up card is proposed (OSE-006 handoff).
+- UFSD session leak, observed on the guest (OSE-006): a client that ABENDs keeps its session and open fd, and `F UFSD,SESSIONS PRUNE` releases none, because a batch client's ASID is the initiator's (U-5.5 confirmed, U-5.6 supported). Repeated failures can exhaust the 64 sessions (G-4, G-14). Owner: OSE-010 / broker design; possible upstream report (human).
 - The mvslovers servers run authorized via RAKF SVC 244 (recon R-04). Who else can obtain authorization this way is unknown. Owner: OSE-007.
 - The default RAKF profile `DATASET * READ` may let any user read UFS backing data sets directly (recon R-06). Owner: OSE-007.
 - FTPD, HTTPD and mvsMF are installed (not started) and are alternate paths to UFS data. `mbt deploy` itself uses mvsMF over HTTP Basic (OSE-004 T-6). Owner: OSE-007.
@@ -271,3 +272,7 @@ mvp-dev remains unchanged at reviewed f9ec8e8/local v1.0.1; its prior platform/c
 ## Platform cut-over complete — 2026-11-30
 
 mvp-dev v1.0.1 published (https://github.com/JonathanPrince/mvp-dev, tag `v1.0.1` → `f9ec8e8`) and vendored into OSE from GitHub with no change. ADR-0008 phase B: platform changes go to mvp-dev; OSE updates through `scripts/platform/vendor.py import` and `make check` fails on any local edit to a platform file. Next: M0b (OSE-006/007/008), OSE-015 when scheduled.
+
+## OSE-006 implemented — 2026-11-30
+
+UFSD cross-address-space tests T-UFSD-001..008 run on a disposable guest restored from the OSE-009 baseline and all pass (`make test-guest`; run `20261130T161317Z-6120`, both shutdowns clean, no unexpected UFSD ABEND). Two clients (MVSCE01 and IBMUSER batch jobs) read each other's data with matching sha256, data persists across an IPL, full-disk errors (NOSPACE 44, NOINODES 48) are reported without silent truncation, and UFSD survives `P` and `C` mid-write with whole-chunk data. Findings: `docs/research/2026-11-30-ufsd-guest-tests.md`. Recorded behaviour: only RAKF group ADMIN can be a UFSD client; same-file writers silently overwrite each other; client-ABEND sessions are not pruned. Not covered: G-6, U-5.7, G-15 (follow-up proposed). Next: independent standard-tier review.
