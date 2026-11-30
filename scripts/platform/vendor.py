@@ -42,6 +42,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -120,7 +121,17 @@ def vendored(manifest: dict, entry: dict) -> dict[str, str]:
 
 
 def is_link(p: Path) -> bool:
-    return p.is_symlink() or p.is_junction()
+    """True for a symlink, or on Windows for any reparse point (junctions included).
+
+    Uses os.lstat, not Path.is_junction (Python 3.12+), so the check keeps its
+    junction protection on every supported Python (3.9+, R16-4)."""
+    try:
+        st = os.lstat(p)
+    except FileNotFoundError:
+        return False
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    return bool(getattr(st, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
 
 
 def unsafe_path(root: Path, rel: str) -> str | None:
@@ -320,33 +331,76 @@ def do_import(root: Path, tag: str, source: str | None, adopt: bool) -> int:
     return 1 if errs else 0
 
 
-def apply(root: Path, writes: list[tuple[str, bytes]], removed: list[str]) -> None:
-    """Stage every write beside its target, then rename all into place; the lock last.
+METADATA = (KEPT_MANIFEST, KEPT_LICENSE, LOCK)
 
-    Staging failures leave OSE unchanged. The renames and removals that follow are
-    plain renames and unlinks of paths checked by the preflight."""
+
+def remove(path: Path) -> None:
+    """Remove a dropped platform file (a seam for the R16-5 failure regression)."""
+    path.unlink(missing_ok=True)
+
+
+def stage(dest: Path, data: bytes) -> Path:
+    """Write data to a new, uniquely named file beside dest and return its path.
+
+    The file is created exclusively (mkstemp: O_CREAT|O_EXCL), so an existing file
+    or link is never opened or overwritten (R16-2)."""
+    fd, name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".vendor-tmp", dir=dest.parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+    except BaseException:
+        os.unlink(name)
+        raise
+    return Path(name)
+
+
+def apply(root: Path, writes: list[tuple[str, bytes]], removed: list[str]) -> None:
+    """Stage every write, rename the platform files into place, remove dropped
+    files, and only then rename the completion metadata (kept manifest, LICENSE,
+    lock; the lock last).
+
+    A staging failure changes nothing: only files and directories this call created
+    are removed. If a rename or removal fails, the old pin and kept manifest stay
+    in place, so `check` fails until the import is repeated (R16-5)."""
     staged: list[tuple[Path, Path]] = []
     made: list[Path] = []
+
+    def discard() -> None:
+        for tmp, _ in staged:
+            tmp.unlink(missing_ok=True)
+        for d in reversed(made):
+            try:
+                d.rmdir()
+            except OSError:
+                pass
+
     try:
-        for rel, data in writes:
+        for rel, data in sorted(writes, key=lambda w: (w[0] in METADATA, METADATA.index(w[0]) if w[0] in METADATA else 0)):
             dest = root / rel
             missing = [d for d in [dest.parent, *dest.parent.parents] if d.is_relative_to(root) and not d.exists()]
             for d in reversed(missing):
                 d.mkdir()
                 made.append(d)
-            tmp = dest.with_name(f".{dest.name}.vendor-tmp")
-            staged.append((tmp, dest))
-            tmp.write_bytes(data)
+            staged.append((stage(dest, data), dest))
     except OSError as e:
-        for tmp, _ in staged:
-            tmp.unlink(missing_ok=True)
-        for d in reversed(made):
-            d.rmdir()
+        discard()
         raise Failure(f"could not stage the import, nothing changed: {e}") from e
-    for tmp, dest in staged:
+    payload = [(t, d) for t, d in staged if d.relative_to(root).as_posix() not in METADATA]
+    meta = [(t, d) for t, d in staged if d.relative_to(root).as_posix() in METADATA]
+    try:
+        for tmp, dest in payload:
+            os.replace(tmp, dest)
+        for rel in removed:
+            remove(root / rel)
+    except OSError as e:
+        for tmp, _ in meta:
+            tmp.unlink(missing_ok=True)
+        for tmp, _ in payload:
+            tmp.unlink(missing_ok=True)
+        raise Failure(f"import incomplete ({e}); the pin and kept manifest were not updated, so "
+                      "`vendor.py check` fails until the import is repeated") from e
+    for tmp, dest in meta:
         os.replace(tmp, dest)
-    for rel in removed:
-        (root / rel).unlink(missing_ok=True)
 
 
 def main(argv=None) -> int:

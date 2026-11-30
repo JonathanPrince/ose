@@ -1,5 +1,5 @@
 # OSE-016 — Platform repository cut-over (ADR-0008 decision 4, steps 3–6)
-Status: REVIEW (R16-1 and R16-3 closed; changes requested for R16-2 staging paths, R16-4 Python compatibility and R16-5 finalization at a99bf2b)
+Status: REVIEW (R16-1/3 closed; R16-2 staging, R16-4, R16-5 fixed; focused re-review requested; then maintainer push/tag of mvp-dev v1.0.1)
 Milestone: M0a follow-up (before M0b OSE work changes platform files)
 Dependencies: OSE-014 (merged); mvp-dev 1.0.0 published at https://github.com/JonathanPrince/mvp-dev; mvp-dev 1.0.1 (this task, platform side)
 Owner: coordinator
@@ -147,3 +147,27 @@ Independent checks (outputs/RC sidecars and probe programs in `artifacts/evidenc
 Full Windows-suite success does not close the independently reproduced staging/compatibility/finalization failures. Acceptance remains changes requested (R16-2, R16-4, R16-5); preserve R16-1/R16-3 closure and the unchanged platform result for focused rework.
 
 Final repository/whitespace checks RC0. Reviewer manifest `artifacts/evidence/review-ose-016-r2/REVIEW-SHA256SUMS`:44 files; SHA256 `461ab33c3eb51346f3d40b0e84d6ae7783f66d261b7646df13d6f755bc9a2b81`. All44 hashes rechecked before commit.
+
+### R16-2 (staging), R16-4, R16-5 rework (author) — 2026-11-30
+
+Review `4ca80a5` merged. Only `scripts/platform/vendor.py` and its tests changed; mvp-dev unchanged (`f9ec8e8`, local tag).
+
+- **R16-2 (staging)** `stage()` creates each staging file with `tempfile.mkstemp` in the target's directory (O_CREAT|O_EXCL, unique random name `.<name>.<random>.vendor-tmp`) and writes through that descriptor, so an existing file, a link or a hard link is never opened. On a staging failure only files and directories created by this call are removed.
+- **R16-4** `is_link()` uses `os.lstat`: a symlink, or on Windows any reparse point (junctions included; `st_file_attributes`, available on every supported Python). `Path.is_junction` (3.12+) is no longer used. On Windows this is stricter than before: any reparse point on a vendored path is refused.
+- **R16-5** `apply()` now renames the platform files, then removes dropped files, and only then renames the completion metadata (kept manifest, LICENSE, lock; the lock last). If a rename or removal fails, the staged metadata is discarded and the old pin and kept manifest stay in place, so `check` fails until the import is repeated; the import reports `import incomplete`.
+
+Regressions (`tests/host/test_platform_vendor.py`, 5 new): pre-existing old-style stage names (a regular OSE file and a hard link to a file outside OSE) are untouched by a successful import; a simulated staging failure leaves the whole tree byte-identical and removes the directories it created; a simulated removal failure keeps the old pin and manifest, leaves the obsolete file, makes `check` fail, leaves no stage files, and a repeat import completes; the same with a real open file on Windows (`WinError 32`); and on every Python 3.9–3.11 found on the host (here `py -3.10`), `is_link` detects a junction, `vendor.check` and `check_repo.py` pass. Against `a99bf2b` the 5 fail (1 FAIL, 4 ERROR; two of the errors are partly the new `stage`/`remove` seams being absent there).
+
+| Command | RC | Result |
+|---|---|---|
+| vendor tests | 0 | 20 OK |
+| the 5 new tests against `a99bf2b`'s `vendor.py` (restored after) | 1 | 1 FAIL, 4 ERROR |
+| pinned image `ose-hercules:4.9.1-ee86c4de`, Python 3.11.2, read-only mount, `--network none`, no guest volume: `check_repo.py`; `vendor.py check` | 0; 0 | OK; OK |
+| `py -3.10 -I scripts/check_repo.py` (Windows) | 0 | OK |
+| repeat `import --tag v1.0.1` from the local clone | 0 | 0 changed, 0 removed, tree unchanged |
+| `check_repo.py`; `git diff --check` | 0; 0 | OK |
+| OSE host suite | 0 | 208 tests OK |
+
+Evidence (local): `artifacts/evidence/ose-016/r16b-*`, `r16-python311-linux.txt`.
+
+Not done: GitHub import (v1.0.1 not pushed); no guest gate. Remaining limit: renames of platform files are not rolled back on a later failure, but the completion metadata is never published unless every rename and removal succeeded, so `check` fails until the import is repeated. Next: focused re-review of R16-2, R16-4, R16-5.

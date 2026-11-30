@@ -54,7 +54,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-012 | C subset and libc POSIX inventory | MERGED (VERIFIED, static inventory and compile probes) | economy, standard review | — |
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
-| OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | REVIEW (R16-1..3 fixed; re-review requested; v1.0.1 push pending) | standard | coordinator |
+| OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | REVIEW (R16-1/3 closed; R16-2/4/5 fixed; re-review requested; v1.0.1 push pending) | standard | coordinator |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
@@ -256,3 +256,7 @@ Current67 release hashes/55 vendored paths/lock split match; actual local repeat
 Additional P2 R16-5 in the same re-review: finalization publishes the new manifest/pin before removals. An actual Windows open-file deletion failure leaves the dropped file behind with version1.1.0 pinned and a clean vendor check, contrary to the recorded failure-detection limit. Publish completion metadata after removals or retain detectable incomplete state; full transaction rollback is not required. Reproduction retained in removal-results.json.
 
 Focused re-review verification: independent Windows host203/203 pass (no skips); seven original refusal replays pass; native vendor/repo checks pass. Python3.11 check fails as recorded in R16-4; staging and removal probes reproduce the other open findings. R16-1/R16-3 closed; R16-2/R16-4/R16-5 require rework.
+
+## OSE-016 R16-2/4/5 rework — 2026-11-30
+
+Importer: staging files created exclusively with unique names; link/junction detection via `os.lstat` (Python 3.9+; verified on Linux 3.11 in the pinned image and Windows 3.10); completion pin/manifest published only after all renames and removals succeed. 5 new regressions; host suite 208 OK. Focused re-review requested.

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -243,6 +244,100 @@ class Vendor(unittest.TestCase):
         self.base()
         (self.ose / "upstream/platform/MANIFEST.json").unlink()
         self.refused(self.snapshot(), "v1.0.0")
+
+    # --- R16-2 (staging), R16-5 (completion metadata last)
+
+    def test_R16_2_existing_stage_names_and_hard_links_are_never_written(self):
+        self.base()
+        squatter = self.ose / "scripts" / ".a.sh.vendor-tmp"           # the old predictable name
+        squatter.write_bytes(b"OSE-owned\n")
+        outside = self.tmp / "outside.txt"
+        outside.write_bytes(b"outside\n")
+        os.link(outside, self.ose / "scripts" / ".drop.sh.vendor-tmp")
+        self.release("1.1.0", {"scripts/a.sh": b"a2\n", "scripts/drop.sh": b"drop2\n"})
+        self.assertEqual(self.imp("v1.1.0"), 0)
+        self.assertEqual(squatter.read_bytes(), b"OSE-owned\n")
+        self.assertEqual(outside.read_bytes(), b"outside\n")
+        self.assertEqual((self.ose / "scripts" / ".drop.sh.vendor-tmp").read_bytes(), b"outside\n")
+        self.assertEqual(vendor.check(self.ose), [])
+        leftovers = [f.name for f in self.ose.rglob("*") if f.name.endswith(".vendor-tmp")]
+        self.assertEqual(sorted(leftovers), [".a.sh.vendor-tmp", ".drop.sh.vendor-tmp"])
+
+    def test_R16_2_failed_staging_changes_nothing(self):
+        self.base()
+        (self.ose / "scripts" / ".a.sh.vendor-tmp").write_bytes(b"OSE-owned\n")
+        before = self.snapshot()
+        self.release("1.1.0", {"scripts/a.sh": b"a2\n", "scripts/drop.sh": b"drop\n", "new/dir/n.sh": b"n\n"})
+        real, calls = vendor.stage, []
+
+        def flaky(dest, data):
+            calls.append(dest)
+            if len(calls) == 2:
+                raise OSError("disk full (simulated)")
+            return real(dest, data)
+        with mock.patch.object(vendor, "stage", flaky):
+            self.refused(before, "v1.1.0")
+        self.assertFalse((self.ose / "new").exists())                   # created directories removed
+
+    def assert_incomplete(self, old_pin):
+        self.assertEqual(json.loads((self.ose / "ose.lock.json").read_text())["components"][0], old_pin)
+        self.assertIn('"version": "1.0.0"', (self.ose / "upstream/platform/MANIFEST.json").read_text())
+        self.assertTrue((self.ose / "scripts/drop.sh").is_file())        # the obsolete file remains
+        self.assertNotEqual(vendor.check(self.ose), [])                  # and the check says so
+        self.assertEqual([f for f in self.ose.rglob("*.vendor-tmp")], [])
+
+    def test_R16_5_failed_removal_keeps_the_old_pin_and_fails_the_check(self):
+        self.base()
+        old_pin = json.loads((self.ose / "ose.lock.json").read_text())["components"][0]
+        self.release("1.1.0", {"scripts/a.sh": b"a2\n"})                # drops scripts/drop.sh
+
+        def denied(path):
+            raise PermissionError(f"in use (simulated): {path}")
+        with mock.patch.object(vendor, "remove", denied):
+            self.assertEqual(self.imp("v1.1.0"), 1)
+        self.assert_incomplete(old_pin)
+        self.assertEqual(self.imp("v1.1.0"), 0)                         # repeating completes it
+        self.assertFalse((self.ose / "scripts/drop.sh").exists())
+        self.assertEqual(vendor.check(self.ose), [])
+
+    @unittest.skipUnless(sys.platform == "win32", "open files block deletion only on Windows")
+    def test_R16_5_real_open_file_on_windows(self):
+        self.base()
+        old_pin = json.loads((self.ose / "ose.lock.json").read_text())["components"][0]
+        self.release("1.1.0", {"scripts/a.sh": b"a2\n"})
+        with open(self.ose / "scripts/drop.sh", "rb"):
+            self.assertEqual(self.imp("v1.1.0"), 1)
+            self.assert_incomplete(old_pin)
+
+    # --- R16-4: older supported Pythons (3.9+) keep the check and its junction protection
+
+    def older_pythons(self):
+        found = []
+        for minor in (9, 10, 11):
+            for cmd in (["py", f"-3.{minor}"], [f"python3.{minor}"]):
+                exe = shutil.which(cmd[0])
+                if exe and subprocess.run([exe, *cmd[1:], "-c", "0"], capture_output=True).returncode == 0:
+                    found.append([exe, *cmd[1:]])
+                    break
+        return found
+
+    def test_R16_4_check_and_link_detection_on_older_python(self):
+        pys = self.older_pythons()
+        if not pys:
+            self.skipTest("no Python 3.9-3.11 on this host")
+        target = self.tmp / "target"
+        self.link_dir(self.tmp / "link", target)
+        probe = ("import importlib.util, sys; from pathlib import Path; "
+                 "s = importlib.util.spec_from_file_location('v', sys.argv[1]); v = importlib.util.module_from_spec(s); "
+                 "s.loader.exec_module(v); print(v.is_link(Path(sys.argv[2])), v.is_link(Path(sys.argv[3])), "
+                 "v.check(Path(sys.argv[4])))")
+        for py in pys:
+            out = subprocess.run([*py, "-I", "-c", probe, str(ROOT / "scripts/platform/vendor.py"),
+                                  str(self.tmp / "link"), str(target), str(ROOT)], capture_output=True, text=True)
+            self.assertEqual(out.returncode, 0, (py, out.stderr))
+            self.assertEqual(out.stdout.strip(), "True False []", py)
+            rc = subprocess.run([*py, "-I", str(ROOT / "scripts/check_repo.py")], capture_output=True, text=True)
+            self.assertEqual(rc.returncode, 0, (py, rc.stdout, rc.stderr))
 
     def test_real_repo_vendoring_matches_its_pin(self):
         self.assertEqual(vendor.check(ROOT), [])
