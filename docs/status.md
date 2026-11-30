@@ -1,7 +1,7 @@
 # Project status
 
-Updated: 2026-11-27 by the coordinator (OSE-009 merged to main on the human maintainer's instruction; tool lease protocol active)
-Milestone: **M0a, reusable MVP development platform**: in progress; M0b OSE audits follow its acceptance
+Updated: 2026-11-30 by the independent reviewer (OSE-006 d062852 VERIFIED; R06-1..3 closed; human merge pending)
+Milestone: **M0b, OSE audits** (M0a accepted 2026-11-28; platform vendored from mvp-dev v1.0.1)
 Guest lease: use `make lease-status` / scripts/guest/guest.py; the tool registry is authoritative (OSE-009 merged 2026-11-27; tasks/README.md Guest resources). This line is a pointer, not a lock.
 
 ## Summary
@@ -31,7 +31,7 @@ Merged to main after independent review (2026-11-26):
 
 | Gate criterion | Tasks | Evidence/state |
 |---|---|---|
-| UFSD read/write across two guest clients, persistence and failures | 005, 006 | source audit accepted; 006 waits for M0a |
+| UFSD read/write across two guest clients, persistence and failures | 005, 006 | source audit and OSE-006 VERIFIED at d062852; independent guest repeat retained, stricter criteria/new guest evidence reviewed; session leak and disclosed follow-ups tracked |
 | Trusted identity, alternate access paths and OSE security feasibility | 005, 007 | known gaps retained; 007 waits for M0a |
 | Execution mechanisms/runtime feasibility and actual OSE interfaces | 008, 011, 012 | 011/012 accepted evidence; 008 waits for M0a |
 | Remaining M0 questions, UFSD/toolchain/process decisions and M1 decomposition | 010 | requires M0a and OSE audits; no security requirement waived |
@@ -45,7 +45,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-003 | Build host doctor and sysgen | MERGED (VERIFIED at 85414c2; ADR-0006 accepted) | standard | coordinator |
 | OSE-004 | CC/370 + MBT hello | MERGED (VERIFIED; host and guest parts) | standard | coordinator |
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
-| OSE-006 | UFSD cross-space tests | BACKLOG (M0b; waits for M0a/014) | standard | — |
+| OSE-006 | UFSD cross-space tests | VERIFIED (d062852; R06-1..3 closed; known leak/follow-ups retained) | high focused re-review | coordinator |
 | OSE-007 | RAKF/SSI identity audit | BACKLOG (M0b; waits for M0a/014; existing escalations retained) | high | — |
 | OSE-008 | Execution model and runtime audit | BACKLOG (M0b; waits for M0a/014) | high | — |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
@@ -74,7 +74,8 @@ Resolved 2026-11-26:
 
 ## Risks (hypotheses until tested on a guest)
 - **UFSD identity is client-asserted** (`SESS_OPEN`/`SETUSER`, never verified), every client must be APF-authorized, and sessions are not bound to an ASID (OSE-005 U-1, U-3, U-5). A trusted broker is required. Owner: OSE-007, then OSE-010.
-- UFSD integrity: an unmount with open handles redirects them to another file system (G-6), and an I/O failure in truncate or unlink can double-allocate blocks (G-15). Both are rated M1. Owner: OSE-006.
+- UFSD integrity: an unmount with open handles redirects them to another file system (G-6), and an I/O failure in truncate or unlink can double-allocate blocks (G-15). Both are rated M1. Not covered by the OSE-006 acceptance tests; a follow-up card is proposed (OSE-006 handoff).
+- UFSD session leak, observed on the guest (OSE-006): a client that ABENDs keeps its session and open fd, and `F UFSD,SESSIONS PRUNE` releases none, probably (not measured) because a batch client's ASID is the initiator's (U-5.5 confirmed, U-5.6 supported). Repeated failures can exhaust the 64 sessions (G-4, G-14). Owner: OSE-010 / broker design; possible upstream report (human).
 - The mvslovers servers run authorized via RAKF SVC 244 (recon R-04). Who else can obtain authorization this way is unknown. Owner: OSE-007.
 - The default RAKF profile `DATASET * READ` may let any user read UFS backing data sets directly (recon R-06). Owner: OSE-007.
 - FTPD, HTTPD and mvsMF are installed (not started) and are alternate paths to UFS data. `mbt deploy` itself uses mvsMF over HTTP Basic (OSE-004 T-6). Owner: OSE-007.
@@ -271,3 +272,31 @@ mvp-dev remains unchanged at reviewed f9ec8e8/local v1.0.1; its prior platform/c
 ## Platform cut-over complete — 2026-11-30
 
 mvp-dev v1.0.1 published (https://github.com/JonathanPrince/mvp-dev, tag `v1.0.1` → `f9ec8e8`) and vendored into OSE from GitHub with no change. ADR-0008 phase B: platform changes go to mvp-dev; OSE updates through `scripts/platform/vendor.py import` and `make check` fails on any local edit to a platform file. Next: M0b (OSE-006/007/008), OSE-015 when scheduled.
+
+## OSE-006 implemented — 2026-11-30
+
+UFSD cross-address-space tests T-UFSD-001..008 run on a disposable guest restored from the OSE-009 baseline and all pass (`make test-guest`; run `20261130T161317Z-6120`, both shutdowns clean, no unexpected UFSD ABEND). Two clients (MVSCE01 and IBMUSER batch jobs) read each other's data with matching sha256, data persists across an IPL, full-disk errors (NOSPACE 44, NOINODES 48) are reported without silent truncation, and UFSD survives `P` and `C` mid-write with whole-chunk data. Findings: `docs/research/2026-11-30-ufsd-guest-tests.md`. Recorded behaviour: of the default users only ADMIN-group members obtained SVC 244 authorization (RAKF also grants STARTED, STCGROUP, UFSROOT; untested); same-file writers silently overwrite each other; client-ABEND sessions are not pruned. Not covered: G-6, U-5.7, G-15 (follow-up proposed). Next: independent standard-tier review.
+
+
+## OSE-006 independent review — 2026-11-30
+
+Reviewed aec9683 (base fffa4da) on `review/OSE-006-r1`, standard tier: **changes requested**. R06-1/P2: T008 accepts an empty stop-file despite acknowledged writes and ignores torn cancellation read-back; altered-evidence replays still report PASS. R06-2/P2: T007 reports PASS for serialized event traces with overlap=false. R06-3/P3: qualify ADMIN-only wording to the tested identities/configured grants and correct inode limit to60 successful files plus the61st refused attempt. T006 criteria correctly reject read-back corruption/missing errors. See card and `artifacts/evidence/review-ose-006-r1/`.
+
+Independent gmake test-guest RC0: T001–T008 PASS, both phase RC0/clean shutdowns, no actual corruption or taint; repeat volume ose-review-006-r1 restored under lease. Phase1 required one blank console reply to recover an enabled-wait IPL (691s total); phase2 unassisted138s. This is operator-assisted, not unattended first-attempt success. Full host218/218 pass; repo/vendor checks pass,55 platform files unchanged. Session/FD retained after client ABEND and PRUNE0 are observed; initiator explanation remains a hypothesis. Shareable evidence sanitized with raw-host-log provenance preserved privately. Reviewer guest retained stopped, no containers or leases. No source fix, upstream outreach, merge or push. Positive guest evidence retained for criteria rework.
+
+
+## OSE-006 rework after review r1 — 2026-11-30
+
+All three r1 findings are addressed:
+- T008 now checks every acknowledged byte, and that no chunk is torn or misplaced, for both the `P` and the `C` file, with console proof that the command came while the writer was active. Corruption taints the run (escalate).
+- T007 requires proven overlap and complete writer results.
+- The ADMIN and inode-limit wording is corrected.
+
+The rebuilt UFSTEST's CHECKLOOP also counts misplaced chunks. 23 new host regressions cover intact and damaged evidence. Guest run `20261130T175717Z-15258`: T001–T008 PASS, both phases rc 0, clean shutdowns, untainted, no operator assistance. Host suite: 241 tests OK (218 before + 23 new). Next: focused re-review of the criteria change.
+
+
+## OSE-006 focused independent acceptance — 2026-11-30
+
+Reviewed d062852 on `review/OSE-006-r2`: **VERIFIED, R06-1..3 closed, no new actionable findings.** Independent host241/241 pass (33 UFSD tests,23 new). Serial T007, lost stop data and torn/misplaced cancel data now fail; corruption reaches phase tainted=true/exit1, missing evidence fails without taint, and intact/drained writes pass. Exact C CHECKLOOP misplaced-counter logic passes host EBCDIC-buffer tests; rebuilt MVS module/XMIT match the new run.
+
+Audited author run20261130T175717Z-15258:11 files hashed, job reports match spool, all criteria recomputed against console/results; both interrupted files retain44 chunks/22528 bytes, bad0/misplaced0. All eight outcomes pass, clean shutdowns, untainted; phases233/134s and IPLs9/8s. No fresh guest run by the reviewer this focused round; the prior independent repeat and its startup-assistance caveat remain retained. All64 prior evidence hashes intact;55 vendored files unchanged. Research qualifications/counts corrected; session leak remains observed and its initiator explanation a hypothesis. Disclosed follow-ups/security work are not waived. No containers/leases, source fixes, outreach, merge or push. See task card and artifacts/evidence/review-ose-006-r2/.

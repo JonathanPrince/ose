@@ -1,5 +1,5 @@
 # OSE stable command surface (spec section 4). Targets exit nonzero on failure.
-# Implemented: check, test-host, build (OSE-004), doctor, fetch, sysgen, smoke (OSE-003).
+# Implemented: check, test-host, build (OSE-004), doctor, fetch, sysgen, smoke (OSE-003), test-guest (OSE-006).
 # The rest name their owning task.
 PYTHON ?= python3
 
@@ -34,7 +34,10 @@ smoke:
 # OSE-004 acceptance 2 (deploy + listing job); `sh scripts/deploy.sh run` does 3-4
 deploy:
 	sh scripts/deploy.sh deploy
-test-guest:    ; $(call notyet,OSE-014 generic platform; OSE-006 after M0a)
+# OSE-006 UFSD guest tests T-UFSD-001..008 on a disposable volume restored from
+# the OSE-009 baseline (DASD_VOLUME, BASE_SNAPSHOT; TESTS=T001,T002 for a subset)
+test-guest:
+	sh tests/guest/ufsd/run.sh $(TESTS)
 test-security: ; $(call notyet,OSE-007 (plan only in M0b))
 # OSE-014: an MVP package from DIR/package.ini (make package DIR=examples/mvp-tally)
 package:
