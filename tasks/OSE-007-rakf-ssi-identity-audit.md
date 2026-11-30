@@ -1,15 +1,15 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: BACKLOG
+Status: BLOCKED (escalation trigger met; private write-up given to the human; awaiting decision)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
-Owner:
+Owner: coordinator
 Risk: high (security boundary)
 Model tier: high
 Reviewer tier: high and human (security-critical; spec §3.4)
 Budget: local-only
 Branch: task/OSE-007-identity-audit
 Guest resources: none for the audit. Optional read-only confirmation on a disposable image requires a lease.
-Baseline commit:
+Baseline commit: fee70f1
 
 ## Goal and non-goals
 Goal: build an evidence-based answer to whether a server address space on MVS 3.8j with RAKF can learn the identity of the user who sent a request (SSI, SVC or other path) in a way that client code cannot forge. Inventory every route by which a guest user can reach UFS data without going through OSE.
@@ -38,6 +38,7 @@ The reviewer checks that:
 Evidence that default MVS/CE lets an ordinary user gain authorization or read other users' data → stop, write it up privately for the human, and do not publish details outside the repo. Any proposal for new authorized code goes to the human for decision.
 
 ## Handoff
+- Blocked 2026-11-30 (coordinator): while reading the pinned RAKF and Sysgen sources, the card's escalation trigger was met (documented evidence, not run on a guest). Per the trigger, the details are in a private, uncommitted write-up for the human, who decides what may be recorded here, upstream reporting and how the task continues. No audit documents written, no guest used, no profiles changed. Note: Sysgen installs RAKF v2.1.0 (941b07dc, as locked), not v2.0.0 as "Inputs" says (sysgen-pins P-2).
 - Changed files / commits:
 - Commands run, RC, evidence paths:
 - Tests not run and why:
