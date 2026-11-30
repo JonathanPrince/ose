@@ -1,5 +1,5 @@
 # OSE-016 — Platform repository cut-over (ADR-0008 decision 4, steps 3–6)
-Status: REVIEW (R16-1/3 closed; R16-2 staging, R16-4, R16-5 fixed; focused re-review requested; then maintainer push/tag of mvp-dev v1.0.1)
+Status: VERIFIED (independent technical acceptance at394769d; R16-1..5 closed; maintainer publication and GitHub repeat import pending)
 Milestone: M0a follow-up (before M0b OSE work changes platform files)
 Dependencies: OSE-014 (merged); mvp-dev 1.0.0 published at https://github.com/JonathanPrince/mvp-dev; mvp-dev 1.0.1 (this task, platform side)
 Owner: coordinator
@@ -171,3 +171,36 @@ Regressions (`tests/host/test_platform_vendor.py`, 5 new): pre-existing old-styl
 Evidence (local): `artifacts/evidence/ose-016/r16b-*`, `r16-python311-linux.txt`.
 
 Not done: GitHub import (v1.0.1 not pushed); no guest gate. Remaining limit: renames of platform files are not rolled back on a later failure, but the completion metadata is never published unless every rename and removal succeeded, so `check` fails until the import is repeated. Next: focused re-review of R16-2, R16-4, R16-5.
+
+
+### Independent focused R16-2/R16-4/R16-5 re-review — 2026-11-30
+
+Reviewed394769d in isolated branch/worktree `review/OSE-016-r3` / `artifacts/review/OSE-016-r3`, high tier following the earlier failed reviews. **Focused reproductions pass: R16-2, R16-4 and R16-5 fixed; prior R16-1/R16-3 closures retained.** No new actionable finding in the code review. Full host-suite result is recorded below after completion. No product source changes by the reviewer.
+
+R16-2: inspected mkstemp exclusive creation and descriptor writes. Independently reconstructed both prior actual-import cases: a pre-existing OSE-owned old-style stage name and a hard link to an external synthetic file both survive a successful update byte-identically; no newly created stage files remain. A separate injected staging error after an earlier successful stage preserves all file bytes and removes created directories. Only this invocation's files are cleaned up. `focused-replay.py` / `focused-replay-results.json` retain outputs and assertions.
+
+R16-4: independently reran the original Linux reproduction in the existing pinned Debian helper image (Python3.11.2), UID1000, read-only review mount, --network none, no guest volume or emulator: both check_repo.py and vendor.py check return0. On native Windows Python3.10.2, both commands also return0; the full vendor regression additionally exercises junction detection on the older interpreter. The implementation uses lstat symlink/reparse metadata rather than the newer Path method. Full Linux build/guest workflow and Python3.9 runtime were not run; existing support limitations remain.
+
+R16-5: inspected payload → removals → completion metadata ordering, with the lock last. Independently held the obsolete synthetic scripts/drop.sh open on Windows during the actual import: import returns1 normally, the old pin and kept manifest remain byte-identical, the obsolete file remains, vendor.check reports the partial update, and no stage files remain. Closing the handle and repeating completes successfully with the obsolete file removed and a clean check. This closes the exact earlier real-filesystem failure. The unit regression also covers an injected removal failure. Platform-file renames are not rolled back if a later step fails; this disclosed limit is retained, with completion metadata deferred until the payload/removal phase succeeds.
+
+The seven earlier refusal replays all still return1 and preserve file bytes (including tampered kept manifest with adoption). The unchanged local mvp-dev tag still identifies f9ec8e8, all67 payload hashes match, all55 vendored files and kept manifest/LICENSE match the pin, and the lock split retains every original entry value. A real local v1.0.1 repeat import into a disposable OSE copy gives0 changed/0 removed and preserves all bytes including the pin. Both prior sealed reviewer manifests verify47/47 and44/44 hashes. No platform suite repeat was needed: platform code/tag are unchanged and prior140-test result remains accepted.
+
+All fault probes use disposable synthetic repositories/files; their synthetic tags are separate from the real release. Helper containers run only Python and remove themselves on exit. No real guest, lease, source repository/tag edit, K14-IO1/OSE-015 work, product fix, main merge, push or publication. GitHub import is not run because v1.0.1 remains unpublished. After technical acceptance, human integration/publication remains separate: publish the reviewed platform commit/tag, repeat the normal GitHub import and require0 changed before OSE integration.
+
+
+**Independent technical acceptance: VERIFIED, all R16-1..5 findings closed, no new actionable findings.** Commands/results (reviewer evidence `artifacts/evidence/review-ose-016-r3/`):
+
+| Command/check | RC | Result |
+|---|---|---|
+| Pinned `test-sources.sh`; full `OSE_BASH='C:/Program Files/Git/bin/bash.exe' python -I -m unittest discover -s tests/host -v` |0,0|**208/208 passed, no skips**, including all20 vendor tests and native older-Python junction detection |
+| `python -I .../focused-replay.py` |0|Existing regular/hard-link stage names preserved; failed staging leaves tree unchanged; actual Windows removal failure keeps old metadata and fails check; retry completes with no stage files |
+| `python -I .../replay.py` |0|Seven earlier refusal cases still preserve bytes; adoption does not bypass tampered-manifest refusal |
+| `python -I .../audit.py`; `python -I .../positive-import.py` |0,0|All67 release payload hashes/55 vendored files/lock entries verified; actual local repeat import0 changed/removed, pin unchanged |
+| Native Windows Python3.10.2: `check_repo.py`; `vendor.py check` |0,0|Both pass |
+| Pinned Debian Python3.11.2, read-only mount/network disabled: same commands |0,0|Both pass; exact earlier compatibility failure closed |
+| First/second reviewer evidence verification |0|47/47 and44/44 hashes unchanged |
+| Windows Python3.14 `vendor.py check`; `check_repo.py` |0,0|Real reviewed tree matches the pin |
+
+Technical review is complete. Publication and integration are human steps: publish the reviewed unchanged mvp-dev1.0.1 commit/tag, then run the normal GitHub import and require0 changed before merging OSE. This review neither publishes the release nor claims a GitHub import ran. Retain the documented nontransactional payload-rename limit and existing platform host/guest support limits. No further code rework is requested.
+
+Final repository/whitespace checks RC0. Reviewer evidence manifest `artifacts/evidence/review-ose-016-r3/REVIEW-SHA256SUMS`:48 files; SHA256 `5811217b1f6b104236e98074e12185c851490103f2090c79c9fc906dd72e4249`. All48 hashes rechecked before commit.

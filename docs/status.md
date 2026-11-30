@@ -54,7 +54,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-012 | C subset and libc POSIX inventory | MERGED (VERIFIED, static inventory and compile probes) | economy, standard review | — |
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
-| OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | REVIEW (R16-1/3 closed; R16-2/4/5 fixed; re-review requested; v1.0.1 push pending) | standard | coordinator |
+| OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | VERIFIED (394769d; all findings closed; v1.0.1 publication/GitHub repeat import pending) | high independent re-review | coordinator |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
@@ -260,3 +260,10 @@ Focused re-review verification: independent Windows host203/203 pass (no skips);
 ## OSE-016 R16-2/4/5 rework — 2026-11-30
 
 Importer: staging files created exclusively with unique names; link/junction detection via `os.lstat` (Python 3.9+; verified on Linux 3.11 in the pinned image and Windows 3.10); completion pin/manifest published only after all renames and removals succeed. 5 new regressions; host suite 208 OK. Focused re-review requested.
+
+
+## OSE-016 independent technical acceptance — 2026-11-30
+
+Reviewed394769d on `review/OSE-016-r3`: **VERIFIED, R16-1..5 closed, no new actionable findings**. Independent208/208 Windows host tests pass, no skips. Exact stage-name/hard-link reproductions now preserve files; staging failure preserves the tree; actual open-file removal failure retains old metadata, fails the check, cleans stages and recovers on retry. Compatibility checks pass on native Windows Python3.10.2 (including junction regression) and pinned Debian Python3.11.2 with read-only/network-disabled helpers. Prior refusal,67 release hashes/55 vendored paths/lock checks pass, and91 prior evidence hashes remain intact. Real local repeat import returns0 changed/removed, pin unchanged.
+
+mvp-dev remains unchanged at reviewed f9ec8e8/local v1.0.1; its prior platform/cold/guest acceptance is retained. No guest rerun, product source fix, original tag edit, merge, push or publication. Documented nontransactional payload renames remain a limit. Maintainer publication and the normal GitHub repeat import (require0 changed) remain pending before OSE integration. See OSE-016 card and `artifacts/evidence/review-ose-016-r3/`.
