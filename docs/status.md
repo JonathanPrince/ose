@@ -244,3 +244,15 @@ Independent full suites: OSE196/196 pass (no skips); platform136 pass/4 delibera
 ## OSE-016 R16 rework — 2026-11-30
 
 Importer fixes in `scripts/platform/vendor.py`: whole release contract verified (exact tracked inventory, VERSION/tag/manifest agreement, unique safe paths, regular files); every destination preflighted (no links/junctions, no file where a directory is needed, inside OSE) with staged writes; kept manifest trusted only when it matches the pin. 7 refusal regressions (fail on the old importer, pass now); repeat import of v1.0.1: 0 changed; host suite 203 OK. Focused re-review requested.
+
+
+## OSE-016 focused re-review at a99bf2b — 2026-11-30
+
+On `review/OSE-016-r2`: R16-1/R16-3 closed; all seven original refusal replays now preserve file bytes. **Changes requested:** R16-2 remains open because predictable staging names are opened without exclusive creation: actual synthetic imports delete a pre-existing OSE-owned stage file or overwrite an external hard-link target while reporting success. New P2 R16-4: unconditional Path.is_junction crashes make check on documented Python3.9–3.11 hosts; independently reproduced with pinned Debian Python3.11.2/read-only mount. See OSE-016 card and `artifacts/evidence/review-ose-016-r2/`.
+
+Current67 release hashes/55 vendored paths/lock split match; actual local repeat import gives0 changed/removed with pin unchanged, all47 prior reviewer hashes intact. Platform code/tag unchanged; prior platform acceptance retained. No guest run, source fix, original tag mutation, merge, push or publication. Final-rename nontransactionality is a recorded limit; it does not cover these stage-path writes or Python crash.
+
+
+Additional P2 R16-5 in the same re-review: finalization publishes the new manifest/pin before removals. An actual Windows open-file deletion failure leaves the dropped file behind with version1.1.0 pinned and a clean vendor check, contrary to the recorded failure-detection limit. Publish completion metadata after removals or retain detectable incomplete state; full transaction rollback is not required. Reproduction retained in removal-results.json.
+
+Focused re-review verification: independent Windows host203/203 pass (no skips); seven original refusal replays pass; native vendor/repo checks pass. Python3.11 check fails as recorded in R16-4; staging and removal probes reproduce the other open findings. R16-1/R16-3 closed; R16-2/R16-4/R16-5 require rework.

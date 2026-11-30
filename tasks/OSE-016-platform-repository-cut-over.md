@@ -1,5 +1,5 @@
 # OSE-016 — Platform repository cut-over (ADR-0008 decision 4, steps 3–6)
-Status: REVIEW (R16-1..3 importer fixes; focused re-review requested; then maintainer push/tag of mvp-dev v1.0.1)
+Status: REVIEW (R16-1 and R16-3 closed; changes requested for R16-2 staging paths, R16-4 Python compatibility and R16-5 finalization at a99bf2b)
 Milestone: M0a follow-up (before M0b OSE work changes platform files)
 Dependencies: OSE-014 (merged); mvp-dev 1.0.0 published at https://github.com/JonathanPrince/mvp-dev; mvp-dev 1.0.1 (this task, platform side)
 Owner: coordinator
@@ -114,3 +114,36 @@ Regressions (`tests/host/test_platform_vendor.py`, 7 new; each asserts the whole
 Evidence (local): `artifacts/evidence/ose-016/r16-suite.txt`, `r16-tests-against-old-importer.txt`.
 
 Not done: GitHub import (v1.0.1 not pushed); no guest gate (no platform file changed). The final renames and removals are not transactional across files; a failure there (after a passing preflight and staging) leaves `check` failing loudly rather than a silent partial import. Next: focused re-review of R16-1..3.
+
+
+### Independent focused re-review — 2026-11-30
+
+Reviewed a99bf2b on isolated branch/worktree `review/OSE-016-r2` / `artifacts/review/OSE-016-r2`. **R16-1 and R16-3 closed. Changes requested: R16-2 remains open for the newly added staging paths; new P2 R16-4/R16-5 below.** High-tier re-review following the failed first review (tasks/README.md escalation rule). No product source fixes made. mvp-dev remains unchanged at f9ec8e8/local v1.0.1; its previous independent acceptance checks are retained.
+
+Independent `replay.py` reconstructs all seven original refusal cases using disposable Git fixtures: omitted tracked file, internally hash-consistent VERSION mismatch, duplicate entry, parent-file conflict, junction escape, tampered kept manifest (both with and without adoption) and missing kept manifest. Every import returns1 and leaves all file bytes unchanged; the external junction target remains empty. The implementation now validates exact tracked inventory/modes, unique safe paths/hashes and version agreement; authenticates the old kept manifest before deriving ownership; and preflights the final destinations, removals and metadata. These checks close R16-1/R16-3 and fix the original R16-2 final-path reproductions.
+
+**R16-2 remaining [P2] — exclusively create and own the staging files (`scripts/platform/vendor.py:337–342`).** `apply()` generates a predictable sibling `.<name>.vendor-tmp` and calls write_bytes without checking or exclusively creating it. These staging paths are absent from unsafe_path preflight. In an independent actual-import fixture, a pre-existing OSE-owned `scripts/.a.sh.vendor-tmp` is overwritten and subsequently removed by rename; import returns0 and vendor.check returns[]. In a second fixture that staging name is a hard link to a synthetic file outside the OSE root: staging overwrites the external file, again with importRC0 and a clean check. No race, privilege, final-rename failure or adoption flag is needed. This is distinct from the disclosed nontransactional final-apply limitation. Allocate each staging file with unique exclusive creation, write via the created descriptor, and clean up only files created by this invocation; preserve/refuse existing files and links rather than opening them. Add whole-tree/outside-file preservation regressions for pre-existing stage names (regular files and links), including failed staging. Evidence: staging-probe.py, staging-output.txt, staging-results.json.
+
+**R16-4 [P2] — preserve the documented Python baseline in link detection (`scripts/platform/vendor.py:122–123`).** Unconditionally calling Path.is_junction breaks Python3.9–3.11 even on ordinary POSIX paths. README.md:41 advertises make check anywhere with Python3.9+, and the vendored build-host runbook:40 also specifies3.9+. Independently ran `python3 -I scripts/check_repo.py` under the existing pinned Debian helper image, Python3.11.2, with the review tree mounted read-only: RC1/AttributeError at is_link (`PosixPath` has no is_junction). The same vendor check works on the Windows3.14 review host. Use compatible platform-aware link/junction detection that retains path safety on supported Python versions, and add an older-Python check. Do not silently waive junction protection on older Windows. Evidence: python-version.txt/.rc, python311-check-repo.txt/.rc. This helper started only Python, as UID1000, with no guest volume or emulator; --rm removed it on exit.
+
+Independent release audit retains all67 payload hashes,55 vendored paths,53 files identical to1.0.0, exact kept manifest/LICENSE and the unchanged lock split. A real local v1.0.1 repeat import into a disposable OSE copy returns0 (55 files,0 changed,0 removed), preserves every byte including the pin and leaves no stage files. All47 sealed first-review evidence hashes remain unchanged. The platform suite was not rerun because platform code/tag did not change; first-review140-test result remains retained. No GitHub import (tag unpublished), guest gate/Sysgen repeat, original repository/tag edit, K14-IO1/OSE-015 work, merge, push or publication. The disclosed final-rename/removal nontransactionality is recorded as a limit; these findings concern earlier staging writes and supported-host checks. Next: fix R16-2 staging ownership and R16-4 compatibility, add focused regressions and request re-review.
+
+
+**R16-5 [P2] — publish completion metadata only after dropped-file removals succeed (`scripts/platform/vendor.py:346–349`).** The staged writes include the new kept manifest and lock; all are renamed into place before unlinking the dropped files. The described limit (“a failure makes check fail”) therefore does not hold for a removal failure. Independently held the previously vendored scripts/drop.sh open on Windows while a real synthetic1.0.0→1.1.0 import removes it. Import raises PermissionError; the pin and kept manifest already say1.1.0, the obsolete script remains, and vendor.check returns[]. This uses actual filesystem behavior, not a mocked unlink. Keep the completion pin/manifest unpublished until required removals finish, or retain an independently checked incomplete-import marker. A finalization failure must not certify an incomplete update as clean. Add a dropped-file deletion-failure regression and verify a nonzero check after any partially applied update. Full multi-file rollback is not requested. Evidence: removal-probe.py, removal-output.txt, removal-results.json.
+
+
+Independent checks (outputs/RC sidecars and probe programs in `artifacts/evidence/review-ose-016-r2/`):
+
+| Command/check | RC | Result |
+|---|---|---|
+| Pinned `test-sources.sh`; full `OSE_BASH='C:/Program Files/Git/bin/bash.exe' python -I -m unittest discover -s tests/host -v` |0,0|**203/203 passed, no skips**, including all15 vendor tests |
+| `python -I .../replay.py` |0|All7 original refusal scenarios return1 and preserve file bytes; tampering also refused with adoption |
+| `python -I .../audit.py`; `python -I .../positive-import.py` |0,0|Unchanged release/lock checks pass; actual local repeat import0 changed/removed, all47 prior reviewer evidence hashes match |
+| `python -I .../staging-probe.py` |0 (reproduction complete)|Two actual imports return0 with a clean check despite deletion of an existing stage-name file or overwrite of an external hard-link target |
+| `python -I .../removal-probe.py` |0 (reproduction complete)|Actual open-file removal raises PermissionError after new pin/manifest publication; obsolete file remains and vendor.check returns[] |
+| Pinned Debian helper Python3.11.2, read-only tree: `python3 -I scripts/check_repo.py` |1|AttributeError: PosixPath has no is_junction; separate from the passing Windows3.14 suite |
+| Windows `vendor.py check`; `check_repo.py` |0,0|Real review tree/pin remain valid |
+
+Full Windows-suite success does not close the independently reproduced staging/compatibility/finalization failures. Acceptance remains changes requested (R16-2, R16-4, R16-5); preserve R16-1/R16-3 closure and the unchanged platform result for focused rework.
+
+Final repository/whitespace checks RC0. Reviewer manifest `artifacts/evidence/review-ose-016-r2/REVIEW-SHA256SUMS`:44 files; SHA256 `461ab33c3eb51346f3d40b0e84d6ae7783f66d261b7646df13d6f755bc9a2b81`. All44 hashes rechecked before commit.
