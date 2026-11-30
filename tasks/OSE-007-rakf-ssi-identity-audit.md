@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: BLOCKED (escalation trigger met; private write-up given to the human; awaiting decision)
+Status: CLAIMED (escalation resolved by the human 2026-11-30: findings recorded, upstream defaults out of OSE scope)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -38,7 +38,8 @@ The reviewer checks that:
 Evidence that default MVS/CE lets an ordinary user gain authorization or read other users' data → stop, write it up privately for the human, and do not publish details outside the repo. Any proposal for new authorized code goes to the human for decision.
 
 ## Handoff
-- Blocked 2026-11-30 (coordinator): while reading the pinned RAKF and Sysgen sources, the card's escalation trigger was met (documented evidence, not run on a guest). Per the trigger, the details are in a private, uncommitted write-up for the human, who decides what may be recorded here, upstream reporting and how the task continues. No audit documents written, no guest used, no profiles changed. Note: Sysgen installs RAKF v2.1.0 (941b07dc, as locked), not v2.0.0 as "Inputs" says (sysgen-pins P-2).
+- Blocked 2026-11-30 (coordinator): while reading the pinned RAKF and Sysgen sources, the card's escalation trigger was met (documented evidence, not run on a guest). Per the trigger, the details went to the human privately first. No guest used, no profiles changed. Note: Sysgen installs RAKF v2.1.0 (941b07dc, as locked), not v2.0.0 as "Inputs" says (sysgen-pins P-2).
+- Unblocked 2026-11-30 (human decision, recorded by the coordinator): document the findings in the repository; the human handles upstream communication; the default-access findings are upstream platform defaults and not OSE's responsibility, so the audit continues with them as inputs ("upstream default, out of OSE scope" in the threat model). Recorded as UD-1 (universal data set READ), UD-2 (UFS home disks readable directly, bypassing UFSD) and UD-3 (SVC 244: what it grants, who holds it, fail-open conditions; no IPL window observed) in `docs/research/2026-11-30-identity-audit.md`. Read-only guest confirmation of UD-2 not decided and not run.
 - Changed files / commits:
 - Commands run, RC, evidence paths:
 - Tests not run and why:

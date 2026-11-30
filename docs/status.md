@@ -1,6 +1,6 @@
 # Project status
 
-Updated: 2026-11-30 by the independent reviewer (OSE-006 d062852 VERIFIED; R06-1..3 closed; human merge pending)
+Updated: 2026-11-30 by the coordinator (OSE-006 merged fee70f1; OSE-007 escalation resolved, UD-1..3 recorded)
 Milestone: **M0b, OSE audits** (M0a accepted 2026-11-28; platform vendored from mvp-dev v1.0.1)
 Guest lease: use `make lease-status` / scripts/guest/guest.py; the tool registry is authoritative (OSE-009 merged 2026-11-27; tasks/README.md Guest resources). This line is a pointer, not a lock.
 
@@ -45,8 +45,8 @@ Merged to main after independent review (2026-11-26):
 | OSE-003 | Build host doctor and sysgen | MERGED (VERIFIED at 85414c2; ADR-0006 accepted) | standard | coordinator |
 | OSE-004 | CC/370 + MBT hello | MERGED (VERIFIED; host and guest parts) | standard | coordinator |
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
-| OSE-006 | UFSD cross-space tests | VERIFIED (d062852; R06-1..3 closed; known leak/follow-ups retained) | high focused re-review | coordinator |
-| OSE-007 | RAKF/SSI identity audit | BACKLOG (M0b; waits for M0a/014; existing escalations retained) | high | — |
+| OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
+| OSE-007 | RAKF/SSI identity audit | CLAIMED (escalation resolved by the human: UD-1..3 recorded, upstream defaults out of OSE scope) | high | coordinator |
 | OSE-008 | Execution model and runtime audit | BACKLOG (M0b; waits for M0a/014) | high | — |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
@@ -76,8 +76,8 @@ Resolved 2026-11-26:
 - **UFSD identity is client-asserted** (`SESS_OPEN`/`SETUSER`, never verified), every client must be APF-authorized, and sessions are not bound to an ASID (OSE-005 U-1, U-3, U-5). A trusted broker is required. Owner: OSE-007, then OSE-010.
 - UFSD integrity: an unmount with open handles redirects them to another file system (G-6), and an I/O failure in truncate or unlink can double-allocate blocks (G-15). Both are rated M1. Not covered by the OSE-006 acceptance tests; a follow-up card is proposed (OSE-006 handoff).
 - UFSD session leak, observed on the guest (OSE-006): a client that ABENDs keeps its session and open fd, and `F UFSD,SESSIONS PRUNE` releases none, probably (not measured) because a batch client's ASID is the initiator's (U-5.5 confirmed, U-5.6 supported). Repeated failures can exhaust the 64 sessions (G-4, G-14). Owner: OSE-010 / broker design; possible upstream report (human).
-- The mvslovers servers run authorized via RAKF SVC 244 (recon R-04). Who else can obtain authorization this way is unknown. Owner: OSE-007.
-- The default RAKF profile `DATASET * READ` may let any user read UFS backing data sets directly (recon R-06). Owner: OSE-007.
+- SVC 244 sets JSCBAUTH (full system control) for FACILITY SVC244 READ holders: ADMIN, STARTED (FTPD, HTTPD), STCGROUP, UFSROOT (UFSD). It fails open while RAKF is not initialized; no window observed on the default IPL (OSE-007 UD-3). Upstream design, out of OSE scope (human, 2026-11-30).
+- Upstream default access (OSE-007 UD-1, UD-2; documented, not observed): `DATASET * READ` lets every user read other users' data sets, and Sysgen gives universal READ on every `<USER>.UFSHOME`, so UFS homes are readable directly, bypassing UFSD OWNER checks. Human decision 2026-11-30: upstream default, not OSE's responsibility; the human handles upstream communication. OSE claims about file confidentiality hold only where a site restricts the UFS backing data sets.
 - FTPD, HTTPD and mvsMF are installed (not started) and are alternate paths to UFS data. `mbt deploy` itself uses mvsMF over HTTP Basic (OSE-004 T-6). Owner: OSE-007.
 - MVP package jobstreams carry `USER=IBMUSER,PASSWORD=SYS1`. Whether the default stays usable after sysgen is unchecked (sysgen-pins P-8). Owner: OSE-007.
 - **Windows `core.autocrlf=true` silently corrupts MVP text packages** in a working tree (sysgen-pins P-9). Clones must use `core.autocrlf=false` and be validated before use (MANIFEST steps 2–3). Owner: OSE-003.
@@ -300,3 +300,7 @@ The rebuilt UFSTEST's CHECKLOOP also counts misplaced chunks. 23 new host regres
 Reviewed d062852 on `review/OSE-006-r2`: **VERIFIED, R06-1..3 closed, no new actionable findings.** Independent host241/241 pass (33 UFSD tests,23 new). Serial T007, lost stop data and torn/misplaced cancel data now fail; corruption reaches phase tainted=true/exit1, missing evidence fails without taint, and intact/drained writes pass. Exact C CHECKLOOP misplaced-counter logic passes host EBCDIC-buffer tests; rebuilt MVS module/XMIT match the new run.
 
 Audited author run20261130T175717Z-15258:11 files hashed, job reports match spool, all criteria recomputed against console/results; both interrupted files retain44 chunks/22528 bytes, bad0/misplaced0. All eight outcomes pass, clean shutdowns, untainted; phases233/134s and IPLs9/8s. No fresh guest run by the reviewer this focused round; the prior independent repeat and its startup-assistance caveat remain retained. All64 prior evidence hashes intact;55 vendored files unchanged. Research qualifications/counts corrected; session leak remains observed and its initiator explanation a hypothesis. Disclosed follow-ups/security work are not waived. No containers/leases, source fixes, outreach, merge or push. See task card and artifacts/evidence/review-ose-006-r2/.
+
+## OSE-006 merged; OSE-007 escalation resolved — 2026-11-30
+
+The human merged OSE-006 to `main` (fee70f1) and pushed. OSE-007 was claimed from fee70f1 and immediately met its escalation trigger: pinned Sysgen and RAKF sources show that, by default, an ordinary user can read other users' data sets and every user's UFS home disk directly. The coordinator stopped and reported privately. The human decided to record the findings in the repository, to handle upstream communication personally, and to treat these defaults as outside OSE's responsibility. The audit continues with them as inputs. Findings UD-1..3 are in `docs/research/2026-11-30-identity-audit.md` (documented from source, plus one observed IPL order). No guest run, no profile change.
