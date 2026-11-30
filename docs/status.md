@@ -231,3 +231,12 @@ Independent review of1d1bd3f..c1a79a7 on `review/OSE-014-r8`: **accepted, no act
 ## OSE-016 platform cut-over — 2026-11-30
 
 Human decisions: lock split by use (ADR-0008 clarification); platform side released as mvp-dev 1.0.1 after review. mvp-dev `release/1.0.1` (local, `f9ec8e8`, tag not pushed): repository canonical, `scripts/release/manifest.py`, lock without `mbt`/`ufs370`; 140 tests OK. OSE: `ose.lock.json` (platform pin + `mbt`, `ufs370`), `scripts/platform/vendor.py` with the vendoring check in `check_repo.py`, v1.0.1 vendored (53 files identical, lock and ADR-0008 updated), `scripts/export/` removed; host suite 196 OK. Review requested for both sides; then the maintainer pushes v1.0.1 and OSE re-imports from GitHub.
+
+
+## OSE-016 independent review — 2026-11-30
+
+Reviewed OSE267cf71 and local mvp-dev v1.0.1 f9ec8e8 on `review/OSE-016-r1`: **changes requested, R16-1..3 (P2) in the importer**. R16-1: an incomplete release manifest (or mismatched VERSION) is accepted; a still-tracked omitted file is deleted as dropped. R16-2: destination ancestors are not preflighted; a junction permits writes outside OSE, while a parent-file conflict leaves an import partially applied. R16-3: an unverified old kept manifest can claim an OSE-native file and cause its deletion on re-import, despite an initial pin/hash mismatch. All cases independently reproduced using disposable synthetic repositories; see OSE-016 card and `artifacts/evidence/review-ose-016-r1/`.
+
+Current release/pin/lock checks pass:67 platform payload hashes,55 vendored files,53 unchanged from1.0.0; only lock and ADR differ. Moved mbt/ufs370 entries retain all values, LICENSE/manifest match the local tag, and a real local repeat import reports0 changed/0 removed. No guest code changed or guest gate rerun; prior M0a result retained. No product fixes, original release/tag mutation, main merge, push or publication; K14-IO1 and OSE-015 remain out of scope. Fix importer refusals before cut-over acceptance; human owns publication/integration.
+
+Independent full suites: OSE196/196 pass (no skips); platform136 pass/4 deliberate skips (140 total). Existing manifest-write/check, vendor and duplicate-lock regressions pass; the three new refusal gaps remain open.
