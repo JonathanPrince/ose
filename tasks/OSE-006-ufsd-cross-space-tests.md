@@ -1,5 +1,5 @@
 # OSE-006 — UFSD cross-address-space filesystem tests
-Status: REVIEW (changes requested R06-1/T008, R06-2/T007 and R06-3 documentation; independent guest/218 host tests pass; startup assistance recorded)
+Status: IMPLEMENTED (r1 findings R06-1..3 addressed; run 20261130T175717Z-15258 T001–T008 PASS; focused re-review next)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-003, OSE-004, OSE-005 (OSE-009 strongly preferred for snapshot and restore)
 Owner: coordinator
@@ -73,11 +73,11 @@ All eight acceptance tests run on a guest and pass. Two clients (MVSCE01 and IBM
   - **Repeat:** no second host or independent repeat yet (review).
 - **Decisions / ADRs:** none.
   - Observations for OSE-007, OSE-010 and the OSE broker design:
-    - only RAKF group ADMIN can be a UFSD client on the pinned image;
+    - of the default users, only the ADMIN-group users tested (MVSCE01, IBMUSER) can be UFSD clients; MVSCE02 (USER) is refused. RAKF also grants SVC244 READ to STARTED, STCGROUP and UFSROOT (configured, not tested);
     - same-file writers silently overwrite each other;
     - error codes: an over-long name gives 28 and an over-long path gives 20, never 64.
 - **Known defects / blockers:**
-  - **Upstream behaviour, confirmed on the guest:** a client that ABENDs keeps its session and open fd, and `SESSIONS PRUNE` releases 0 (U-5.5 confirmed; supports U-5.6, because the batch ASID is the initiator's). This makes G-4/G-14 resource leaks reachable by normal failures.
+  - **Upstream behaviour, confirmed on the guest:** a client that ABENDs keeps its session and open fd, and `SESSIONS PRUNE` releases 0 (U-5.5 confirmed; supports U-5.6. The likely reason, not measured, is that the batch ASID is the initiator's). This makes G-4/G-14 resource leaks reachable by normal failures.
   - Not data corruption, so no escalation trigger. Behaviour matches OSE-005 everywhere tested, so no audit question is reopened.
   - An upstream issue draft can be added to the human's outreach list (status "Upstream reports"); not drafted or sent.
 - **Next action:** independent review, standard tier: rerun `make test-guest`, check the diff and the research note.
@@ -128,3 +128,33 @@ Privacy/provenance: the host-suite diagnostic output contained a default-credent
 Next: correct R06-1/R06-2 criteria and add intact/damaged-evidence tests, correct R06-3 research wording, then focused re-review. Keep this actual positive guest evidence. The startup reply should be tracked as a platform reliability observation (cause unconfirmed), not silently represented as an unattended pass. Other OSE-005 follow-ups remain as the author disclosed; no scope expansion or security gate acceptance is made here.
 
 Final repository/whitespace checks RC0. Reviewer shareable manifest `artifacts/evidence/review-ose-006-r1/REVIEW-SHA256SUMS`:64 files, SHA256 `808bb04a1770fd87899118e39dacee3d0729e35390e89354f7e3c95e97875cfc`. Includes sanitized reviewer/guest evidence and test-client binaries; excludes raw host diagnostic original, credential file, snapshot and guest image. All64 hashes rechecked before commit.
+
+
+### Rework after review r1 — 2026-11-30 (coordinator)
+
+All three findings addressed; ready for focused re-review.
+
+- **R06-1 (T008).** The pass criteria now compare what is on disk with what the writers were told, for both the `P UFSD` and the `C UFSD` file (`ut.interrupted_write`). Each needs:
+  - console evidence that the operator command reached MVS between the writer's `UFST900I` start and `UFST901I` end;
+  - the writer's LOOP record (acknowledged bytes, whole chunks);
+  - a valid STAT and CHECKLOOP read-back;
+  - no torn or misplaced chunk, STAT size equal to the bytes read, every acknowledged byte retained, and at most the one unacknowledged in-flight chunk beyond that.
+
+  A writer that completes because the server drained its work is not a failure; no client error is prescribed. The 100 bytes the ABENDed HOLD client acknowledged must also read back with their known sha256. Lost or damaged acknowledged data sets `Test.corrupt`. The driver then marks the phase tainted (exit 1) and records a "DATA CORRUPTION … escalate" note. Missing evidence fails the test without being called corruption.
+- **R06-2 (T007).** Overlap is now a check, for both pairs: both start and both end messages must be present, and each writer must start before the other ends (`ut.overlap`). Each writer's LOOP must also show all 150 chunks acknowledged without error. Every read-back must hold exactly 150 whole, correctly placed chunks of the expected tags (`ut.loop_file`); a failure there counts as corruption.
+- **UFSTEST.** CHECKLOOP now also reports `misplaced`, the whole chunks whose counter is not their index. The client was rebuilt; the build stays reproducible, and the module and XMIT sha256 are in `artifacts/evidence/ose-006/build/sha256.txt`.
+- **R06-3.** The ADMIN wording now names the tested identities and keeps the configured SVC244 grants (STARTED, STCGROUP, UFSROOT) for OSE-007. This covers the research note, this card, status and the driver docstring. The inode row now reads 60 successful creates and a refused 61st. The card and status now call the initiator explanation of the leak "likely, not measured".
+- **Regressions.** 23 new host tests in `tests/host/test_ufsd_guest.py`:
+  - unit tests of `overlap`, `loop_complete`, `loop_file` and `interrupted_write`;
+  - the driver's real `t007` and `t008` run on a fake guest: intact passes; serial events, missing events, a torn same-file read-back, an empty `P` file (acknowledged data lost), a torn `C` read-back and missing console evidence each FAIL, and the corruption cases taint.
+
+  The new checks were also applied to the console log of the earlier run `20261130T161317Z-6120`: both pairs overlapped and both interrupted files pass.
+
+| Command | RC | Result |
+|---|---|---|
+| `sh tests/guest/ufsd/run.sh` (builds, leases, restores `ose-g006-a` from `h009-base-20261127t165549z-1614`) | 0 | run `20261130T175717Z-15258`: T001–T008 PASS, phase1 rc 0 (233 s), phase2 rc 0 (134 s), both shutdowns clean, tainted=false, no operator assistance. T007: both pairs overlapped. T008: P and C each 44 chunks acknowledged = 22 528 bytes retained, misplaced 0. Lease released, no containers left. |
+| password scan of the run's 11 evidence files, values read inside the tools container from the volume's `users.conf`, counts only | 0 | 0 files contain any of the 3 passwords |
+| `python -m unittest discover -s tests/host -v` | 0 | 241 tests OK (218 before + 23 new) |
+| `python scripts/check_repo.py`; `git diff --check` | 0; 0 | OK; clean |
+
+The reviewer's phase-1 enabled wait was not seen here. Both IPLs completed unattended in 8–9 s. The cause of the reviewer's wait is still unconfirmed and is tracked as a platform reliability observation.

@@ -22,7 +22,8 @@
 **   FILL dir size chunk max         write files until a write fails or max;
 **                                   then stat and read back every file
 **   LOOP path tag n chunk delayms   one open, n chunks of tag records, sleeps
-**   CHECKLOOP path chunk            read back a LOOP file: chunks per tag, bad chunks
+**   CHECKLOOP path chunk            read back a LOOP file: chunks per tag, bad
+**                                   (torn) chunks, misplaced chunks (counter != index)
 **   SESSIONS n                      open up to n more sessions, then free them
 **   RMTREE dir                      remove a directory tree (files, then dirs)
 **   HOLD path                       open for write, write 100 bytes, then ABEND
@@ -385,7 +386,7 @@ static void do_loop(const char *path, char tag, unsigned n, unsigned chunk, unsi
 static void do_checkloop(const char *path, unsigned chunk)
 {
     UFSFILE *fp;
-    unsigned counts[256], got, total = 0, bad = 0, k, chunks = 0;
+    unsigned counts[256], got, total = 0, bad = 0, k, chunks = 0, seq, misplaced = 0;
     int c;
     memset(counts, 0, sizeof counts);
     if (chunk < 16) chunk = 16;
@@ -401,11 +402,17 @@ static void do_checkloop(const char *path, unsigned chunk)
         for (k = 0; k < got; k++)
             if (k >= 1 && k <= 8 ? (g_buf[k] < 0xF0 || g_buf[k] > 0xF9) : g_buf[k] != (unsigned char)c) break;
         if (got != chunk || k != got) bad++;
-        else counts[c]++;
+        else {
+            /* chunk i of every LOOP writer carries counter i, so a whole
+            ** chunk at the wrong offset is found even with one tag */
+            counts[c]++;
+            for (seq = 0, k = 1; k <= 8; k++) seq = seq * 10 + (unsigned)(g_buf[k] - 0xF0);
+            if (seq != chunks - 1) misplaced++;
+        }
         if (got < chunk) break;
     }
     ufs_fclose(&fp);
-    printf("UFST CHECKLOOP rc=0 bytes=%u chunks=%u bad=%u", total, chunks, bad);
+    printf("UFST CHECKLOOP rc=0 bytes=%u chunks=%u bad=%u misplaced=%u", total, chunks, bad, misplaced);
     for (k = 0; k < 256; k++)
         if (counts[k]) printf(" tag_%c=%u", (char)k, counts[k]);
     printf(" path=%s\n", path);

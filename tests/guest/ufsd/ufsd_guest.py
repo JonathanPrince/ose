@@ -9,7 +9,8 @@ scripts/lib/guestjob.py.
 
 Clients: UFSTEST (src/utils/ufstest) as batch jobs. Each job is its own
 address space; client A runs as MVSCE01, client B as IBMUSER (both group
-ADMIN, the only users group RAKF lets use SVC 244 on the pinned image).
+ADMIN; of the default users only ADMIN members have READ on FACILITY SVC244,
+which STARTED, STCGROUP and UFSROOT are also granted on the pinned image).
 MVSCE02 (group USER) is run once as a negative observation.
 
   ufsd_guest.py --phase 1 --xmit UFSTEST.xmit --evidence DIR [--tests T001,...]
@@ -22,8 +23,9 @@ Passwords come from /work/sysgen/users.conf (upstream defaults in the
 volume, never stored in the repository) and are redacted from every saved
 file. Result: <phase>-result.json with one entry per test: outcome PASS,
 FAIL or RECORDED (behaviour recorded, no pass criterion), its checks and
-observations. Exit 0 only if no test FAILed, no UFSD ABEND was seen and the
-shutdown was clean.
+observations. Exit 0 only if no test FAILed, no UFSD ABEND or data
+corruption was seen (either taints the DASD: escalate) and the shutdown was
+clean.
 """
 import argparse
 import hashlib
@@ -53,6 +55,7 @@ ut = _load("ufsdtest", HERE / "ufsdtest.py")
 D = "/tmp/ose006"                       # test root on the UFSD.SCRATCH disk (sysgen: /tmp, RW)
 UFSD_READY = r"UFSD001I UFSD .* READY"
 UFSD_DOWN = r"UFSD099I UFSD SHUTDOWN COMPLETE"
+HOLD_SHA256 = hashlib.sha256(b"\xc8" * 100).hexdigest()   # HOLD writes 100 EBCDIC 'H'
 UFSD_ABEND = r"(IEA995I|IEF450I\s+UFSD\b.*ABEND|UFSD098E|ABEND.*\bUFSD\b)"
 
 
@@ -192,10 +195,20 @@ class Test:
         self.checks, self.obs, self.jobs, self.console = [], {}, [], []
         self.recorded_only = False
         self.error = None
+        self.corrupt = []                # failed integrity criteria: taint and escalate
 
     def check(self, name, ok, detail=""):
         self.checks.append({"check": name, "ok": bool(ok), "detail": str(detail)})
         print(f"{self.tid}: CHECK {name} {'ok' if ok else 'FAIL'} {detail}")
+        return ok
+
+    def criteria(self, prefix, crits):
+        """Record ufsdtest criteria tuples (name, ok, detail, corrupt) as checks."""
+        ok = True
+        for name, good, detail, corrupt in crits:
+            ok = self.check(f"{prefix}: {name}", good, detail) and ok
+            if corrupt and not good:
+                self.corrupt.append(f"{prefix}: {name}")
         return ok
 
     def note(self, key, value):
@@ -209,7 +222,8 @@ class Test:
 
     def as_dict(self):
         return {"id": self.tid, "title": self.title, "outcome": self.outcome(), "error": self.error,
-                "checks": self.checks, "observations": self.obs, "jobs": self.jobs,
+                "checks": self.checks, "corruption": self.corrupt, "observations": self.obs,
+                "jobs": self.jobs,
                 "console": self.console}
 
 
@@ -418,7 +432,8 @@ def t006(g, t):
     t.jobs.append(c)
     fill = fill_checks(t, c, "inodes", "48")  # UFSD_RC_NOINODES
     if fill:
-        t.note("inodes: files created before NOINODES (with everything else on /tmp)", fill.get("files"))
+        t.note("inodes: create attempts (the last one refused) and one-byte files written "
+               "(with everything else on /tmp)", (fill.get("files"), fill.get("total")))
     d = g.job("OSEU006D", "MVSCE01", [f"RMTREE {D}/t006i", f"MKDIR {D}/t006i",
                                       f"WRITE {D}/t006i/after.dat R 6007 1000 4096",
                                       f"READ {D}/t006i/after.dat 4096", f"RMTREE {D}/t006i"])
@@ -432,35 +447,36 @@ def t006(g, t):
 
 
 def t007(g, t):
+    """Pass only if, for both pairs, the two writers demonstrably ran at the
+    same time (console start/end order), both acknowledged all chunks, and the
+    read-back holds every chunk whole (review R06-2)."""
     t.console += g.command("$D I", r"\$HASP\d{3}")
+    n, chunk = 150, 512
     pairs = [("same", [("OSEU007A", "MVSCE01", f"{D}/t007/s.dat", "A"),
                        ("OSEU007B", "IBMUSER", f"{D}/t007/s.dat", "B")]),
              ("different", [("OSEU007C", "MVSCE01", f"{D}/t007/a.dat", "C"),
                             ("OSEU007D", "IBMUSER", f"{D}/t007/b.dat", "D")])]
     g.job("OSEU007M", "MVSCE01", [f"MKDIR {D}/t007"])
     for label, jobs in pairs:
-        marks = [g.job(j, u, [f"LOOP {p} {tag} 150 512 100"], wait=False) for j, u, p, tag in jobs]
+        marks = [g.job(j, u, [f"LOOP {p} {tag} {n} {chunk} 100"], wait=False) for j, u, p, tag in jobs]
         res = [g.collect(j, m, 1200) for (j, *_), m in zip(jobs, marks)]
         t.jobs += res
-        m0 = min(marks)
-        events = g.console_since(m0, r"UFST90[01]I")
+        events = g.console_since(min(marks), r"UFST90[01]I")
         t.note(f"{label}: console order of LOOP start/end", events)
-        starts = [i for i, l in enumerate(events) if "UFST900I" in l]
-        ends = [i for i, l in enumerate(events) if "UFST901I" in l]
-        overlap = len(starts) == 2 and len(ends) >= 1 and starts[1] < ends[0]
-        t.note(f"{label}: the two writers overlapped in time", overlap)
+        ok, detail = ut.overlap(events, jobs[0][3], jobs[1][3])
+        t.check(f"{label}: the two writers overlapped in time", ok, detail)
         for r, (j, u, p, tag) in zip(res, jobs):
-            t.note(f"{label}: {j} LOOP", rec(r, "LOOP"))
-    chk = g.job("OSEU007R", "IBMUSER", [f"CHECKLOOP {D}/t007/s.dat 512", f"CHECKLOOP {D}/t007/a.dat 512",
-                                        f"CHECKLOOP {D}/t007/b.dat 512", f"RMTREE {D}/t007"])
+            loop = rec(r, "LOOP")
+            t.check(f"{label}: {j} acknowledged all {n} chunks", ut.loop_complete(loop, n, chunk), loop)
+    chk = g.job("OSEU007R", "IBMUSER", [f"CHECKLOOP {D}/t007/s.dat {chunk}", f"CHECKLOOP {D}/t007/a.dat {chunk}",
+                                        f"CHECKLOOP {D}/t007/b.dat {chunk}", f"RMTREE {D}/t007"])
     t.jobs.append(chk)
     same = rec(chk, "CHECKLOOP", path=f"{D}/t007/s.dat")
     t.note("same file: final content (chunks per writer tag, torn chunks)", same)
+    t.criteria("same file", ut.loop_file(same, chunk, n, ("A", "B")))
     for p, tag in ((f"{D}/t007/a.dat", "C"), (f"{D}/t007/b.dat", "D")):
-        r = rec(chk, "CHECKLOOP", path=p)
-        t.check(f"different files: {p} holds all 150 chunks of writer {tag}, none torn",
-                r and r.get("bad") == "0" and r.get(f"tag_{tag}") == "150" and r.get("chunks") == "150", r)
-    t.check("same file: no torn chunk", same is not None and same.get("bad") == "0", same)
+        t.criteria(f"different files: {p} (writer {tag})",
+                   ut.loop_file(rec(chk, "CHECKLOOP", path=p), chunk, n, (tag,)))
 
 
 def t008(g, t):
@@ -481,6 +497,11 @@ def t008(g, t):
                                       f"READ {D}/t008/hold.dat 4096"])
     t.jobs.append(b)
     t.note("another client on the held file", [rec(b, "STAT"), find_all(b, "READ"), rec(b, "WRITE")])
+    reads = find_all(b, "READ")
+    t.check("the 100 bytes A acknowledged before its ABEND are on disk",
+            bool(reads) and reads[0].get("bytes") == "100" and reads[0].get("sha256") == HOLD_SHA256, reads[:1])
+    if reads and reads[0].get("rc") == "0" and reads[0].get("sha256") not in (None, HOLD_SHA256):
+        t.corrupt.append("client ABEND: the acknowledged bytes changed")
     check_write(t, b, f"{D}/t008/hold.dat", "R", 8008, 3000, "B after A's ABEND")
     prune = g.command("F UFSD,SESSIONS PRUNE", r"UFSD053I", settle=3)
     t.note("SESSIONS PRUNE", prune)
@@ -505,8 +526,8 @@ def t008(g, t):
     r = g.job("OSEU008D", "IBMUSER", [f"STAT {D}/t008/stop.dat", f"CHECKLOOP {D}/t008/stop.dat 512"])
     t.jobs.append(r)
     t.note("file written until P UFSD, read after restart", [rec(r, "STAT"), rec(r, "CHECKLOOP")])
-    ck = rec(r, "CHECKLOOP")
-    t.check("data written before P UFSD: whole chunks only", ck is not None and ck.get("bad") == "0", ck)
+    t.criteria("P UFSD", ut.interrupted_write(rec(c, "LOOP"), rec(r, "STAT"), rec(r, "CHECKLOOP"),
+                                              g.console_since(m), "P", "P UFSD", 512))
 
     # (c) UFSD cancelled (C) while a client writes
     m = g.job("OSEU008E", "MVSCE01", [f"LOOP {D}/t008/cancel.dat Q 600 512 200"], wait=False)
@@ -540,6 +561,8 @@ def t008(g, t):
                                       f"READ {D}/t003/p1.dat 4096"])
     t.jobs.append(r)
     t.note("file written until C UFSD, read after restart", [rec(r, "STAT"), rec(r, "CHECKLOOP")])
+    t.criteria("C UFSD", ut.interrupted_write(rec(c, "LOOP"), rec(r, "STAT"), rec(r, "CHECKLOOP"),
+                                              g.console_since(m), "Q", "C UFSD", 512))
     check_read(t, r, f"{D}/t003/p1.dat", "R", 3003, 150000, "unrelated file after C UFSD")
     t.console += g.command("F UFSD,STATS", r"UFSD016I")
 
@@ -642,6 +665,9 @@ def main():
             except Exception as e:  # noqa: BLE001
                 t.error = f"{type(e).__name__}: {e}"
                 print(f"{tid}: ERROR {t.error}", file=sys.stderr)
+            if t.corrupt:
+                tainted = True
+                t.note("DATA CORRUPTION: acknowledged data lost or damaged (DASD tainted; escalate)", t.corrupt)
             abends = g.unexpected_abends()
             if abends:
                 tainted = True

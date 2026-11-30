@@ -1,7 +1,7 @@
 # UFSD guest tests across address spaces (OSE-006)
 
 - Task: OSE-006. Platform: MVS/CE from the OSE-009 baseline snapshot `h009-base-20261127t165549z-1614` (pinned Sysgen, Hercules 4.9.1), restored into the disposable volume `ose-g006-a` for every run. UFSD 1.5.2 (`1a63bf52`), libc370 2.25.1, cc370 1.6.3, all from `dependencies.lock.json`.
-- Verified: 2026-11-30, by running the tests on the guest. Every row below is **observed** on the guest unless it says otherwise. Final run: `20261130T161317Z-6120` (commands and RCs in the OSE-006 card handoff). Evidence is local: `artifacts/evidence/ose-006/guest/runs/<run>/`.
+- Verified: 2026-11-30, by running the tests on the guest. Every row below is **observed** on the guest unless it says otherwise. Runs: `20261130T161317Z-6120` (first acceptance run) and `20261130T175717Z-15258` (after review r1, with the stricter T007/T008 criteria below); commands and RCs are in the OSE-006 card. Counts that depend on timing differ between runs (chunks written before `P`/`C`: 44/43 in the first run, 44/44 in the second). Evidence is local: `artifacts/evidence/ose-006/guest/runs/<run>/`.
 - Static source findings and the gap list: [2026-11-26-ufsd-audit.md](2026-11-26-ufsd-audit.md) (OSE-005). This note confirms or refines them; it does not replace them.
 
 ## How the tests run
@@ -10,6 +10,10 @@
 - **Two clients in separate address spaces.** Client A is a batch job as MVSCE01; client B is a separate batch job as IBMUSER. Each job runs in its own initiator address space. The card allows a job or a TSO session for B; TSO was not used.
 - **Two IPLs.** Phase 1 runs T001, T002, T004–T007 and the T003 write, then `P UFSD` and a clean shutdown. Phase 2 IPLs again, starts UFSD, and runs the T003 read-back and the disruptive T008 last. Driver: `tests/guest/ufsd/ufsd_guest.py`; entry point `make test-guest` (`tests/guest/ufsd/run.sh`).
 - **Disk.** All files are on `/tmp`, which is Sysgen's `UFSD.SCRATCH` disk (2 MB, 4K blocks, RW, no OWNER). Every test removes its own tree afterwards (`RMTREE`).
+- **Writer files (T007, T008).** A `LOOP` writer writes chunk *i* as its tag byte, the counter *i* and the tag again, and reports how many bytes the server acknowledged. `CHECKLOOP` reads a file back and counts whole chunks per tag, torn chunks (`bad`) and whole chunks at the wrong offset (`misplaced`). The pass criteria compare that read-back with what the writers were told (review R06-1, R06-2):
+  - T007 passes only if, for both pairs, the console shows each writer starting before the other ended, both writers acknowledged all 150 chunks, and each file holds exactly 150 whole chunks.
+  - T008 passes only if the operator command reached MVS between the writer's start and end message, and the read-back (STAT and CHECKLOOP) holds every acknowledged byte in whole, correctly placed chunks, plus at most the one unacknowledged chunk in flight. The bytes the ABENDed client acknowledged must also read back unchanged.
+  - Missing or unusable evidence fails the test. Lost or damaged acknowledged data also marks the run tainted, for escalation.
 
 ## Results
 
@@ -21,11 +25,11 @@
 | T-UFSD-004 | Names, depth, iteration | PASS | See "Limits" and "Error codes". 20 files are listed once each, sorted, plus `.` and `..`. |
 | T-UFSD-005 | Boundaries, append, seek | PASS | Writes in chunks of 1, 247, 248, 249, 252, 253, 4095, 4096, 4097 and 8192 bytes, crossing the 248/252-byte inline and 4K buffer paths and 4K blocks, each read back with three read sizes: every hash matches. Append and seek: see "Behaviour". |
 | T-UFSD-006 | Full file system | PASS | Out of blocks: the 32nd 64K file stops at 36 864 of 65 536 bytes. The client is told (short write, rc 44 NOSPACE), and stat size and content equal what it was told. Out of inodes: the 61st create fails with rc 48 NOINODES. After cleanup both kinds of space are reusable. Nothing is silently truncated. |
-| T-UFSD-007 | Concurrent writers | PASS (records behaviour) | Two writers ran at the same time in two address spaces, overlapping on the console (start A, start B, end A, end B). On different files each file holds all 150 chunks, none torn. On the same file: see "Behaviour". |
-| T-UFSD-008 | Server stop, cancel, client ABEND | PASS (records behaviour) | See "Failure behaviour". No UFSD ABEND other than the S222 our own `C UFSD` causes. |
+| T-UFSD-007 | Concurrent writers | PASS | For both pairs the console shows the two writers overlapping (start A, start B, end A, end B), a pass criterion since review R06-2. On different files each file holds all 150 chunks, none torn or misplaced. On the same file: see "Behaviour". |
+| T-UFSD-008 | Server stop, cancel, client ABEND | PASS | See "Failure behaviour". Every byte the writers were told was written is on disk after `P` and after `C`, in whole chunks (criterion since review R06-1). No UFSD ABEND other than the S222 our own `C UFSD` causes. |
 
 ## Behaviour (observed)
-- **Who can be a client.** Only users in RAKF group ADMIN can obtain APF authorization through SVC 244 on the pinned image (FACILITY SVC244: ADMIN, STARTED, STCGROUP and UFSROOT have READ; the default is NONE). MVSCE02 (group USER) gets `clib_apf_setup` rc 4, no session, and step RC 12. This supports OSE-005 U-1.4: every UFSD client is authorized. Who may obtain that authorization is OSE-007's question.
+- **Who can be a client.** Tested: the two ADMIN-group users (MVSCE01, IBMUSER) obtain APF authorization through SVC 244 and open sessions; MVSCE02 (group USER) gets `clib_apf_setup` rc 4, no session, and step RC 12. Configured, not tested here: Sysgen's RAKF profiles (`profiles.conf`) grant READ on FACILITY SVC244 to ADMIN, STARTED, STCGROUP and UFSROOT, with default NONE, so among the default users only ADMIN members can be batch clients, and started tasks or UFSROOT members could also be. OSE-007 owns that policy question. This supports OSE-005 U-1.4: every UFSD client is authorized. Who may obtain that authorization is OSE-007's question.
 - **Ownership.** Files created through a session opened by `ufsnew()` (no `SETUSER`) have an empty owner and group. This matches U-3: identity is whatever the client sets.
 - **Append.** `ufs_fopen(…, "a")` truncates: after a 1000-byte write and a 500-byte "append" the file holds only the 500 appended bytes. This matches the OSE-005 interface record ("everything else = write + truncate").
 - **Seek.** `ufs_fseek` returns -1 for both `(10, SEEK_SET)` and `(0, SEEK_END)`, matching the interface record.
@@ -70,7 +74,7 @@ Two of these differ from what a caller would expect from the code list in the in
 | Name | 59 characters accepted; stat reports 59 |
 | Path | the deepest directory created has a 252-character path; the next level (263) is refused. Nested `mkdir` reached 21 levels of 10-character names and 3 levels of 59-character names under `/tmp/ose006/t004/…` |
 | `/tmp` data | 2 068 480 bytes of file data before NOSPACE (2 MB disk, 4K blocks) |
-| `/tmp` inodes | 61 one-byte files in a fresh directory before NOINODES, with the test's own directories present |
+| `/tmp` inodes | 60 one-byte files created in a fresh directory; the 61st create is refused with NOINODES (with the test's own directories present) |
 | Directory size | `stat` of a directory reports 128 bytes |
 
 ## Harness lessons (for later guest tasks)
