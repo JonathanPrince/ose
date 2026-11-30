@@ -54,7 +54,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-012 | C subset and libc POSIX inventory | MERGED (VERIFIED, static inventory and compile probes) | economy, standard review | — |
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
-| OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | VERIFIED (394769d; all findings closed; v1.0.1 publication/GitHub repeat import pending) | high independent re-review | coordinator |
+| OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
@@ -267,3 +267,7 @@ Importer: staging files created exclusively with unique names; link/junction det
 Reviewed394769d on `review/OSE-016-r3`: **VERIFIED, R16-1..5 closed, no new actionable findings**. Independent208/208 Windows host tests pass, no skips. Exact stage-name/hard-link reproductions now preserve files; staging failure preserves the tree; actual open-file removal failure retains old metadata, fails the check, cleans stages and recovers on retry. Compatibility checks pass on native Windows Python3.10.2 (including junction regression) and pinned Debian Python3.11.2 with read-only/network-disabled helpers. Prior refusal,67 release hashes/55 vendored paths/lock checks pass, and91 prior evidence hashes remain intact. Real local repeat import returns0 changed/removed, pin unchanged.
 
 mvp-dev remains unchanged at reviewed f9ec8e8/local v1.0.1; its prior platform/cold/guest acceptance is retained. No guest rerun, product source fix, original tag edit, merge, push or publication. Documented nontransactional payload renames remain a limit. Maintainer publication and the normal GitHub repeat import (require0 changed) remain pending before OSE integration. See OSE-016 card and `artifacts/evidence/review-ose-016-r3/`.
+
+## Platform cut-over complete — 2026-11-30
+
+mvp-dev v1.0.1 published (https://github.com/JonathanPrince/mvp-dev, tag `v1.0.1` → `f9ec8e8`) and vendored into OSE from GitHub with no change. ADR-0008 phase B: platform changes go to mvp-dev; OSE updates through `scripts/platform/vendor.py import` and `make check` fails on any local edit to a platform file. Next: M0b (OSE-006/007/008), OSE-015 when scheduled.
