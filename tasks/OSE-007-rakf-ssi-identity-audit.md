@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: REVIEW (independent r7 changes requested; human security review remains required)
+Status: IMPLEMENTED (r7 finding R07-10 addressed: superseded history marked; focused re-review, then human security review; human decision needed on authorized code for a trusted entry)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -42,7 +42,7 @@ Evidence that default MVS/CE lets an ordinary user gain authorization or read ot
 - Unblocked 2026-11-30 (human decision, recorded by the coordinator): document the findings in the repository; the human handles upstream communication; the default-access findings are upstream platform defaults and not OSE's responsibility, so the audit continues with them as inputs ("upstream default, out of OSE scope" in the threat model). Recorded as UD-1 (universal data set READ), UD-2 (UFS home disks readable directly, bypassing UFSD) and UD-3 (SVC 244: what it grants, who holds it, fail-open conditions; no IPL window observed) in `docs/research/2026-11-30-identity-audit.md`. Read-only guest confirmation of UD-2 not decided and not run.
 - Implemented 2026-12-01 (coordinator). Acceptance items:
   1. Identity mechanisms M-1..M-8, each with evidence, confidence, trust assumption and how it can be subverted.
-  2. SVC 244 is UD-3: what it grants, who holds it, when it fails open, and that no IPL window was seen. UD-4 adds that RAKF's RACHECK permits when no ACEE exists. No path for an ordinary user was found: batch jobs get PROD, started tasks get STC.
+  2. SVC 244 is UD-3: what it grants, who holds it, when it fails open, and that no IPL window was seen. UD-4 adds that RAKF's RACHECK permits when no ACEE exists. No path for an ordinary user was found: batch jobs get PROD, started tasks get STC. *[Superseded 2026-12-01 (R07-4, R07-7, R07-9, R07-10): a job's identity follows its card. PROD is documented only for a card naming neither `USER=` nor `PASSWORD=` with no exit-supplied identity; the `PASSWORD=`-only outcome, including whether it gets an ACEE at all, is unresolved. Current text: identity audit UD-4 and M-8.]*
   3. Alternate paths A-1..A-9: FTPD, HTTPD static files, mvsMF, libufs, direct data sets, CSA in flight, batch PROD, DASD volumes, host files.
   4. Negative test plan in `tests/security/PLAN.md`: platform baseline NEG-PL, plus identity, filesystem, malformed-request and audit tests for two ordinary users and an admin. The second ordinary user must be created on the disposable image.
   5. Threat model draft in `docs/research/2026-12-01-threat-model-draft.md`: T-1..T-12, each mapped to a hypothesis, "open", or "upstream default, out of OSE scope".
@@ -82,10 +82,10 @@ All three findings addressed (documents only). Ready for a focused re-review.
 
 - **R07-1 (TSO SUBMIT identity).** Confirmed: the pinned Sysgen applies ZP60034. It is in `sysgen.py:51`, and the OSE-003 apply job ended with all steps RC 0000 (`artifacts/evidence/ose-003/rework-r1/sysgen3/sysgen-attempt-1.log:9753-9780`; the review's path `negative-pin/…:9655-9683` does not exist on the author's machine). Changes:
   - M-8 now describes the exit's conditions and its source of identity (`ZP60034.jcl:197-230`). The user ID is the ACEE's, and the clear-text logon password is copied from the TSB.
-  - M-8 distinguishes TSO SUBMIT (runs as the submitter) from the card or internal reader without the exit (runs as PROD). Sysgen's `finalize.jcl:139` comment is reconciled as a hypothesis.
+  - M-8 distinguishes TSO SUBMIT (runs as the submitter) from the card or internal reader without the exit (runs as PROD). Sysgen's `finalize.jcl:139` comment is reconciled as a hypothesis. *[Superseded 2026-12-01 (R07-4, R07-7, R07-9, R07-10): a job's identity follows its card. PROD is documented only for a card naming neither `USER=` nor `PASSWORD=` with no exit-supplied identity; the `PASSWORD=`-only outcome, including whether it gets an ACEE at all, is unresolved. Current text: identity audit UD-4 and M-8.]*
   - UD-4, M-4 and A-7 are corrected to match.
   - E-5 is now a runtime confirmation with two variants and a password count.
-  - In the plan, NEG-PL-05 is split into 05a (TSO SUBMIT runs as user A, SVC 244 refused), 05b (reader job runs as PROD, refused) and 05c (count the password in spooled JCL).
+  - In the plan, NEG-PL-05 is split into 05a (TSO SUBMIT runs as user A, SVC 244 refused), 05b (reader job runs as PROD, refused) and 05c (count the password in spooled JCL). *[Superseded 2026-12-01 (R07-4, R07-7, R07-9, R07-10): a job's identity follows its card. PROD is documented only for a card naming neither `USER=` nor `PASSWORD=` with no exit-supplied identity; the `PASSWORD=`-only outcome, including whether it gets an ACEE at all, is unresolved. Current text: identity audit UD-4 and M-8.]*
   - T-11 now covers the exit's automatic password insertion. No password value is recorded; the MVP default credential is now described, not quoted.
 - **R07-2 (pointer validation).** The threat model gains rule P-1..P-7:
   - shape and 24-bit wrap;
@@ -125,7 +125,7 @@ Both findings addressed (documents only); R07-3 closed by r2. Ready for a focuse
 - **R07-4 (M-8 PROD statement).** Confirmed: ZP60034 skips any card that names `USER=` or `PASSWORD=` (`ZP60034.jcl:349-359`). M-8 now derives the job's identity from the card that reaches JES2:
   - explicit credentials run as the named user;
   - an eligible TSO SUBMIT runs as the submitter;
-  - only a card with no identity, and no exit-supplied one, runs as PROD.
+  - only a card with no identity, and no exit-supplied one, runs as PROD. *[Superseded 2026-12-01 (R07-4, R07-7, R07-9, R07-10): a job's identity follows its card. PROD is documented only for a card naming neither `USER=` nor `PASSWORD=` with no exit-supplied identity; the `PASSWORD=`-only outcome, including whether it gets an ACEE at all, is unresolved. Current text: identity audit UD-4 and M-8.]*
 
   The subversion bullet is narrowed to match. E-5 is limited to confirming the eligible path. NEG-PL-05a now lists the exit-eligibility preconditions: TSO logon with a password, ACEE and RAKF-defined, no `USER`/`PASSWORD` keyword, room for a comma, and the TSO SUBMIT command.
 - **R07-5 (P-4 key granularity, residency).** Confirmed against `AMDSADM2.macro:2411-2423` (`LRA` then `ISK`) and the reviewer's Hercules citations. Changes to the rule:
@@ -151,9 +151,9 @@ Checks: `python scripts/check_repo.py` RC 0; `git diff --check 3bb6c79..c8c7d15`
 - **R07-6 (partial credentials).** Confirmed in RAKF's RACINIT (`ICHSFR00.hlasm:437-598`). M-8 now classifies cards that name a keyword by their RAKF outcome:
   - only a **valid `USER=`/`PASSWORD=` pair** runs as the named user;
   - `USER=` with a wrong password, `USER=` without a password, and an unknown user are rejected (`:477-485`, `:450-451`, `:443-445`), and the job does not run;
-  - a **`PASSWORD=`-only** card takes the no-userid branch and runs as PROD (`:437-439, 555-598`). The ZP60034 exit skipped it, so it is not the submitter either.
+  - a **`PASSWORD=`-only** card takes the no-userid branch and runs as PROD (`:437-439, 555-598`). The ZP60034 exit skipped it, so it is not the submitter either. *[Superseded 2026-12-01 (R07-4, R07-7, R07-9, R07-10): a job's identity follows its card. PROD is documented only for a card naming neither `USER=` nor `PASSWORD=` with no exit-supplied identity; the `PASSWORD=`-only outcome, including whether it gets an ACEE at all, is unresolved. Current text: identity audit UD-4 and M-8.]*
 
-  The no-identity case now includes the `PASSWORD=`-only card. The eligible TSO case is unchanged. The plan adds NEG-PL-05d for the three partial cards. The assumption that job initiation passes the card's operands to RACINIT is labelled documented, not observed.
+  The no-identity case now includes the `PASSWORD=`-only card. The eligible TSO case is unchanged. The plan adds NEG-PL-05d for the three partial cards. The assumption that job initiation passes the card's operands to RACINIT is labelled documented, not observed. *[Superseded 2026-12-01 (R07-4, R07-7, R07-9, R07-10): a job's identity follows its card. PROD is documented only for a card naming neither `USER=` nor `PASSWORD=` with no exit-supplied identity; the `PASSWORD=`-only outcome, including whether it gets an ACEE at all, is unresolved. Current text: identity audit UD-4 and M-8.]*
 - **Checks.** `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; no password values added. No guest run.
 
 ### Round r4 — 2026-12-01, focused independent high-tier review
@@ -224,6 +224,17 @@ Checks: `python scripts/check_repo.py` RC 0; `git diff --check 446acfb..8f29bb3`
 No concrete ordinary-user route to an address space without an ACEE was found in this document review. No guest or negative test ran; no profile change, upstream contact, merge or push. Human security review remains required after rework.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check 20519dd..99d91fc` RC 0. A changed-file scan found no added password value. `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox: **RC 0, 241 OK, 13 skips**, 487.700 s (`artifacts/evidence/review-ose-007-r7/host-tests.txt`, ignored local evidence).
+
+### Rework after review r7 — 2026-12-01 (coordinator)
+
+- **R07-10 (dated entries still state the partial-card outcome as fact).** The whole repository was swept for dated author entries that state a since-corrected PROD rule as fact:
+  - the two cited: status r3 entry, card r3 rework;
+  - seven more:
+    - status: the OSE-007 implemented summary, and the r1 and r2 rework entries;
+    - card: the implemented handoff item 2; r1 rework lines on M-8 and NEG-PL-05; the r2 rework line on PROD.
+
+  Each now carries an inline *[Superseded 2026-12-01 …]* marker pointing to UD-4 and M-8. The original text is kept, following the convention to append rather than rewrite. Reviewer findings that quote the old wording are review records and stay unchanged. The current audit, threat model and plan were already closed by r7.
+- **Checks.** `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; no password values added. No guest run.
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.

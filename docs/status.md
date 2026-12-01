@@ -46,7 +46,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-004 | CC/370 + MBT hello | MERGED (VERIFIED; host and guest parts) | standard | coordinator |
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
-| OSE-007 | RAKF/SSI identity audit | IMPLEMENTED (r6 R07-9 addressed by full sweep; focused re-review, then human security review; human decision on authorized trusted entry needed) | high | coordinator |
+| OSE-007 | RAKF/SSI identity audit | IMPLEMENTED (r7 R07-10 addressed: superseded history marked; focused re-review, then human security review; human decision on authorized trusted entry needed) | high | coordinator |
 | OSE-008 | Execution model and runtime audit | BACKLOG (M0b; waits for M0a/014) | high | — |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
@@ -314,7 +314,7 @@ The identity audit is written. It is based on reading source and configuration a
   - a trusted authorized broker (M-4).
 
   Both are new authorized code and **need the human's decision**.
-- **SVC 244 and RACHECK.** SVC 244 is fully characterized (UD-3). UD-4: RAKF's RACHECK permits when no ACEE exists, so OSE must always pass an ACEE and deny when one is missing. No path for an ordinary user was found.
+- **SVC 244 and RACHECK.** SVC 244 is fully characterized (UD-3). UD-4: RAKF's RACHECK permits when no ACEE exists, so OSE must always pass an ACEE and deny when one is missing. No path for an ordinary user was found. *[Superseded 2026-12-01 (R07-4, R07-7, R07-9, R07-10): a job's identity follows its card. PROD is documented only for a card naming neither `USER=` nor `PASSWORD=` with no exit-supplied identity; the `PASSWORD=`-only outcome, including whether it gets an ACEE at all, is unresolved. Current text: identity audit UD-4 and M-8.]*
 - **Alternate paths A-1..A-9.** These cover FTPD, HTTPD, mvsMF, libufs, direct data sets, CSA in flight, batch PROD, volumes and host files. UFSD makes no read checks, so FTPD and mvsMF expose every UFS file to any user who signs on.
 - **Threat model draft.** T-1..T-12 are in `docs/research/2026-12-01-threat-model-draft.md`.
 - **Negative test plan.** It covers two ordinary users and an admin, in `tests/security/PLAN.md`.
@@ -330,7 +330,7 @@ Repository and diff checks RC 0. Full host suite rerun outside the sandbox RC 0:
 ## OSE-007 rework after review r1 — 2026-12-01
 
 r1 (9fd82f3) requested changes. All three are addressed, in documents only:
-- **R07-1.** The pinned Sysgen applies the ZP60034 TSO SUBMIT exit (OSE-003 apply log, RC 0000). TSO-submitted jobs therefore run as the submitter; only jobs from a reader that bypasses the exit run as PROD. The audit, the test oracle (NEG-PL-05a/b/c) and E-5 are corrected. T-11 now covers the exit copying the clear-text logon password into job cards.
+- **R07-1.** The pinned Sysgen applies the ZP60034 TSO SUBMIT exit (OSE-003 apply log, RC 0000). TSO-submitted jobs therefore run as the submitter; only jobs from a reader that bypasses the exit run as PROD. The audit, the test oracle (NEG-PL-05a/b/c) and E-5 are corrected. T-11 now covers the exit copying the clear-text logon password into job cards. *[Superseded 2026-12-01 (R07-4, R07-7, R07-9, R07-10): a job's identity follows its card. PROD is documented only for a card naming neither `USER=` nor `PASSWORD=` with no exit-supplied identity; the `PASSWORD=`-only outcome, including whether it gets an ACEE at all, is unresolved. Current text: identity audit UD-4 and M-8.]*
 - **R07-2.** The threat model gains an explicit pointer validation rule, P-1..P-7: range, common-area exclusion, private area, ISKE key match, residency, copy once, recovery. NEG-MR-02 requires rejection even where a read would succeed.
 - **R07-3.** A-2 cites HTTPD's real `auth_gate` and its `..` rejection, and says that a `LOC=` route with `AUTH=` requires authentication.
 
@@ -345,7 +345,7 @@ Reviewed `4915585` on `review/OSE-007-r2`: **changes requested**. R07-3 is close
 ## OSE-007 rework after review r2 — 2026-12-01
 
 r2 (3bb6c79) closed R07-3 and requested two changes. Both are addressed, in documents only:
-- **R07-4.** A job's identity now follows the job card that reaches JES2. Explicit credentials run as the named user, an eligible TSO SUBMIT runs as the submitter, and only a card with no identity runs as PROD. NEG-PL-05a states the exit's eligibility preconditions.
+- **R07-4.** A job's identity now follows the job card that reaches JES2. Explicit credentials run as the named user, an eligible TSO SUBMIT runs as the submitter, and only a card with no identity runs as PROD. NEG-PL-05a states the exit's eligibility preconditions. *[Superseded 2026-12-01 (R07-4, R07-7, R07-9, R07-10): a job's identity follows its card. PROD is documented only for a card naming neither `USER=` nor `PASSWORD=` with no exit-supplied identity; the `PASSWORD=`-only outcome, including whether it gets an ACEE at all, is unresolved. Current text: identity audit UD-4 and M-8.]*
 - **R07-5.** The pointer rule now checks keys on 2 KB real blocks: `LRA`, then `ISK`, never `ISKE`. It names `PGFIX` held through the copy as the residency candidate, and anchors the private-area bounds to `CVTGDA` → `PASTRT`/`PASIZE`. P-4..P-6 are marked unresolved, and the claim that the rule is sufficient is withheld until an ADR and a guest test.
 
 Next: a focused re-review, then human security review.
@@ -361,7 +361,7 @@ Reviewed `c8c7d15` on `review/OSE-007-r3`: **changes requested**. R07-5 is close
 r3 (4655009) closed R07-5 and requested R07-6. M-8 now classifies job cards by RAKF's actual RACINIT outcome:
 - only a valid `USER=`/`PASSWORD=` pair runs as the named user;
 - a `USER=` card with a wrong or missing password, or an unknown user, is rejected;
-- a `PASSWORD=`-only card runs as PROD.
+- a `PASSWORD=`-only card runs as PROD. *[Superseded 2026-12-01 (R07-4, R07-7, R07-9, R07-10): a job's identity follows its card. PROD is documented only for a card naming neither `USER=` nor `PASSWORD=` with no exit-supplied identity; the `PASSWORD=`-only outcome, including whether it gets an ACEE at all, is unresolved. Current text: identity audit UD-4 and M-8.]*
 
 NEG-PL-05d covers the three partial cards. Documents only. Next: focused re-review, then human security review.
 
@@ -404,3 +404,7 @@ r6 (20519dd) requested R07-9. Every "without `USER=` → PROD" statement in the 
 Reviewed `99d91fc` on `review/OSE-007-r7`: **changes requested**. The current audit, threat model and security plan close R07-9, but the repository-wide tracked-file scan found R07-10/P2: older status and OSE-007 handoff entries still state the `PASSWORD=`-only PROD outcome as fact, and two broader summaries omit the exit-eligibility and credential qualifications. Preserve the dated history while clearly marking those conclusions superseded or qualifying them. No new concrete ordinary-user/no-ACEE route found. No guest or negative test ran; human security review remains required after rework.
 
 `check_repo.py` and the author-range `git diff --check` RC 0. The changed-file scan found no added password value. Host suite with Git Bash on PATH, outside the sandbox: RC 0, 241 OK, 13 skips. No profile change, upstream contact, merge or push.
+
+## OSE-007 rework after review r7 — 2026-12-01
+
+r7 (d2bd645) requested R07-10. Nine dated status and card entries that stated a since-corrected PROD rule as fact now carry an inline "Superseded 2026-12-01" marker pointing to identity audit UD-4 and M-8: the two cited, plus seven found by a whole-repository sweep. Their original text is kept. Documents only.
