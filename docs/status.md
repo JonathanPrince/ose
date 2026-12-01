@@ -55,6 +55,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
+| OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed 2026-12-01; human to schedule against OSE-008/010) | high and human | — |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
