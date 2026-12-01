@@ -1,5 +1,5 @@
 # OSE-008 — Address-space/TCB mechanisms and C runtime audit
-Status: IMPLEMENTED (r6 finding R08-13 addressed in EXP-008; focused re-review next; human: EXP-008 approval)
+Status: IMPLEMENTED (r7 finding R08-14 addressed in EXP-008; focused re-review next; human: EXP-008 approval)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-004 (needs the toolchain facts)
 Owner: coordinator
@@ -101,6 +101,16 @@ Checks: independent top-level declaration sweep `python artifacts/evidence/revie
 Acceptance 1 is partially supported but overstates OS absence; 2 is incomplete; 3 contains unverified isolation and identity claims; 4 has designs with measurement, pass/fail and disposable cleanup, but EXP-006's absence oracle is too strong; 5 lists U-8 without an experiment. No guest or negative test ran, no profile changed, and no upstream contact, merge or push occurred. No password value is recorded here. Human decisions on authorized code and the X-6 conflict remain open.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check b4e90f1..cbdb604` RC 0. Scanner SHA-256 values match the card prefixes/suffixes. Changed-file password scan found zero literal-credential candidates in 248 added lines. `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox: **RC 0, 241 OK, 13 skips**, 531.082 s (`artifacts/evidence/review-ose-008-r1/host-tests.txt`, ignored local evidence).
+
+### Rework after review r7 — 2026-12-01 (coordinator)
+
+- **R08-14.** EXP-008 P8-5 now states a comparison rule:
+  - **Recorded:** both 2-byte code fields, raw: `SDWAINTA` (BC, `CL2`, `IHASDWA.macro:81-82`) and `SDWAINC1` (EC, `0CL2`, `:187-191`; reserved byte plus `SDWAICD1`).
+  - **Within one copy:** a refusal must equal that copy's own calibrated 2-byte value.
+  - **Across copies:** only the low byte of `SDWAINTA` is compared with `SDWAICD1`, and only if that held in both calibration faults; the pinned macro does not say which BC byte carries the program code.
+
+  The decisive conditions are updated.
+- **Checks.** See the commit. No authorized code was written; no guest ran.
 
 ### Rework after review r6 — 2026-12-01 (coordinator)
 

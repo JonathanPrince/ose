@@ -215,3 +215,7 @@ Every later refusal also needs a permitted control access to the same range with
 ## Rework after review r6 — 2026-12-01
 
 Review r6 (`cd0abcd`) closed R08-12 and found R08-13: the calibration used the EC-mode code field `SDWAICD1` even with the BC-mode PSW copy. EXP-008 now reads the interruption code from the selected copy's own field (`SDWAINTA`, `IHASDWA.macro:81-82`, for BC; `SDWAICD1`, `:187-191`, for EC). It records both fields for every fault, and requires the codes to agree when both copies are valid. The r4 rework line above carries a superseded marker.
+
+## Rework after review r7 — 2026-12-01
+
+Review r7 (`45cb120`) found R08-14: the two code fields have different widths. EXP-008 now compares each copy's whole 2-byte field (`SDWAINTA`, `IHASDWA.macro:81-82`; `SDWAINC1`, `:187-191`, whose second byte is `SDWAICD1`) only with its own calibrated value. Across copies, only the low byte of `SDWAINTA` is compared with `SDWAICD1`, and only if the calibration showed they correspond.
