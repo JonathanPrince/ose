@@ -1,15 +1,15 @@
 # OSE-010 — M0 gate review and M1 task decomposition
-Status: BACKLOG
+Status: CLAIMED (2026-12-01)
 Milestone: M0b (OSE gate after M0a)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval), OSE-001 to OSE-009, OSE-011, OSE-012, OSE-013
-Owner: integration owner and human maintainer
+Owner: coordinator (integration owner); human maintainer decides
 Risk: high
 Model tier: high and human
 Reviewer tier: human (decides)
 Budget: local-only
 Branch: task/OSE-010-m0-gate
 Guest resources: lease for re-running the evidence
-Baseline commit:
+Baseline commit: 632da32
 
 ## Goal and non-goals
 Goal: decide whether M0b and therefore the combined M0 pass, by re-running and checking the evidence against each gate criterion in `docs/status.md`. Write the first architecture ADRs and settle the three spec §5 decision gates: the UFSD extension path, toolchain adequacy, and process isolation feasibility. Decompose M1 into cards.
