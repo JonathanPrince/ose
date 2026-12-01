@@ -432,3 +432,34 @@ The human chose M-5, an OSE user SVC as the only way in, for unforgeable caller 
 ## OSE-007 merged — 2026-12-01
 
 The human accepted the security review and instructed the merge. OSE-007 merged to `main` (ed18270). Documents only: identity audit, threat model draft, negative test plan. Open items stay with the human: the authorized resource manager, experiments E-1 and E-5, the NEG-PL baseline (including NEG-PL-05d (i)), and OSE-017 scheduling (branch `plan/OSE-017-identity-svc-design`, not merged). Not pushed. Next: OSE-008.
+
+## OSE-007 experiment E-5 run — 2026-12-01
+
+The human approved E-5 while the OSE-008 review was running. Two runs on new disposable volumes, restored from the verified baseline snapshot under leases; harness `tests/experiments/e5/`; branch `exp/OSE-007-E5-tso-submit`. Observed in both runs:
+- A job whose card names neither `USER=` nor `PASSWORD=`, SUBMITted from interactive TSO by MVSCE02, runs as MVSCE02/USER, with the exit-inserted card in its JCL listing and the password blanked.
+- The same card through the internal reader without TSO SUBMIT runs as PROD/PRDGROUP with `RAKF0011I`.
+- No guest password appears in any exported output (counts only).
+
+This resolves OSE-008 X-6 for this build: Sysgen's note does not hold here. Partial cards and `ASXBPSWD` were not tested. Run 1's TSO driver had a wrong message pattern and run 2 repeated the experiment cleanly. Note: `docs/research/2026-12-01-e5-tso-submit-identity.md`. Volumes kept for inspection. Needs independent review before merge.
+
+## OSE-007: E-5 results carried into the audit — 2026-12-01
+
+At the human's request, E-5's observations were added to the merged OSE-007 documents as inline update markers: identity audit, threat model T-11, and security plan. The audit also gets a dated results section. Observed now: the M-8 eligible case, internal-reader PROD, and a clean printed output. Unchanged and open: partial cards, card reader and RJE, E-1, and the spool data set. Same branch as the E-5 run; documents only.
+
+## OSE-007: cross-memory row qualified — 2026-12-01
+
+At the human's request, the identity audit's control-block row "Cross-memory services | absent" and M-7's evidence now carry a qualification marker, the same correction as OSE-008 R08-1. The macros are not in maclib370; OS-level absence on MVS/CE is a hypothesis; SRBs are the only cross-address-space mechanism found in the macros. Original wording kept. Same branch; documents only.
+
+## OSE-007 E-5 independent review — 2026-12-01
+
+Reviewed `61dd82a` on `review/OSE-007-E5`: **changes requested**. The saved spool and hardcopy evidence supports the two tested identities; the probe reads only its own ASCB/ASXB/ACEE and does not read `ASXBPSWD`. R07-E5-1/P2: raw output and console may remain in persistent evidence on a collection or analysis failure. R07-E5-2/P3: the summary includes printed REXX source as probe output. R07-E5-3/P3: two conclusions should be limited to the tested card paths. Six cited evidence hashes match. No guest or negative test ran in review. See the card for details.
+
+## OSE-007 E-5 rework after review — 2026-12-01
+
+The review (292f2ba) requested R07-E5-1..3; all are addressed. Raw guest output, the console included, is now removed on every exit by a trap chained to the lease cleanup, and the analysis never keeps partial output. Eight host-only tests with fake credentials cover success and failure paths; they found and fixed a trap that stopped before lease cleanup under `set -e`. Probe output excludes printed source lines. Two conclusions and their carry-over markers are narrowed to the tested jobs and route. The carry-over commits dc1033d and 7071f34 still need review. No guest run.
+
+## OSE-007 E-5 independent review r2 — 2026-12-01
+
+Reviewed `d909921` on `review/OSE-007-E5-r2`: **VERIFIED**. R07-E5-1..3 are closed. All E-5 update markers in the identity audit, threat model and security plan stay within the two observed job paths and printed evidence; other readers, partial cards, SVC 244, storage keys, the TSO ACEE and JES2 spool data set remain open. The cross-memory qualifiers distinguish absent macros from unproved OS-level absence. Six saved evidence hashes match. Focused host-only suite: 8 OK, RC 0 with Git Bash on PATH. No guest or negative test ran in review. See the card.
+
+After review, the two exited E-5 containers and disposable volumes `ose-e5-20261201` and `ose-e5-20261201-2` were removed under separate leases. The final Docker listing found no matching volume and both leases were released. Redacted host evidence remains.

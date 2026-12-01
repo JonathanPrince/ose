@@ -17,3 +17,4 @@ Do not commit bulk copies of IBM manuals or upstream source. Cite a document num
 | [2026-11-30-ufsd-guest-tests.md](2026-11-30-ufsd-guest-tests.md) | OSE-006 | UFSD on the guest: two clients in separate address spaces, persistence, limits, full disk, concurrent writers, server stop/cancel and client ABEND |
 | [2026-11-30-identity-audit.md](2026-11-30-identity-audit.md) | OSE-007 | Upstream default access UD-1..4, SVC 244, identity mechanisms M-1..8 with verdicts, alternate UFS paths A-1..9, experiments E-1..5 |
 | [2026-12-01-threat-model-draft.md](2026-12-01-threat-model-draft.md) | OSE-007 | Threat model draft T-1..T-12 (spec §3.4 list) with mitigation hypotheses |
+| [2026-12-01-e5-tso-submit-identity.md](2026-12-01-e5-tso-submit-identity.md) | OSE-007 (E-5) | Observed on a disposable guest: TSO SUBMIT runs as the submitter (ZP60034); internal reader without it runs as PROD; no password in printed output |
