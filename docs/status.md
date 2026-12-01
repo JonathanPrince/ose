@@ -481,3 +481,6 @@ The human approved EXP-007. Two runs on disposable volumes; harness `tests/exper
 - **Handling:** the escalation trigger was met, so the coordinator stopped and reported privately. The human decided to record it as an upstream issue: identity audit UD-5, threat model T-13, note `docs/research/2026-12-01-exp007-unprivileged-start.md`, with an issue summary for the human to send. Nothing was published outside the repository.
 - **Not tested:** other commands, and code execution through a started procedure.
 - **Hygiene:** no password appears in the exported output. The volumes are kept for inspection. Needs independent review before merge.
+## EXP-007 independent review — 2026-12-01
+
+Review `review/OSE-008-EXP-007` of `8e03533..d92ff65`: changes requested (R08-E7-1, reply-ID reuse; R08-E7-2, A-10 overstates observed access). Run 2 confirms START of the fixed test procedure under the default STC account; the two operator prompts were suppressed. Redacted evidence and hashes checked. The disposable volumes `ose-exp007-20261201` and `ose-exp007-20261201-2` were removed under leases after review, with no containers attached; leases were released. See the OSE-008 card for findings. No guest test, merge, push, profile change, or upstream contact.

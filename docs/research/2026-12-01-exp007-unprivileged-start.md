@@ -94,4 +94,4 @@ STC  149  $HASP395 OSEXP7   ENDED
 
 Harness at run 2: `run-e7.sh` `6f16ca3a…ea364e99`, `e7-driver.py` `f5f3f9fc…b100b44a`, `setup.jcl` `aae00f69…5761c2bd`, `jobs.py` `fbd2c0c1…e2d7cfc0`, `e7-analyze.py` `9462e4e4…374ea43d`. Run 1 used the same files, except that `e7-driver.py` had no operator-reply handling.
 
-The disposable volumes `ose-exp007-20261201` and `ose-exp007-20261201-2` are kept for inspection. Each still holds `SYS2.PROCLIB(OSEXP7)` and the `MVSCE01.E7.*` data sets. Remove them with `docker volume rm` once the note is reviewed.
+The disposable volumes `ose-exp007-20261201` and `ose-exp007-20261201-2` held `SYS2.PROCLIB(OSEXP7)` and the `MVSCE01.E7.*` data sets through the independent review. The reviewer removed both under leases on 2026-12-01, after checking the saved evidence; no container was attached, and the leases were released. The local redacted evidence above remains.
