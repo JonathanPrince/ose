@@ -92,7 +92,7 @@ An APF-authorized job step can use MODESET to switch to key 0 and supervisor sta
 - FRACHECK without an ACEE returns 4, "not protected" (`:218-219`, `:233`). Callers that treat 4 as allowed, as FTPD does (`ftpd#aut.h:46-64`), also let the access through. RACDEF's no-ACEE branch was not analysed.
 - The FACILITY SVC244 check in SVC 244 is such a RACHECK, with no ACEE passed (`RAK0001.jcl:97`). An address space whose ASXBSENV is zero therefore passes it, and becomes APF-authorized.
 - **Can an ordinary user reach it?** No such path was found:
-  - A job without `USER=` gets the PROD user and group PRDGROUP from RAKF (`rakf/README.md:626-652`; `ICHSFR00.hlasm:596`), and PRDGROUP has no SVC244 grant (`sysgen/profiles.conf:35-39`).
+  - A job that reaches JES2 without `USER=` gets the PROD user and group PRDGROUP from RAKF (`rakf/README.md:626-652`; `ICHSFR00.hlasm:596`), and PRDGROUP has no SVC244 grant (`sysgen/profiles.conf:35-39`). Jobs SUBMITted from TSO usually do not arrive without `USER=`: the ZP60034 exit adds the submitter's (see M-8, review R07-1).
   - Started tasks get STC/STCGROUP, or their own entry (`README.md:628-633`; `mvslovers.py:1557`).
   - TSO logon runs RACINIT. That is assumed, not verified on the guest; see E-1.
   - Only authorized code can clear ASXBSENV. FTPD's header records that it once did, through an ACEE swap race (issue #64), and was fixed (`ftpd/include/ftpd#aut.h:66-79`, FTPD `b079ced`).
@@ -141,7 +141,7 @@ Question: can a server address space learn, in a way the client cannot forge, wh
 
 ### M-4 A trusted, authorized broker in the user's address space reads the ACEE the system built
 - **Evidence.**
-  - TSO logon and job initiation run RACINIT, and the ACEE ends up at ASXBSENV, in key-0 LSQA (the table above). A job without `USER=` gets PROD (UD-4).
+  - TSO logon and job initiation run RACINIT, and the ACEE ends up at ASXBSENV, in key-0 LSQA (the table above). A job that reaches JES2 without `USER=` gets PROD (UD-4); a TSO SUBMIT normally carries the submitter's identity (M-8).
   - The broker would be an OSE program that is APF-authorized, or that reaches authorized code. It reads ASXBSENV, then sends the userid and group to UFSD or the OSE STC on behalf of untrusted code in the same session.
 
   Confidence: documented (macros and RAKF code); runtime unverified (E-1).
@@ -186,13 +186,29 @@ Question: can a server address space learn, in a way the client cannot forge, wh
 ### M-8 JES2 batch job as the carrier of identity
 - **Evidence.**
   - Work runs as a job whose ACEE comes from `USER=`/`PASSWORD=`, or is PROD.
-  - MVS 3.8j does not pass the TSO user's ID to submitted jobs, unless the IKJEFF10 exit from ZP60034 is installed (`rakf/README.md:649-663`).
-  - Sysgen notes that "a job SUBMITted from TSO has no RAKF user" (`sysgen/jcl/finalize.jcl:139`).
+  - MVS 3.8j itself does not pass the TSO user's ID to submitted jobs (`rakf/README.md:649-663`). **The pinned Sysgen applies ZP60034** (corrected after review R07-1):
+    - it is in Sysgen's usermod list (`sysgen/sysgen.py:51`, description `:1697`);
+    - its job ran with all steps RC 0000 in OSE-003 (`artifacts/evidence/ose-003/rework-r1/sysgen3/sysgen-attempt-1.log:9753-9780`);
+    - RAKF's README says it is installed by default on MVS/CE (`README.md:657-663`).
+  - ZP60034 replaces the TSO SUBMIT exit IKJEFF10 (`sysgen/usermods/ZP60034.jcl:78-138`). For each job card it appends `USER=<submitter>,PASSWORD=<logon password>`, when all of these hold (`:197-230`):
+    - the address space has an ACEE and the user is RACF-defined;
+    - a TSB exists (a TSO session), and the logon password is not blank;
+    - the card has no `USER` or `PASSWORD` keyword;
+    - the card has room for a comma.
 
-  Confidence: documented.
-- **Trust assumption.** RACINIT at job start, and passwords kept secret in JCL.
-- **Subversion.** Passwords stored in JCL. And without the exit, submitted jobs run as PROD rather than as the user.
-- **Verdict:** feasible only for batch, with passwords or the exit. It is not an IPC mechanism. Whether ZP60034 is installed is unknown (E-5).
+    The user ID is the ACEE's, and the password is copied, in key 0, from the TSB, where TSO keeps the logon password in clear text (`:211-221`). The exit cannot supply anyone else's password (`:125-126`).
+  - **Which jobs run as PROD.** These do:
+    - jobs that reach JES2 without `USER=` by another route: the card reader, RJE, or a program that writes the internal reader directly;
+    - TSO SUBMITs for which one of the exit's conditions fails.
+
+    Sysgen's comment that "a job SUBMITted from TSO has no RAKF user" (`sysgen/jcl/finalize.jcl:139`) seems to describe submission by BREXX, not the TSO SUBMIT command. That is a hypothesis; E-5 checks it.
+
+  Confidence: documented (source, plus the OSE-003 apply log); exit behaviour at runtime not observed.
+- **Trust assumption.** RACINIT at job start, and the passwords in JCL kept secret.
+- **Subversion.**
+  - Passwords in JCL. ZP60034 puts the clear-text logon password into every eligible submitted job's JCL (threat model T-11).
+  - A job that bypasses the exit runs as PROD, not as the user.
+- **Verdict:** feasible for batch only, through the TSO SUBMIT exit or explicit passwords. It is not an IPC mechanism, and it copies the password. Runtime behaviour is confirmed by E-5.
 
 ### Feasibility verdicts (acceptance 6)
 
@@ -205,7 +221,7 @@ Question: can a server address space learn, in a way the client cannot forge, wh
 | M-5 OSE user SVC entry | **feasible**, best candidate; new authorized code (human) | E-1, E-2 (ACEE not writable by problem state) |
 | M-6 SSI without authorization | **infeasible** | — |
 | M-7 SRB pull using a client-named ASID | **infeasible** alone | — |
-| M-8 batch job identity | **feasible, batch only** | E-5 (TSO SUBMIT identity) |
+| M-8 batch job identity | **feasible, batch only** (ZP60034 TSO SUBMIT exit; copies the password) | E-5 (runtime confirmation of the exit) |
 
 Conclusion: MVS 3.8j with RAKF offers no existing, unprivileged way for a server to learn its caller's identity. An unforgeable identity needs trusted authorized code at the entry: M-5, or M-4. That code reads the ACEE that RACINIT built at logon or job start. Both are proposals for new authorized code, so **this goes to the human for decision**, as the card requires. No code is written.
 
@@ -216,7 +232,7 @@ Conclusion: MVS 3.8j with RAKF offers no existing, unprivileged way for a server
 | E-1 | An unauthorized probe, run as MVSCE02 in TSO and in batch, prints ASXBUSER, ASXBSENV, ACEEUSRI, ACEEGRPN and ACEESP. The storage key itself is privileged to read (ISKE), so it is inferred from `ACEESP` = 255, the LSQA subpool | ACEE present, user MVSCE02, subpool 255 |
 | E-2 | Design only (negative test, `tests/security/PLAN.md` NEG-ID-02): MVSCE02 tries to store into its ACEE | S0C4 protection exception |
 | E-3 | ADMIN user: authorize through SVC 244, then LOAD a module from a non-APF library | ABEND 306 means the load is refused; success means M-4 must forbid any load from user libraries |
-| E-5 | MVSCE02 SUBMITs a job without `USER=` from TSO; look for a PROD message from RAKF (`WTOPROD`, `ICHSFR00.hlasm:1014-1019`) | PROD means no propagation; MVSCE02 means ZP60034 is installed |
+| E-5 | Confirm ZP60034 at runtime. (a) MVSCE02 SUBMITs a job without `USER=` from TSO; the job prints its ACEE user. (b) The same job enters through the internal reader without the TSO SUBMIT command. For both, look for RAKF's PROD message (`WTOPROD`, `ICHSFR00.hlasm:1014-1019`), and count (do not print) password occurrences in the job's spooled JCL | (a) runs as MVSCE02 with no PROD message; (b) runs as PROD. The password count in spool decides how visible T-11 is |
 
 ## Inventory of alternate paths to UFS data (acceptance 3)
 
@@ -225,12 +241,12 @@ Every route from the guest to UFS data that does not go through OSE, under the d
 | ID | Path | Who, by default | Default state | How a site could restrict it | Evidence |
 |---|---|---|---|---|---|
 | A-1 | **FTPD**: password login, then FACILITY FTPAUTH, then a UFSD session with `ufs_setuser` from the ACEE | All default users: FTPAUTH READ for ADMIN and USER. **Reads: every UFS file**, because UFSD never checks reads (OSE-005 U-4). Writes: mounts without OWNER, plus the user's own home | Installed, not started (recon, Sysgen README l.74; not in the OSE-003 IPL log: observed) | Do not start it; remove USER from FTPAUTH; keep it on the lab network only. Cleartext passwords | `profiles.conf:24-26`; `ftpd/src/ftpd#ufs.c:51-71`; `ftpd#aut.h:12-15` |
-| A-2 | **HTTPD** static files: a UFSD session with **no owner** (`httpd/src/httpgufs.c:13-29`) opens docroot + request path (`httpopen.c:47-66`). Docroot defaults to `/www` (`httpprm.c:278`); Sysgen mounts `/www` read-only (`sysgen/mvslovers.py:675`) | Anyone on the network, apparently without authentication (no authentication seen in `httpget.c`; not run). Confined to the docroot: UFSD resolves `..` as an ordinary name (OSE-005 U-8), so it cannot climb out (hypothesis for HTTPD). An empty `DOCROOT` setting would expose the whole UFS tree | Installed, not started; port 8080 when started (recon) | Do not start it; never set an empty docroot | as cited |
-| A-3 | **mvsMF REST file API** (inside HTTPD) | Any user who authenticates over HTTP Basic. `ufs_setuser` from the request ACEE. **Without an ACEE no owner is set**, so the empty owner can write to every mount without OWNER. Reads: every file | Not started with HTTPD | As A-2 | `mvsmf/src/ussapi.c:165-186`; OSE-004 T-6 |
+| A-2 | **HTTPD** static files: a UFSD session with **no owner** (`httpd/src/httpgufs.c:13-29`) opens docroot + request path (`httpopen.c:47-66`). Docroot defaults to `/www` (`httpprm.c:278`); Sysgen mounts `/www` read-only (`sysgen/mvslovers.py:675`) | Every request passes `auth_gate` before anything is served (`httppc.c:65-88`). A path that no `MOD=`/`LOC=` route claims is **public** (`httppc.c:284-295`). The shipped parmlib routes only `/zosmf/*` (`httpd/samplib/httpprm0:121-124`, copied by Sysgen, `mvslovers.py:826-841`), so static files under the docroot are served without authentication (documented, not run). Paths containing `..` are rejected (`httpopen.c:20-21`). An empty `DOCROOT` would expose the whole UFS tree | Installed, not started; port 8080 when started (recon) | Do not start it. Or add a `LOC=` route with `AUTH=` (and `RES=`) for the docroot, which makes the gate require authentication (`httppc.c:284-313`; `httpprm0:32-50`). Never set an empty docroot | as cited (corrected after review R07-3) |
+| A-3 | **mvsMF REST file API** (inside HTTPD) | Any user who authenticates: the route `/zosmf/*` has `AUTH=TOKEN` (`httpd/samplib/httpprm0:124`), with credentials sent over HTTP Basic or as a token. `ufs_setuser` from the request ACEE. **Without an ACEE no owner is set**, so the empty owner can write to every mount without OWNER. Reads: every file | Not started with HTTPD | As A-2 | `mvsmf/src/ussapi.c:165-186`; OSE-004 T-6 |
 | A-4 | **libufs used directly** by an authorized program | SVC 244 holders: ADMIN users, FTPD, HTTPD, UFSD. Any owner can be named, so they read and write anything UFSD serves. Ordinary users are refused (OSE-006, observed rc 4) | Always available while UFSD runs | Narrow FACILITY SVC244 (upstream) | U-1.4, U-3.2; UD-3 |
 | A-5 | **Direct data set access** to `UFSD.ROOT`, `UFSD.SCRATCH`, `HTTPD.WEBROOT.UFS` and `<USER>.UFSHOME` | **Read: everyone** (UD-1, UD-2). Write: UFSROOT on the homes and webroot; ADMIN and STCGROUP ALTER on `UFSD.*` through `DATASET *`. Hypothesis: the specific home profile leaves ADMIN with READ only. A direct write while UFSD has the disk mounted risks corrupting it | Always | UD-2 "restrict" | UD-1, UD-2 |
 | A-6 | **CSA in flight**: request paths and data in `UFSREQ` and `UFSBUF` | Any program, if CSA is not fetch-protected (hypothesis at runtime) | Always while requests are in flight | Fetch-protected subpool (upstream UFSD) | OSE-005 U-2.7, G-11 |
-| A-7 | **Batch job without `USER=`** (PROD/PRDGROUP) | Anyone who can submit. Gets universal access, which is A-5 READ | Always | Universal NONE (UD-1) | UD-4 |
+| A-7 | **Batch job without `USER=`** (PROD/PRDGROUP): the card reader, RJE, the internal reader without the TSO SUBMIT exit (M-8) | Anyone who can submit that way. Gets universal access, which is A-5 READ. Jobs submitted with the TSO SUBMIT command normally run as the submitter (ZP60034) | Always | Universal NONE (UD-1) | UD-4, M-8 |
 | A-8 | **DASD volume access**: `DASDVOL * READ` is universal | Anyone. Whether a volume-level read reaches data sets the data set profiles protect is **open** | Always | Universal NONE for DASDVOL | `profiles.conf:1-3` |
 | A-9 | **Host files**: the Hercules DASD image files on the host | The host operator only | Not a guest path | Host file permissions (outside the guest threat model) | ADR-0003 |
 

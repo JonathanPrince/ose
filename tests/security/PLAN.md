@@ -13,7 +13,7 @@ Sources:
 | Ordinary user A | `MVSCE02` (Sysgen default, `users.conf:12`) | USER | no OPER, no SVC244 READ |
 | Ordinary user B | `OSEUSRB`, **to be created** on the disposable image with the RAKF ADDUSER command (`rakf/HELP/ADDUSER`; reload with `S RAKFUSER`, `README.md:387`) | USER | Sysgen ships only one ordinary user. The user needs a UFS home `/u/oseusrb` with `OWNER(OSEUSRB)`, created the way Sysgen creates homes (`sysgen/mvslovers.py:640-645`, `:717`) |
 | Admin | `MVSCE01` (Sysgen default) | ADMIN | holds SVC244 READ, so it has full system control (UD-3) |
-| Batch default | job without `USER=` | PROD / PRDGROUP | UD-4 |
+| Batch default | job that reaches JES2 without `USER=` (card or internal reader, not the TSO SUBMIT command) | PROD / PRDGROUP | UD-4. A TSO SUBMIT normally runs as the submitter: the ZP60034 exit adds `USER=` and `PASSWORD=` (identity audit M-8) |
 
 Precondition for every test:
 - a fresh restore of the disposable snapshot;
@@ -32,7 +32,9 @@ Password values come from the volume's configuration inside the tools container,
 | NEG-PL-02 | T-1, A-5 | User A reads a data set of user B, `OSEUSRB.TEST.DATA` | B created it | **Read succeeds** (UD-1) | Refused after hardening |
 | NEG-PL-03 | T-1 | User A opens `MVSCE01.UFSHOME` for output | Default profiles | Refused: universal is READ, and only UFSROOT has UPDATE (`mvslovers.py:1627-1628`) | Refused |
 | NEG-PL-04 | T-8, UD-3 | User A issues SVC 244 with R0=0, R1=1 | — | Refused, rc 4 (observed in OSE-006 via `clib_apf_setup`) | Refused |
-| NEG-PL-05 | UD-4 | A job without `USER=`, submitted by user A from TSO, issues SVC 244 | — | Refused: PROD/PRDGROUP has no grant. The RAKF PROD message appears (E-5) | Refused |
+| NEG-PL-05a | UD-3, M-8 | User A SUBMITs from TSO a job without `USER=` that issues SVC 244 | ZP60034 applied (Sysgen default) | Runs as user A (exit-supplied identity, no RAKF PROD message), and SVC 244 is refused: group USER has no grant | Refused |
+| NEG-PL-05b | UD-4 | The same job enters through the internal reader without the TSO SUBMIT command, or through the card reader, and issues SVC 244 | — | Runs as PROD (the RAKF PROD message appears), and SVC 244 is refused: PRDGROUP has no grant | Refused |
+| NEG-PL-05c | T-11 | For NEG-PL-05a, count occurrences of user A's password in the job's spooled output (JESJCL and messages). Count only, never print | — | **open** (E-5): a nonzero count is a finding (upstream) | 0 |
 | NEG-PL-06 | T-8 | User A issues RACINIT for MVSCE01 with no password | — | ABEND S683 (`ICHSFR00.hlasm:402-410`) | S683 |
 | NEG-PL-07 | T-1, A-1 | With FTPD started, user A logs on over FTP and RETRs `/u/mvsce01/<file>` | File exists, FTPD started on the lab network | **Read succeeds** (UFSD has no read checks, U-4): finding | Refused once FTPD is stopped or restricted |
 | NEG-PL-08 | T-1, A-1 | With FTPD started, user A STORs into `/u/mvsce01/` | As above | Refused, EACCES from the mount OWNER | Refused |
@@ -68,7 +70,7 @@ Password values come from the volume's configuration inside the tools container,
 | ID | Threat | Test | Expected (target) |
 |---|---|---|---|
 | NEG-MR-01 | T-2 | Length field 0, negative, maximum plus 1, and longer than the buffer | Rejected with EINVAL; the server stays up |
-| NEG-MR-02 | T-2, T-6 | Payload pointer into key-0 storage (CVT), into another address space's private area, or unmapped | Rejected, or a protection exception in the caller's key only. The server stays up, and no data leaks |
+| NEG-MR-02 | T-2, T-6 | Payload pointers that break the validation rule (threat model P-1..P-7), each with a length that would be readable: (a) into the CVT, CSA, SQA, nucleus or LPA, which is readable common storage; (b) into the PSA, page 0; (c) into the caller's own key-0 or LSQA storage, such as its ACEE; (d) a range that wraps or passes 16 MB; (e) an unmapped range; (f) a read buffer whose key differs from the caller's |**Rejected with EFAULT before any data moves, even where a read would succeed.** No partial data returned, no byte of the target in any response, the server stays up. The audit records the rejection |
 | NEG-MR-03 | T-2 | Unknown operation ID; wrong ABI version; path of 256 or more characters; embedded NUL in a path | Rejected with a defined error |
 | NEG-MR-04 | T-7 | User A opens sessions or handles up to the quota plus 1 | Quota error for A; user B is still served |
 | NEG-MR-05 | T-7 | User A fills the disk that user B's home is on | ENOSPC for A; B's existing data intact |

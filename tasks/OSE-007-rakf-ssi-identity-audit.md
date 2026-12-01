@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: REVIEW (independent r1 changes requested; human security review remains required)
+Status: IMPLEMENTED (r1 findings R07-1..3 addressed; focused re-review, then human security review; human decision needed on authorized code for a trusted entry)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -75,6 +75,37 @@ Evidence that default MVS/CE lets an ordinary user gain authorization or read ot
 - **R07-3/P3 — HTTPD citation and traversal rationale.** A-2 (`docs/research/2026-11-30-identity-audit.md:228`) infers public static access from `httpget.c` alone and attributes containment to UFSD treating `..` literally. The pinned HTTPD applies `auth_gate` before static serving (`src/httppc.c:65-88, 275-313`); an unmatched path is public by default (`:284-295`), and `src/httpopen.c:18-21` explicitly rejects `..`. Cite that actual gate and path check, and state that a configured `LOC=` route can require authentication.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check fee70f1..ec829b2` RC 0. `python -m unittest discover -s tests/host` first ran in the sandbox and returned RC 1 (64 failures, 2 errors; Git Bash subprocesses returned Windows DLL initialization status `3221225794`); rerun with Git Bash on PATH outside the sandbox returned RC 0, **241 tests OK, 13 deliberate skips**, in 403.912 s. Logs: `artifacts/evidence/review-ose-007-r1/host-tests*.txt` (ignored). Cloned the eight source trees locally at the exact lock commits; RAKF was archived with `core.protectNTFS=false`, excluding `AUX`. No guest, negative test, profile change, upstream contact, merge or push. Existing published default credentials are cited in the draft; the added lines contain no new credential. Human review remains mandatory after rework.
+
+### Rework after review r1 — 2026-12-01 (coordinator)
+
+All three findings addressed (documents only). Ready for a focused re-review.
+
+- **R07-1 (TSO SUBMIT identity).** Confirmed: the pinned Sysgen applies ZP60034. It is in `sysgen.py:51`, and the OSE-003 apply job ended with all steps RC 0000 (`artifacts/evidence/ose-003/rework-r1/sysgen3/sysgen-attempt-1.log:9753-9780`; the review's path `negative-pin/…:9655-9683` does not exist on the author's machine). Changes:
+  - M-8 now describes the exit's conditions and its source of identity (`ZP60034.jcl:197-230`). The user ID is the ACEE's, and the clear-text logon password is copied from the TSB.
+  - M-8 distinguishes TSO SUBMIT (runs as the submitter) from the card or internal reader without the exit (runs as PROD). Sysgen's `finalize.jcl:139` comment is reconciled as a hypothesis.
+  - UD-4, M-4 and A-7 are corrected to match.
+  - E-5 is now a runtime confirmation with two variants and a password count.
+  - In the plan, NEG-PL-05 is split into 05a (TSO SUBMIT runs as user A, SVC 244 refused), 05b (reader job runs as PROD, refused) and 05c (count the password in spooled JCL).
+  - T-11 now covers the exit's automatic password insertion. No password value is recorded; the MVP default credential is now described, not quoted.
+- **R07-2 (pointer validation).** The threat model gains rule P-1..P-7:
+  - shape and 24-bit wrap;
+  - not in the PSA or any common area;
+  - inside the caller's private area;
+  - the ISKE key of every block equals the caller's key, in both directions;
+  - pages resident first;
+  - copy once into server storage;
+  - recovery turns faults into EFAULT.
+
+  T-2 points to it and says why a copy in the caller's key is not enough. NEG-MR-02 now requires rejection with EFAULT before any data moves, for every readable common or key-0 target, for the caller's own ACEE and LSQA, and for page 0, wrap and key mismatch.
+- **R07-3 (HTTPD).** A-2 now cites:
+  - the uniform `auth_gate` (`httppc.c:65-88`);
+  - "unmatched path is public" (`:284-295`);
+  - the shipped routes, only `/zosmf/*` (`httpd/samplib/httpprm0:121-124`, which Sysgen copies, `mvslovers.py:826-841`);
+  - the explicit `..` rejection (`httpopen.c:20-21`), replacing the UFSD rationale;
+  - that a `LOC=` route with `AUTH=` requires authentication.
+
+  A-3 now cites `AUTH=TOKEN` on `/zosmf/*`.
+- **Checks.** `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; password scan of the changed documents: 0 matches. No guest run.
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.

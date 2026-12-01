@@ -46,7 +46,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-004 | CC/370 + MBT hello | MERGED (VERIFIED; host and guest parts) | standard | coordinator |
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
-| OSE-007 | RAKF/SSI identity audit | IMPLEMENTED (audit M-1..8, A-1..9, UD-1..4, threat model draft, negative test plan; human decision on authorized trusted entry needed; review next) | high | coordinator |
+| OSE-007 | RAKF/SSI identity audit | IMPLEMENTED (r1 R07-1..3 addressed; focused re-review, then human security review; human decision on authorized trusted entry needed) | high | coordinator |
 | OSE-008 | Execution model and runtime audit | BACKLOG (M0b; waits for M0a/014) | high | — |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
@@ -326,3 +326,12 @@ Next: independent high-tier and human review, then the decisions listed on the c
 Reviewed `ec829b2` on `review/OSE-007-r1`: **changes requested**. R07-1/P2: pinned Sysgen applies ZP60034, so the plan's TSO SUBMIT job without an explicit `USER=` is not a reliable PROD baseline; correct the audit, E-5 interpretation, and test oracle. R07-2/P2: caller-key copying alone does not reject a readable foreign/key-0 source pointer; specify explicit pointer validation. R07-3/P3: cite HTTPD's actual route gate and `..` rejection for A-2. See the card for exact lines and evidence.
 
 Repository and diff checks RC 0. Full host suite rerun outside the sandbox RC 0: 241 OK, 13 skips; the first sandboxed attempt failed on Git Bash DLL initialization. Eight pinned source trees and the original OSE-003 IPL/build logs were read. No guest or negative test ran, no RAKF profile changed, and no upstream contact, merge or push occurred. No concrete new ordinary-user/no-ACEE route was found. Human security review is still required after rework.
+
+## OSE-007 rework after review r1 — 2026-12-01
+
+r1 (9fd82f3) requested changes. All three are addressed, in documents only:
+- **R07-1.** The pinned Sysgen applies the ZP60034 TSO SUBMIT exit (OSE-003 apply log, RC 0000). TSO-submitted jobs therefore run as the submitter; only jobs from a reader that bypasses the exit run as PROD. The audit, the test oracle (NEG-PL-05a/b/c) and E-5 are corrected. T-11 now covers the exit copying the clear-text logon password into job cards.
+- **R07-2.** The threat model gains an explicit pointer validation rule, P-1..P-7: range, common-area exclusion, private area, ISKE key match, residency, copy once, recovery. NEG-MR-02 requires rejection even where a read would succeed.
+- **R07-3.** A-2 cites HTTPD's real `auth_gate` and its `..` rejection, and says that a `LOC=` route with `AUTH=` requires authentication.
+
+Next: a focused re-review, then human security review.
