@@ -503,3 +503,6 @@ Review `review/OSE-008-r6` of `c330353..4716efa`: changes requested. R08-12's in
 ## OSE-008 rework after review r6 — 2026-12-01
 
 r6 (cd0abcd) closed R08-12 and requested R08-13. EXP-008 now reads the program-interruption code from the selected SDWA copy's own field (`SDWAINTA` for BC, `SDWAICD1` for EC), records both, and requires agreement when both copies are valid. Documents only.
+## OSE-008 r7 independent review — 2026-12-01
+
+Review `review/OSE-008-r7` of `cd0abcd..1d73b29`: changes requested. R08-13 is closed for a single valid SDWA copy. R08-14: the two-copy path compares two-byte BC `SDWAINTA` with one-byte EC `SDWAICD1` without a source-backed normalization; one historical EXP-008 line still states the old EC-only rule. Repo and diff checks RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.

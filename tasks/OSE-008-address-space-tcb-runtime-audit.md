@@ -53,6 +53,14 @@ Conflicting sources about 3.8j behavior → record both and ask for human review
 - **Usage/cost if available:** not measured.
 ## Independent review and gate result
 
+### Round r7 — 2026-12-01, focused independent source review
+
+Reviewed `cd0abcd..1d73b29` on `review/OSE-008-r7`: **changes requested**. The active P8-5 calibration, step 3, step 5, and decisive store/fetch conditions now obtain the interruption code from the selected SDWA copy, and record both raw fields. The r4 audit statement has an explicit superseded marker. R08-13 is closed for a single valid copy.
+
+- **R08-14/P2 — the two valid copies' codes have different widths.** `docs/research/experiments/EXP-008-task-key-isolation.md:25,43-44` requires `SDWAINTA` and `SDWAICD1` to be equal when both copies track the confirmed keys. Pinned `IHASDWA.macro:81-82` defines `SDWAINTA` as `CL2`; `:187-192` defines `SDWAICD1` as one byte. The design does not say which part of the BC field is the program-interruption code or how it is normalized before comparison. Define a source-backed comparison (including any flags) or treat the two-copy case as inconclusive. The historical r4 revision line in EXP-008 at `:66` also still says P8-5 calibrates only `SDWAICD1`; mark that statement superseded to keep every interruption-code reference aligned with the selected-copy rule.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check cd0abcd..1d73b29` RC 0. Pinned maclib370 at `e85286a7` was read. Documents only; no authorized code, guest run, negative test, profile change, merge, push, or upstream contact.
+
 ### Round r6 — 2026-12-01, focused independent source review
 
 Reviewed `c330353..4716efa` on `review/OSE-008-r6`: **changes requested**. R08-12 is closed for the calibration key and differential cause: pinned `MODESET.macro:209-248` uses `SPKA` for `KEYADDR=`, and `:218-235` shows `IPK` in that path. The design now independently confirms two PSW keys, requires refused/permitted pairs at the same measured target, and handles one, both, or neither SDWA copy tracking those keys. Step 5's same-range permitted control and the decisive conditions appropriately keep unknown keys and failed calibration inconclusive.
