@@ -294,5 +294,7 @@ At the human's request, the E-5 results (`2026-12-01-e5-tso-submit-identity.md`)
 
 What is now observed: TSO SUBMIT of a card with neither keyword runs as the submitter; the internal reader without it runs as PROD; no password appears in printed output. Still open: partial cards, card reader and RJE, the TSO ACEE and storage keys (E-1), and the spool data set. Branch `exp/OSE-007-E5-tso-submit`; needs independent review before merge.
 
+Also at the human's request: the control-block row "Cross-memory services | absent" and M-7's evidence are qualified (OSE-008 R08-1): the macros are not in maclib370, and OS-level absence is a hypothesis.
+
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.

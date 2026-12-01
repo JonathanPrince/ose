@@ -109,7 +109,7 @@ An APF-authorized job step can use MODESET to switch to key 0 and supervisor sta
 | `ASXBSENV` | address of the address space's ACEE (ASXB+X'C8'; HTTPD reads that offset, `httpd/src/httpd.c:1431`) | `amodgen/IHAASXB.macro:82` | documented |
 | `ACEEUSRI`, `ACEEGRPN` | user ID and connect group in the ACEE | `maclib/IHAACEE.macro:55, 58` | documented |
 | TCB-level ACEE | **absent**: IKJTCB at the pin has no `TCBSENV`, so identity is per address space, not per task | `amodgen/IKJTCB.macro` (no match) | documented (by absence) |
-| Cross-memory services | **absent**: maclib370 has no ATSET, AXSET, LXRES or ETDEF. Only SRBs (`SCHEDULE`, `IHASRB`) reach another address space | maclib370 listing | documented (by absence) |
+| Cross-memory services | **absent**: maclib370 has no ATSET, AXSET, LXRES or ETDEF. Only SRBs (`SCHEDULE`, `IHASRB`) reach another address space | maclib370 listing | documented (by absence) *[Qualified 2026-12-01 (OSE-008 review R08-1): this shows only that maclib370, a TK5-derived copy of two macro libraries, has none of these macros; OS-level absence on MVS/CE is a hypothesis (expected), and SRBs are the only cross-address-space mechanism **found in maclib370**, not shown to be the only one in the OS. See execution-model audit X-1 and EXP-006.]* |
 
 RAKF's RACINIT builds the ACEE in subpool 255 (LSQA, key 0) unless the caller names another subpool (`ICHSFR00.hlasm:606-610`). It stores the ACEE in the caller's ASXBSENV, or where the caller asks (`:680-688`). RACINIT ABENDs S683 unless the caller is APF-authorized, in supervisor state or key 0–7, or is one of the two NCCF modules in RAKF's authorized-caller table (`:372-410`; `CJYRCVT.hlasm:128-130`). So an unauthorized program can neither create an ACEE nor change one. Whether TSO's and batch ACEEs really sit in key-0 storage on the guest is experiment E-1. *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): for two ordinary batch jobs the ACEE was at `ASXBSENV` with `ACEESP` = 255. The storage key was not read, and TSO was not probed]*
 
@@ -179,7 +179,7 @@ Question: can a server address space learn, in a way the client cannot forge, wh
 - **Verdict:** infeasible without an authorized component on the path. Whether MVS 3.8j even lets an unauthorized caller in does not change the verdict; it is not tested.
 
 ### M-7 The server pulls the identity with an SRB into the client's address space
-- **Evidence.** There are no cross-memory services at the pin (table above). An authorized server can SCHEDULE an SRB into a named address space and read that space's ASXBSENV. Confidence: documented.
+- **Evidence.** There are no cross-memory services at the pin (table above). An authorized server can SCHEDULE an SRB into a named address space and read that space's ASXBSENV. Confidence: documented. *[Qualified 2026-12-01 (OSE-008 review R08-1): read "no cross-memory macros in maclib370; OS-level absence a hypothesis". The SRB route described here does not depend on that absence.]*
 - **Trust assumption.** The ASID in the request is the sender's.
 - **Subversion.** Without a trusted way in, the client writes the ASID itself and names someone else's address space.
 - **Verdict:** infeasible alone. With M-5 the ASID can be trusted, but then M-5 already has the identity.
@@ -280,5 +280,7 @@ The human approved E-5 and asked for its results to be carried into this audit. 
 - The exit's ineligible branches were not run.
 - The TSO session's ACEE and every storage key remain E-1.
 - `ASXBPSWD` was not read.
+
+**Also qualified in this round (human request):** the control-block table's "Cross-memory services | absent" row and M-7's evidence. Both now carry a *[Qualified 2026-12-01 (OSE-008 review R08-1)]* marker: the macros are not in maclib370, and OS-level absence is a hypothesis.
 
 The statements above carry inline *[Updated 2026-12-01 (E-5) …]* markers; their original wording is kept.
