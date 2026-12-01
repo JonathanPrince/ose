@@ -378,3 +378,9 @@ r4 (5718584) requested R07-7:
 - NEG-PL-05d now states its own preconditions: the exit skips these cards. Its outcomes are predictions to check, and its no-password rule covers only the collected evidence.
 
 Documents only. Next: focused re-review, then human security review.
+
+## OSE-007 focused independent review r5 — 2026-12-01
+
+Reviewed `3f2df3e` on `review/OSE-007-r5`: **changes requested**. NEG-PL-05d closes its part of R07-7: the exit-skip precondition, predicted outcomes, and evidence-only password constraint are clear. R07-8/P2 remains in M-8: line 210 includes a `PASSWORD=`-only card in an unqualified PROD conclusion, and line 214 calls the discussion documented despite the newly stated partial-card hypothesis. Qualify those two claims. No new ordinary-user/no-ACEE route found. No guest or negative test ran; human security review remains required after rework.
+
+`check_repo.py` and the author-range `git diff --check` RC 0. The changed-file scan found no added password value. Host suite with Git Bash on PATH: initial sandboxed run RC 1 because Bash/local clone fixture processes could not start; repeat outside the sandbox RC 0, 241 OK, 13 skips. Both attempts are recorded in the card. No profile change, upstream contact, merge or push.

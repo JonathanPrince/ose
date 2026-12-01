@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: IMPLEMENTED (r4 finding R07-7 addressed; focused re-review, then human security review; human decision needed on authorized code for a trusted entry)
+Status: REVIEW (independent r5 changes requested; human security review remains required)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -174,6 +174,16 @@ Checks: `python scripts/check_repo.py` RC 0; `git diff --check 4655009..1cb83a5`
   - Its outcomes are **predictions to check**, recorded whichever way they fall.
   - "No password printed" is narrowed to the evidence the test collects. Raw spool exposure stays open under T-11 and NEG-PL-05c.
 - **Checks.** `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; no password values added. No guest run.
+
+### Round r5 — 2026-12-01, focused independent high-tier review
+
+**Changes requested** for `3f2df3e` against `5718584`. NEG-PL-05d now gives the correct exit-skip precondition, marks its outcomes as predictions, and limits its password constraint to collected evidence while leaving raw spool exposure open under T-11. M-8's new opening paragraph distinguishes the documented full valid pair from hypotheses about partial cards, but a later summary still undoes that qualification:
+
+- **R07-8/P2 — M-8 reasserts an unverified partial-card outcome.** `docs/research/2026-11-30-identity-audit.md:210` includes a `PASSWORD=`-only card among jobs that “reach JES2 without a usable identity” and says **only they run as PROD**. Line 214 labels the whole M-8 discussion “Confidence: documented.” Those statements treat the partial-card JES2/RACINIT mapping as settled despite lines 201 and 208 expressly calling it a hypothesis. Qualify line 210's `PASSWORD=`-only case and scope the confidence statement to what the pinned sources document; leave the partial-card outcome open until primary JES2 evidence or a permitted guest run resolves it.
+
+The other changed text updates only the r4 handoff and status. No concrete ordinary-user route to an address space without an ACEE was found in this document review. No guest or negative test ran; no profile change, upstream contact, merge or push. Human security review remains required after rework.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 5718584..3f2df3e` RC 0. A changed-file scan found no added password value. `python -m unittest discover -s tests/host` with Git Bash on PATH first ran in the sandbox, RC 1 (241 tests, 64 failures and 2 errors: Git Bash/local clone fixture processes could not start; `artifacts/evidence/review-ose-007-r5/host-tests.txt`). Repeated outside the sandbox with the same command and Git Bash on PATH: **RC 0, 241 OK, 13 skips**, 480.492 s (`artifacts/evidence/review-ose-007-r5/host-tests-escalated.txt`). Both logs are ignored local evidence.
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
