@@ -457,4 +457,3 @@ Reviewed `61dd82a` on `review/OSE-007-E5`: **changes requested**. The saved spoo
 ## OSE-007 E-5 rework after review — 2026-12-01
 
 The review (292f2ba) requested R07-E5-1..3; all are addressed. Raw guest output, the console included, is now removed on every exit by a trap chained to the lease cleanup, and the analysis never keeps partial output. Eight host-only tests with fake credentials cover success and failure paths; they found and fixed a trap that stopped before lease cleanup under `set -e`. Probe output excludes printed source lines. Two conclusions and their carry-over markers are narrowed to the tested jobs and route. The carry-over commits dc1033d and 7071f34 still need review. No guest run.
-

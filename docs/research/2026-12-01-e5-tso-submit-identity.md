@@ -58,4 +58,3 @@ The disposable volumes `ose-e5-20261201` and `ose-e5-20261201-2` are kept for in
 - **R07-E5-2.** `analyze.py` now counts as probe output only lines that start with `E5OUT ` (after an optional form feed). The REXX source printed in the setup job's listing is no longer counted. The two saved `summary.json` files predate the fix and list those source lines first under `MVSCE02A`. The identities above rest on the printed output itself: `prt00e.txt:414-419` (`MVSCE02A`) and `:291-296` (`E5PRODB`) in run 2, with the same lines in run 1. The saved evidence was not changed.
 - **R07-E5-3.** Conclusions 2 and 5 are narrowed to the jobs and card paths tested.
 - The disposable volumes still hold the guest-side output and the guest's own `users.conf`. Delete them once the review is done.
-
