@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: IMPLEMENTED (r2 findings R07-4..5 addressed; focused re-review, then human security review; human decision needed on authorized code for a trusted entry)
+Status: REVIEW (independent r3 changes requested; human security review remains required)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -135,6 +135,16 @@ Both findings addressed (documents only); R07-3 closed by r2. Ready for a focuse
   - **P-4 to P-6 are marked unresolved**, and the claim that the rule is enough to reject every foreign or key-0 pointer is withheld until an ADR and a guest test. NEG-MR-02 stays as the target oracle.
   - P-2 is now anchored to `CVTGDA` (`CVT.macro:910`) and GDA `PASTRT`/`PASIZE` (`IHAGDA.macro:30-31`): private area only, with page 0 rejected explicitly until checked.
 - **Checks.** `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; password scan of the changed documents: 0 new values. No guest run.
+
+### Round r3 — 2026-12-01, focused independent high-tier review
+
+**Changes requested** for `c8c7d15` against `3bb6c79`. R07-5 is closed for this design-only audit: P-4 uses `LRA` then `ISK` per real 2 KB block and excludes `ISKE`, matching pinned `AMDSADM2.macro:2411-2423` and Hercules `control.c`/`skey.h`. P-5 names `PGFIX` held through copy but lists the open residency and reuse questions; P-4..P-6 and the sufficiency claim are explicitly unresolved. P-2 cites `CVTGDA`, `PASTRT` and `PASIZE`. NEG-MR-02 remains a future target, not a result. NEG-PL-05a lists the exit's eligibility conditions, and E-5 is limited to that path. The rest of the diff does not change the audit's meaning. One narrow identity error remains:
+
+- **R07-6/P2 — distinguish partial credential operands.** `docs/research/2026-11-30-identity-audit.md:202` says a card naming **either** `USER=` or `PASSWORD=` is verified as the user it names. ZP60034 skips insertion if it sees either keyword (`sysgen/usermods/ZP60034.jcl:349-359`), but a `PASSWORD=`-only card names no user. Pinned RAKF branches on a missing userid before checking the password (`SRCLIB/ICHSFR00.hlasm:437-451`), then selects the default batch identity (`:555-598`). A `USER=`-only card likewise has no general guarantee of successful verification; RAKF's password check follows at `:448-451`. Limit the first case to a valid explicit `USER=`/`PASSWORD=` pair, and classify partial or malformed credentials from their actual RAKF outcome instead of promising a named user. Keep the eligible TSO and no-identity cases distinct.
+
+No concrete ordinary-user route to an address space without an ACEE was found in the read-only review. No guest, negative test, profile change, upstream contact, merge or push. Human security review is still required after rework.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 3bb6c79..c8c7d15` RC 0; `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox, RC 0, **241 OK, 13 skips**, 485.623 s (`artifacts/evidence/review-ose-007-r3/host-tests.txt`, ignored). Scanning all six changed files found three pre-existing references to the published default password and **zero newly added password values**; no new private-key or token marker. The review records have no password value.
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.

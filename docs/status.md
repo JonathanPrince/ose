@@ -349,3 +349,9 @@ r2 (3bb6c79) closed R07-3 and requested two changes. Both are addressed, in docu
 - **R07-5.** The pointer rule now checks keys on 2 KB real blocks: `LRA`, then `ISK`, never `ISKE`. It names `PGFIX` held through the copy as the residency candidate, and anchors the private-area bounds to `CVTGDA` → `PASTRT`/`PASIZE`. P-4..P-6 are marked unresolved, and the claim that the rule is sufficient is withheld until an ADR and a guest test.
 
 Next: a focused re-review, then human security review.
+
+## OSE-007 focused independent review r3 — 2026-12-01
+
+Reviewed `c8c7d15` on `review/OSE-007-r3`: **changes requested**. R07-5 is closed for the design-only audit: the candidate uses pinned 2 KB `LRA`/`ISK`, identifies `PGFIX` as unverified, and withdraws the pointer-rule sufficiency claim. E-5 and NEG-PL-05a are limited to eligible TSO SUBMIT jobs. R07-6/P2 remains at M-8: a card containing only `PASSWORD=` causes ZP60034 to skip insertion but names no user, so the “either keyword means named user” statement is false. See the card for pinned RAKF lines and the required distinction. No guest or negative test ran, no new ordinary-user/no-ACEE route was found, and human security review remains required after rework.
+
+`check_repo.py` and the author-range `git diff --check` RC 0. Host suite RC 0: 241 OK, 13 skips, with Git Bash on PATH. The changed-file scan found zero newly added password values; pre-existing references to the published default remain. No profile change, upstream contact, merge or push.
