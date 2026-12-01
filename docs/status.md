@@ -432,3 +432,13 @@ The human chose M-5, an OSE user SVC as the only way in, for unforgeable caller 
 ## OSE-007 merged — 2026-12-01
 
 The human accepted the security review and instructed the merge. OSE-007 merged to `main` (ed18270). Documents only: identity audit, threat model draft, negative test plan. Open items stay with the human: the authorized resource manager, experiments E-1 and E-5, the NEG-PL baseline (including NEG-PL-05d (i)), and OSE-017 scheduling (branch `plan/OSE-017-identity-svc-design`, not merged). Not pushed. Next: OSE-008.
+
+## OSE-007 experiment E-5 run — 2026-12-01
+
+The human approved E-5 while the OSE-008 review was running. Two runs on new disposable volumes, restored from the verified baseline snapshot under leases; harness `tests/experiments/e5/`; branch `exp/OSE-007-E5-tso-submit`. Observed in both runs:
+- A job whose card names neither `USER=` nor `PASSWORD=`, SUBMITted from interactive TSO by MVSCE02, runs as MVSCE02/USER, with the exit-inserted card in its JCL listing and the password blanked.
+- The same card through the internal reader without TSO SUBMIT runs as PROD/PRDGROUP with `RAKF0011I`.
+- No guest password appears in any exported output (counts only).
+
+This resolves OSE-008 X-6 for this build: Sysgen's note does not hold here. Partial cards and `ASXBPSWD` were not tested. Run 1's TSO driver had a wrong message pattern and run 2 repeated the experiment cleanly. Note: `docs/research/2026-12-01-e5-tso-submit-identity.md`. Volumes kept for inspection. Needs independent review before merge.
+
