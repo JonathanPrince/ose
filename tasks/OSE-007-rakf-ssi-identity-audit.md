@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: CLAIMED (escalation resolved by the human 2026-11-30: findings recorded, upstream defaults out of OSE scope)
+Status: IMPLEMENTED (audit, threat model draft and negative test plan written; human decision needed on authorized code for a trusted entry; independent high-tier and human review next)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -40,12 +40,29 @@ Evidence that default MVS/CE lets an ordinary user gain authorization or read ot
 ## Handoff
 - Blocked 2026-11-30 (coordinator): while reading the pinned RAKF and Sysgen sources, the card's escalation trigger was met (documented evidence, not run on a guest). Per the trigger, the details went to the human privately first. No guest used, no profiles changed. Note: Sysgen installs RAKF v2.1.0 (941b07dc, as locked), not v2.0.0 as "Inputs" says (sysgen-pins P-2).
 - Unblocked 2026-11-30 (human decision, recorded by the coordinator): document the findings in the repository; the human handles upstream communication; the default-access findings are upstream platform defaults and not OSE's responsibility, so the audit continues with them as inputs ("upstream default, out of OSE scope" in the threat model). Recorded as UD-1 (universal data set READ), UD-2 (UFS home disks readable directly, bypassing UFSD) and UD-3 (SVC 244: what it grants, who holds it, fail-open conditions; no IPL window observed) in `docs/research/2026-11-30-identity-audit.md`. Read-only guest confirmation of UD-2 not decided and not run.
-- Changed files / commits:
+- Implemented 2026-12-01 (coordinator). Acceptance items:
+  1. Identity mechanisms M-1..M-8, each with evidence, confidence, trust assumption and how it can be subverted.
+  2. SVC 244 is UD-3: what it grants, who holds it, when it fails open, and that no IPL window was seen. UD-4 adds that RAKF's RACHECK permits when no ACEE exists. No path for an ordinary user was found: batch jobs get PROD, started tasks get STC.
+  3. Alternate paths A-1..A-9: FTPD, HTTPD static files, mvsMF, libufs, direct data sets, CSA in flight, batch PROD, DASD volumes, host files.
+  4. Negative test plan in `tests/security/PLAN.md`: platform baseline NEG-PL, plus identity, filesystem, malformed-request and audit tests for two ordinary users and an admin. The second ordinary user must be created on the disposable image.
+  5. Threat model draft in `docs/research/2026-12-01-threat-model-draft.md`: T-1..T-12, each mapped to a hypothesis, "open", or "upstream default, out of OSE scope".
+  6. Feasibility verdicts. No unprivileged mechanism exists. M-5 (OSE user SVC entry) is feasible and the best candidate; M-4 (trusted authorized broker) is feasible with conditions. Both are new authorized code, so they go to the human, per the card. E-1, E-3 and E-5 are designed to settle the unknowns.
+- Changed files / commits: `docs/research/2026-11-30-identity-audit.md`, `docs/research/2026-12-01-threat-model-draft.md`, `tests/security/PLAN.md`, `docs/research/README.md`, `docs/status.md`, this card, `tasks/usage.jsonl`; commits 1d7409d, b689743 and the implementation commit.
 - Commands run, RC, evidence paths (1d7409d, docs only): `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK. No guest run.
-- Tests not run and why:
-- Decisions / ADRs:
-- Known defects / blockers:
-- Next action:
+- Checks (implementation commit): `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; password scan of the three new documents: 0 matches.
+- Tests not run and why: no guest work. The read-only experiments E-1, E-3 and E-5 need the human's approval and a lease. The negative tests are design only, because the card forbids running them. The audit is source and configuration reading at the pins, plus one observed IPL log from OSE-003. The FTPD, HTTPD and mvsMF behaviour cited was read in the code, not run.
+- Decisions / ADRs: none taken. Needed from the human:
+  1. Whether OSE may build new authorized code for a trusted entry (M-5 SVC or M-4 broker). Without one, OSE cannot meet spec §3.2/§3.4 "identity from verified context".
+  2. Whether an authorized resource manager is acceptable (threat model T-5, T-7).
+  3. Whether E-1, E-3 and E-5 may run read-only on a disposable leased guest.
+  4. Whether the NEG-PL baseline may be run later; it is a negative test.
+  An ADR should follow decision 1, from OSE-010.
+- Known defects / blockers: open items:
+  - A-8: whether a volume-level read bypasses the data set profiles;
+  - RACDEF without an ACEE was not analysed;
+  - HTTPD static files appear to need no authentication (from the code, not run).
+  The upstream defaults UD-1..UD-4 are out of OSE scope by human decision.
+- Next action: independent review, high tier and human (security-critical). Then the human's decisions above.
 - Usage/cost if available:
 ## Independent review and gate result
 

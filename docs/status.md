@@ -1,6 +1,6 @@
 # Project status
 
-Updated: 2026-11-30 by the coordinator (OSE-006 merged fee70f1; OSE-007 escalation resolved, UD-1..3 recorded)
+Updated: 2026-12-01 by the coordinator (OSE-007 IMPLEMENTED: identity audit, threat model draft, negative test plan; review next)
 Milestone: **M0b, OSE audits** (M0a accepted 2026-11-28; platform vendored from mvp-dev v1.0.1)
 Guest lease: use `make lease-status` / scripts/guest/guest.py; the tool registry is authoritative (OSE-009 merged 2026-11-27; tasks/README.md Guest resources). This line is a pointer, not a lock.
 
@@ -46,7 +46,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-004 | CC/370 + MBT hello | MERGED (VERIFIED; host and guest parts) | standard | coordinator |
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
-| OSE-007 | RAKF/SSI identity audit | CLAIMED (escalation resolved by the human: UD-1..3 recorded, upstream defaults out of OSE scope) | high | coordinator |
+| OSE-007 | RAKF/SSI identity audit | IMPLEMENTED (audit M-1..8, A-1..9, UD-1..4, threat model draft, negative test plan; human decision on authorized trusted entry needed; review next) | high | coordinator |
 | OSE-008 | Execution model and runtime audit | BACKLOG (M0b; waits for M0a/014) | high | — |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
@@ -304,3 +304,19 @@ Audited author run20261130T175717Z-15258:11 files hashed, job reports match spoo
 ## OSE-006 merged; OSE-007 escalation resolved — 2026-11-30
 
 The human merged OSE-006 to `main` (fee70f1) and pushed. OSE-007 was claimed from fee70f1 and immediately met its escalation trigger: pinned Sysgen and RAKF sources show that, by default, an ordinary user can read other users' data sets and every user's UFS home disk directly. The coordinator stopped and reported privately. The human decided to record the findings in the repository, to handle upstream communication personally, and to treat these defaults as outside OSE's responsibility. The audit continues with them as inputs. Findings UD-1..3 are in `docs/research/2026-11-30-identity-audit.md` (documented from source, plus one observed IPL order). No guest run, no profile change.
+
+## OSE-007 implemented — 2026-12-01
+
+The identity audit is written. It is based on reading source and configuration at the pins, with no guest run:
+- **Identity.** MVS 3.8j with RAKF offers no unprivileged way for a server to learn its caller's identity unforgeably. The client-asserted UFSD identity, SSI and SRB pulls are infeasible. Password logins work only for remote sessions.
+- **Feasible options.** Both read the ACEE that RACINIT builds at logon or job start (key-0 LSQA, anchored at ASXBSENV):
+  - an OSE user SVC entry (M-5), the best candidate;
+  - a trusted authorized broker (M-4).
+
+  Both are new authorized code and **need the human's decision**.
+- **SVC 244 and RACHECK.** SVC 244 is fully characterized (UD-3). UD-4: RAKF's RACHECK permits when no ACEE exists, so OSE must always pass an ACEE and deny when one is missing. No path for an ordinary user was found.
+- **Alternate paths A-1..A-9.** These cover FTPD, HTTPD, mvsMF, libufs, direct data sets, CSA in flight, batch PROD, volumes and host files. UFSD makes no read checks, so FTPD and mvsMF expose every UFS file to any user who signs on.
+- **Threat model draft.** T-1..T-12 are in `docs/research/2026-12-01-threat-model-draft.md`.
+- **Negative test plan.** It covers two ordinary users and an admin, in `tests/security/PLAN.md`.
+
+Next: independent high-tier and human review, then the decisions listed on the card.

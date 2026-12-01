@@ -85,3 +85,153 @@ An APF-authorized job step can use MODESET to switch to key 0 and supervisor sta
 - UD-1 and UD-2 are inputs to the alternate-path inventory (acceptance 3) and the threat model (acceptance 5). They are not findings OSE has to fix.
 - Any server-side identity mechanism (acceptance 1 and 6) only protects requests that go through the server. UD-2 means file confidentiality and integrity also depend on site configuration outside OSE.
 - Any OSE mechanism that requires clients to be APF-authorized through SVC 244 limits clients to ADMIN members (OSE-006). Widening that grant would give those users control of the system (UD-3). The trusted-broker requirement (OSE-005 U-1/U-3, status risk list) stays.
+
+## UD-4 — RACHECK permits when no ACEE exists (documented)
+
+- RAKF's RACHECK first uses the ACEE passed in the parameter list. If none is passed, it uses the address space's ACEE (ASXBSENV). If that is zero too, it branches to `RACHGOOD`, which clears the return code: **the access is permitted** (`rakf/SRCLIB/ICHSFR00.hlasm:166-171`, `:188`).
+- FRACHECK without an ACEE returns 4, "not protected" (`:218-219`, `:233`). Callers that treat 4 as allowed, as FTPD does (`ftpd#aut.h:46-64`), also let the access through. RACDEF's no-ACEE branch was not analysed.
+- The FACILITY SVC244 check in SVC 244 is such a RACHECK, with no ACEE passed (`RAK0001.jcl:97`). An address space whose ASXBSENV is zero therefore passes it, and becomes APF-authorized.
+- **Can an ordinary user reach it?** No such path was found:
+  - A job without `USER=` gets the PROD user and group PRDGROUP from RAKF (`rakf/README.md:626-652`; `ICHSFR00.hlasm:596`), and PRDGROUP has no SVC244 grant (`sysgen/profiles.conf:35-39`).
+  - Started tasks get STC/STCGROUP, or their own entry (`README.md:628-633`; `mvslovers.py:1557`).
+  - TSO logon runs RACINIT. That is assumed, not verified on the guest; see E-1.
+  - Only authorized code can clear ASXBSENV. FTPD's header records that it once did, through an ACEE swap race (issue #64), and was fixed (`ftpd/include/ftpd#aut.h:66-79`, FTPD `b079ced`).
+- Consequence for OSE: every RACHECK that OSE code issues must pass `ACEE=` explicitly. A missing ACEE must be treated as **deny**, never as "no profile". Upstream behaviour, out of OSE scope (human decision of 2026-11-30).
+
+## Control blocks used below (pinned maclib370 `e85286a7`, IBM MVS 3.8j members)
+
+| Field | Meaning | Source | Confidence |
+|---|---|---|---|
+| `PSATOLD`, `PSAAOLD` | Current TCB and ASCB, set by the system | `amodgen/IHAPSA.macro:195-197` | documented |
+| `ASCBASXB` | ASCB → ASXB | `amodgen/IHAASCB.macro:120` | documented |
+| `ASXBUSER` | user ID of the job or session, CL7 | `amodgen/IHAASXB.macro:68` | documented |
+| `ASXBSENV` | address of the address space's ACEE (ASXB+X'C8'; HTTPD reads that offset, `httpd/src/httpd.c:1431`) | `amodgen/IHAASXB.macro:82` | documented |
+| `ACEEUSRI`, `ACEEGRPN` | user ID and connect group in the ACEE | `maclib/IHAACEE.macro:55, 58` | documented |
+| TCB-level ACEE | **absent**: IKJTCB at the pin has no `TCBSENV`, so identity is per address space, not per task | `amodgen/IKJTCB.macro` (no match) | documented (by absence) |
+| Cross-memory services | **absent**: maclib370 has no ATSET, AXSET, LXRES or ETDEF. Only SRBs (`SCHEDULE`, `IHASRB`) reach another address space | maclib370 listing | documented (by absence) |
+
+RAKF's RACINIT builds the ACEE in subpool 255 (LSQA, key 0) unless the caller names another subpool (`ICHSFR00.hlasm:606-610`). It stores the ACEE in the caller's ASXBSENV, or where the caller asks (`:680-688`). RACINIT ABENDs S683 unless the caller is APF-authorized, in supervisor state or key 0–7, or is one of the two NCCF modules in RAKF's authorized-caller table (`:372-410`; `CJYRCVT.hlasm:128-130`). So an unauthorized program can neither create an ACEE nor change one. Whether TSO's and batch ACEEs really sit in key-0 storage on the guest is experiment E-1.
+
+## Identity mechanisms (acceptance 1)
+
+Question: can a server address space learn, in a way the client cannot forge, which RAKF user sent a request?
+
+### M-1 Identity asserted by the client (UFSD `SESS_OPEN` / `SETUSER`)
+- **Evidence.** The session owner is whatever userid the client sends, and it is never checked (OSE-005 U-3.1 to U-3.3, `ufsd#ses.c:228-236, 295-320`). Confidence: observed (code).
+- **Trust assumption.** The client is honest.
+- **Subversion.** Any UFSD client calls `ufs_setuser` with any name.
+- **Verdict:** infeasible.
+
+### M-2 UFSD's router reads the caller's context
+- **Evidence.** The router already records the caller's ASCB and ASID from system fields (U-3.6). It could also follow ASCB → ASXB → ASXBSENV. Confidence: observed for the ASCB; the ACEE read is a hypothesis.
+- **Trust assumption.** The caller cannot change its own ASXBSENV or ACEE.
+- **Subversion.** The router accepts only APF-authorized callers (U-1.4). An authorized caller can RACINIT any user, call `racf_set_acee`, or write a forged ACEE in key 0. So the identity the router reads is still chosen by the client.
+- **Verdict:** infeasible while UFSD clients must be authorized. It is feasible only when the authorized client is itself trusted OSE code (M-4).
+
+### M-3 The server authenticates with a password (RACINIT user ID and password)
+- **Evidence.** This is how FTPD, HTTPD and mvsMF work:
+  - `ftpd/include/ftpd#aut.h:12-15`;
+  - `httpd/credentials/src/credsess.c:101`, `credlin.c:138`;
+  - mvsMF uses the ACEE that HTTPD resolved (`mvsmf/src/consauth.c:6`, `authapi.c:23`).
+
+  Confidence: documented (code read, not run).
+- **Trust assumption.** The server is authorized and handles passwords correctly, and the password stays secret.
+- **Subversion.** The password can be captured on a cleartext transport (FTP, HTTP Basic; OSE-004 T-6) and replayed, or guessed.
+- **Verdict:** feasible for a remote login. It cannot identify a local caller without asking for the password again, so it does not fit as OSE's identity for IPC.
+
+### M-4 A trusted, authorized broker in the user's address space reads the ACEE the system built
+- **Evidence.**
+  - TSO logon and job initiation run RACINIT, and the ACEE ends up at ASXBSENV, in key-0 LSQA (the table above). A job without `USER=` gets PROD (UD-4).
+  - The broker would be an OSE program that is APF-authorized, or that reaches authorized code. It reads ASXBSENV, then sends the userid and group to UFSD or the OSE STC on behalf of untrusted code in the same session.
+
+  Confidence: documented (macros and RAKF code); runtime unverified (E-1).
+- **Trust assumptions.**
+  - No untrusted code runs authorized in that job step.
+  - Problem-state code cannot write the ACEE or the ASXB.
+  - Only authorized code changes ASXBSENV.
+- **Subversion.**
+  - Any SVC 244 holder, ADMIN for example, can authorize itself and change ASXBSENV, so it can impersonate anyone. This is no worse than UD-3: those users already control the system.
+  - Untrusted code loaded into the broker's authorized step. Whether MVS 3.8j refuses a non-APF load in a step whose JSCBAUTH was set by SVC 244 is unknown (E-3).
+- **Verdict:** feasible for ordinary users, under those conditions. **It needs new authorized code (the broker), which is the human's decision** (card escalation rule; spec §3.2).
+
+### M-5 An OSE user SVC as the only way in
+- **Evidence.**
+  - On SVC entry the system supplies the current TCB and ASCB (`PSATOLD`/`PSAAOLD`). RAKF's own SVC 244 relies on this (`RAK0001.jcl:104`).
+  - A type 3 or 4 SVC would read ASCB → ASXB → ASXBSENV → `ACEEUSRI`/`ACEEGRPN` and the ASID. It would copy them, with the request, into key-0 CSA for the server.
+  - The caller needs no authorization, so untrusted OSE code never becomes authorized.
+
+  Confidence: documented (macros); hypothesis as a design.
+- **Trust assumptions.**
+  - Only trusted installation can change the SVC table, LPA and the module.
+  - The ACEE trust is the same as in M-4.
+  - The SVC validates every caller pointer and length in the caller's key (spec §3.2; UFSD's U-2.3 is the anti-pattern).
+- **Subversion.**
+  - Authorized callers can change their own ASXBSENV, as in M-4.
+  - Identity is per address space, because there is no TCB-level ACEE. This matches spec §3.1, which asks for separate address spaces.
+  - Malformed parameter lists, if validation is wrong.
+- **Verdict:** feasible, and the strongest candidate, because it needs no authorization for clients. **It is new authorized code: the human decides (card; spec §3.2 "no new SVC … until reviewed").**
+
+### M-6 SSI (`IEFSSREQ`) called by unauthorized programs
+- **Evidence.** The subsystem routine runs under the caller's TCB, in the caller's state and key. libc370's wrapper refuses unauthorized callers and MODESETs to supervisor state first (U-1.2, U-1.3). An unauthorized caller would enter the routine in problem state, key 8. The routine then cannot write key-0 storage, so whatever it gives the server lies in storage the caller can also write. Confidence: derived from documented storage protection (hypothesis).
+- **Trust assumption.** None that holds.
+- **Subversion.** The caller forges the request block, or skips the routine.
+- **Verdict:** infeasible without an authorized component on the path. Whether MVS 3.8j even lets an unauthorized caller in does not change the verdict; it is not tested.
+
+### M-7 The server pulls the identity with an SRB into the client's address space
+- **Evidence.** There are no cross-memory services at the pin (table above). An authorized server can SCHEDULE an SRB into a named address space and read that space's ASXBSENV. Confidence: documented.
+- **Trust assumption.** The ASID in the request is the sender's.
+- **Subversion.** Without a trusted way in, the client writes the ASID itself and names someone else's address space.
+- **Verdict:** infeasible alone. With M-5 the ASID can be trusted, but then M-5 already has the identity.
+
+### M-8 JES2 batch job as the carrier of identity
+- **Evidence.**
+  - Work runs as a job whose ACEE comes from `USER=`/`PASSWORD=`, or is PROD.
+  - MVS 3.8j does not pass the TSO user's ID to submitted jobs, unless the IKJEFF10 exit from ZP60034 is installed (`rakf/README.md:649-663`).
+  - Sysgen notes that "a job SUBMITted from TSO has no RAKF user" (`sysgen/jcl/finalize.jcl:139`).
+
+  Confidence: documented.
+- **Trust assumption.** RACINIT at job start, and passwords kept secret in JCL.
+- **Subversion.** Passwords stored in JCL. And without the exit, submitted jobs run as PROD rather than as the user.
+- **Verdict:** feasible only for batch, with passwords or the exit. It is not an IPC mechanism. Whether ZP60034 is installed is unknown (E-5).
+
+### Feasibility verdicts (acceptance 6)
+
+| Mechanism | Verdict | Settles an unknown |
+|---|---|---|
+| M-1 client-asserted (UFSD as is) | **infeasible** | — |
+| M-2 UFSD router reads caller ACEE | **infeasible** while clients are authorized | — |
+| M-3 password login by the server | **feasible** for remote logins; not usable for local IPC | — |
+| M-4 trusted authorized broker in the user's address space | **feasible, conditional**; new authorized code (human) | E-1 (ACEE key and subpool), E-3 (non-APF load in a step authorized by SVC 244) |
+| M-5 OSE user SVC entry | **feasible**, best candidate; new authorized code (human) | E-1, E-2 (ACEE not writable by problem state) |
+| M-6 SSI without authorization | **infeasible** | — |
+| M-7 SRB pull using a client-named ASID | **infeasible** alone | — |
+| M-8 batch job identity | **feasible, batch only** | E-5 (TSO SUBMIT identity) |
+
+Conclusion: MVS 3.8j with RAKF offers no existing, unprivileged way for a server to learn its caller's identity. An unforgeable identity needs trusted authorized code at the entry: M-5, or M-4. That code reads the ACEE that RACINIT built at logon or job start. Both are proposals for new authorized code, so **this goes to the human for decision**, as the card requires. No code is written.
+
+### Experiments that settle the unknowns (read-only, disposable leased guest; not run)
+
+| ID | Experiment | Expected if the hypothesis holds |
+|---|---|---|
+| E-1 | An unauthorized probe, run as MVSCE02 in TSO and in batch, prints ASXBUSER, ASXBSENV, ACEEUSRI, ACEEGRPN and ACEESP. The storage key itself is privileged to read (ISKE), so it is inferred from `ACEESP` = 255, the LSQA subpool | ACEE present, user MVSCE02, subpool 255 |
+| E-2 | Design only (negative test, `tests/security/PLAN.md` NEG-ID-02): MVSCE02 tries to store into its ACEE | S0C4 protection exception |
+| E-3 | ADMIN user: authorize through SVC 244, then LOAD a module from a non-APF library | ABEND 306 means the load is refused; success means M-4 must forbid any load from user libraries |
+| E-5 | MVSCE02 SUBMITs a job without `USER=` from TSO; look for a PROD message from RAKF (`WTOPROD`, `ICHSFR00.hlasm:1014-1019`) | PROD means no propagation; MVSCE02 means ZP60034 is installed |
+
+## Inventory of alternate paths to UFS data (acceptance 3)
+
+Every route from the guest to UFS data that does not go through OSE, under the default Sysgen profiles. "Restrict" lists hypotheses for a site; none is OSE's to apply on upstream images (human decision, 2026-11-30).
+
+| ID | Path | Who, by default | Default state | How a site could restrict it | Evidence |
+|---|---|---|---|---|---|
+| A-1 | **FTPD**: password login, then FACILITY FTPAUTH, then a UFSD session with `ufs_setuser` from the ACEE | All default users: FTPAUTH READ for ADMIN and USER. **Reads: every UFS file**, because UFSD never checks reads (OSE-005 U-4). Writes: mounts without OWNER, plus the user's own home | Installed, not started (recon, Sysgen README l.74; not in the OSE-003 IPL log: observed) | Do not start it; remove USER from FTPAUTH; keep it on the lab network only. Cleartext passwords | `profiles.conf:24-26`; `ftpd/src/ftpd#ufs.c:51-71`; `ftpd#aut.h:12-15` |
+| A-2 | **HTTPD** static files: a UFSD session with **no owner** (`httpd/src/httpgufs.c:13-29`) opens docroot + request path (`httpopen.c:47-66`). Docroot defaults to `/www` (`httpprm.c:278`); Sysgen mounts `/www` read-only (`sysgen/mvslovers.py:675`) | Anyone on the network, apparently without authentication (no authentication seen in `httpget.c`; not run). Confined to the docroot: UFSD resolves `..` as an ordinary name (OSE-005 U-8), so it cannot climb out (hypothesis for HTTPD). An empty `DOCROOT` setting would expose the whole UFS tree | Installed, not started; port 8080 when started (recon) | Do not start it; never set an empty docroot | as cited |
+| A-3 | **mvsMF REST file API** (inside HTTPD) | Any user who authenticates over HTTP Basic. `ufs_setuser` from the request ACEE. **Without an ACEE no owner is set**, so the empty owner can write to every mount without OWNER. Reads: every file | Not started with HTTPD | As A-2 | `mvsmf/src/ussapi.c:165-186`; OSE-004 T-6 |
+| A-4 | **libufs used directly** by an authorized program | SVC 244 holders: ADMIN users, FTPD, HTTPD, UFSD. Any owner can be named, so they read and write anything UFSD serves. Ordinary users are refused (OSE-006, observed rc 4) | Always available while UFSD runs | Narrow FACILITY SVC244 (upstream) | U-1.4, U-3.2; UD-3 |
+| A-5 | **Direct data set access** to `UFSD.ROOT`, `UFSD.SCRATCH`, `HTTPD.WEBROOT.UFS` and `<USER>.UFSHOME` | **Read: everyone** (UD-1, UD-2). Write: UFSROOT on the homes and webroot; ADMIN and STCGROUP ALTER on `UFSD.*` through `DATASET *`. Hypothesis: the specific home profile leaves ADMIN with READ only. A direct write while UFSD has the disk mounted risks corrupting it | Always | UD-2 "restrict" | UD-1, UD-2 |
+| A-6 | **CSA in flight**: request paths and data in `UFSREQ` and `UFSBUF` | Any program, if CSA is not fetch-protected (hypothesis at runtime) | Always while requests are in flight | Fetch-protected subpool (upstream UFSD) | OSE-005 U-2.7, G-11 |
+| A-7 | **Batch job without `USER=`** (PROD/PRDGROUP) | Anyone who can submit. Gets universal access, which is A-5 READ | Always | Universal NONE (UD-1) | UD-4 |
+| A-8 | **DASD volume access**: `DASDVOL * READ` is universal | Anyone. Whether a volume-level read reaches data sets the data set profiles protect is **open** | Always | Universal NONE for DASDVOL | `profiles.conf:1-3` |
+| A-9 | **Host files**: the Hercules DASD image files on the host | The host operator only | Not a guest path | Host file permissions (outside the guest threat model) | ADR-0003 |
+
+What follows for OSE: as long as A-1, A-3, A-5 and A-6 stay open, OSE cannot claim file confidentiality on default MVS/CE. As long as A-4 and A-5 stay open, OSE cannot claim integrity against ADMIN users. The OSE documentation must say this, and list the site settings that close the paths (spec §3.3: "disable or restrict alternate paths until secured").
