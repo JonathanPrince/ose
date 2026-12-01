@@ -398,3 +398,9 @@ Reviewed `8f29bb3` on `review/OSE-007-r6`: **changes requested**. The three edit
 ## OSE-007 rework after review r6 — 2026-12-01
 
 r6 (20519dd) requested R07-9. Every "without `USER=` → PROD" statement in the audit, threat model and plan now says "a card that names neither `USER=` nor `PASSWORD=`": the five cited lines and four more found by a full sweep. UD-4 now names the open case: if job initiation skips RACINIT for a `PASSWORD=`-only card, that job would have no ACEE and pass SVC244. It is not excluded, NEG-PL-05d (i) settles it, and that outcome is a private escalation. Documents only.
+
+## OSE-007 focused independent review r7 — 2026-12-01
+
+Reviewed `99d91fc` on `review/OSE-007-r7`: **changes requested**. The current audit, threat model and security plan close R07-9, but the repository-wide tracked-file scan found R07-10/P2: older status and OSE-007 handoff entries still state the `PASSWORD=`-only PROD outcome as fact, and two broader summaries omit the exit-eligibility and credential qualifications. Preserve the dated history while clearly marking those conclusions superseded or qualifying them. No new concrete ordinary-user/no-ACEE route found. No guest or negative test ran; human security review remains required after rework.
+
+`check_repo.py` and the author-range `git diff --check` RC 0. The changed-file scan found no added password value. Host suite with Git Bash on PATH, outside the sandbox: RC 0, 241 OK, 13 skips. No profile change, upstream contact, merge or push.

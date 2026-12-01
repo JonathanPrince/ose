@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: IMPLEMENTED (r6 finding R07-9 addressed by a full sweep; focused re-review, then human security review; human decision needed on authorized code for a trusted entry)
+Status: REVIEW (independent r7 changes requested; human security review remains required)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -214,6 +214,16 @@ Checks: `python scripts/check_repo.py` RC 0; `git diff --check 446acfb..8f29bb3`
 
   The "batch PROD" summaries (threat model T-9, status, card) name the A-7 path and make no claim about partial cards; they are unchanged.
 - **Checks.** `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; no password values added; sweep `grep "without .USER="` over the three documents leaves only the hypothesis bullet in M-8. UD-3 classification also qualified. No guest run.
+
+### Round r7 — 2026-12-01, focused independent high-tier review
+
+**Changes requested** for `99d91fc` against `20519dd`. R07-9 is closed in the current audit, threat model and security plan: the edited descriptions restrict documented PROD to a card with neither credential keyword and no exit-supplied identity, while the `PASSWORD=`-only outcome remains unresolved. The NEG-PL-05d oracle remains a prediction. A repository-wide tracked-file scan found a stale claim in the shared history:
+
+- **R07-10/P2 — old status and handoff prose still states the partial-card result as fact.** `docs/status.md:364` says a `PASSWORD=`-only card runs as PROD; `tasks/OSE-007-rakf-ssi-identity-audit.md:154-156` says the same and calls the card-to-RACINIT mapping documented. These were the r3 author's then-current conclusions, superseded by r4/r5, but remain unqualified statements in the repository. `docs/status.md:333` also says TSO-submitted jobs run as the submitter without restricting that to exit-eligible cards, and the card's acceptance summary at `tasks/OSE-007-rakf-ssi-identity-audit.md:45` says batch jobs get PROD without case limits. Preserve the dated review history while marking these claims superseded or qualifying them in place, so a repository search cannot mistake them for current security conclusions. No other current audit, threat-model or plan statement found in the full tracked-file scan settles the partial-card case.
+
+No concrete ordinary-user route to an address space without an ACEE was found in this document review. No guest or negative test ran; no profile change, upstream contact, merge or push. Human security review remains required after rework.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 20519dd..99d91fc` RC 0. A changed-file scan found no added password value. `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox: **RC 0, 241 OK, 13 skips**, 487.700 s (`artifacts/evidence/review-ose-007-r7/host-tests.txt`, ignored local evidence).
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
