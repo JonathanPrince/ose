@@ -470,3 +470,7 @@ Reviewed `b17599c` on `review/OSE-008-r3`: **changes requested**. The unsupporte
 ## OSE-008 rework after review r3 — 2026-12-01
 
 r3 (4626ce7) closed R08-7 and requested R08-8 and R08-9, both in EXP-008. MODESET's `KEYADDR=` and `EXTKEY=` paths are now covered: they switch the current PSW key with `SPKA` but assign no task key. Storage keys are read per 2 KB block with `LRA` + `ISK` under `PGFIX`, never `ISKE`. The accessing PSW key is a separate prerequisite (SDWA PSW for refused accesses, `IPK` if available for permitted ones), and a result without it is marked not decisive. Documents only.
+
+## OSE-008 independent review r4 — 2026-12-01
+
+Reviewed `0483590` on `review/OSE-008-r4`: **changes requested**. The MODESET source inventory and per-2 KB `LRA`/`ISK` method close R08-8 and R08-9. R08-10/P2: EXP-008 releases `PGFIX` after measuring storage keys, before the child accesses the block, and assumes runtime alignment from GETMAIN's `BNDRY=PAGE` flag. R08-11/P2: a refused S0C4 is counted without checking the SDWA program-interruption code, and `SDWAEC1` is used without establishing EC mode versus the BC-mode PSW. These can make the proposed isolation result non-decisive. No authorized code or guest run; see the card.
