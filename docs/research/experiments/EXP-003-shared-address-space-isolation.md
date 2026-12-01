@@ -8,7 +8,7 @@ Two C load modules, `EXPA` and `EXPB`, linked **without** `--rent`/`--reus`, and
 1. `EXPDRV` ATTACHes `EXPA` twice (two subtasks, by name, `ECB=`), then `EXPB` once.
 2. Each `EXPA` instance prints the address of one of its static variables and of `main`, increments the static, and prints the value (expected: two different module copies, each value 1).
 3. `EXPA` instance 1 also obtains 4 KB with `malloc`, fills it with a marker and passes the address to `EXPB` through the driver (`PARAM=`).
-4. `EXPB` reads the marker and then writes a different value into the 4 KB (expected: both succeed, because all tasks run in key 8). `EXPA` reads it back.
+4. `EXPB` reads the marker and then writes a different value into the 4 KB (expected: both succeed, if all tasks attached by unauthorized code run in the same key 8, X-4 PM-A, a hypothesis this step tests). `EXPA` reads it back.
 5. Each program prints its own PPA/CRT/GRT addresses (`8(TCBFSAB)` and `__grtget()`), to confirm separate runtimes.
 
 ## Measurements

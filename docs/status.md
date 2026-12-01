@@ -47,7 +47,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
 | OSE-007 | RAKF/SSI identity audit | MERGED (ed18270; VERIFIED r9 0d42421; human security review accepted; M-5 chosen; partial-card case open until NEG-PL-05d) | high | coordinator |
-| OSE-008 | Execution model and runtime audit | IMPLEMENTED (2026-12-01; independent high-tier review next; human: X-6 conflict, EXP-007 approval) | high | coordinator |
+| OSE-008 | Execution model and runtime audit | IMPLEMENTED (r1 R08-1..6 addressed with full sweep; focused re-review next; human: X-6 conflict, EXP-007/EXP-008 approval) | high | coordinator |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
@@ -435,10 +435,22 @@ The human accepted the security review and instructed the merge. OSE-007 merged 
 
 ## OSE-008 implemented — 2026-12-01
 
-Source audit at the pins, no guest run. MVS 3.8j at the pin has no cross-memory services and no address-space create service; new address spaces come only from START, TSO logon or a JES2 initiator. libc370 keeps per-thread state (errno, strtok, asctime) per TCB and per-process state per program invocation; three items are shared between threads without serialization (`inet_ntoa` buffer, socket error word, `@@IDCAMS` save areas). Process models: PM-A (TCB per process, shared address space) fails spec §3.1 for multiple users (no storage isolation, one identity per address space); PM-B (address space per process) isolates but needs an authorized launcher, because a started task runs as STC/STCGROUP with SVC244; PM-C (address space per user, TCBs per process) is proposed as the M2 starting point. Seven experiment designs (EXP-001..007), none run. For the human: a conflict between Sysgen's notes and OSE-007 M-8 on TSO SUBMIT identity (OSE-007 E-5 decides), and EXP-007, a negative test of whether an ordinary user can START a procedure. Documents only.
+Source audit at the pins, no guest run. MVS 3.8j at the pin has no cross-memory services and no address-space create service; new address spaces come only from START, TSO logon or a JES2 initiator. libc370 keeps per-thread state (errno, strtok, asctime) per TCB and per-process state per program invocation; three items are shared between threads without serialization (`inet_ntoa` buffer, socket error word, `@@IDCAMS` save areas). Process models: PM-A (TCB per process, shared address space) fails spec §3.1 for multiple users (no storage isolation, one identity per address space); PM-B (address space per process) isolates but needs an authorized launcher, because a started task runs as STC/STCGROUP with SVC244; PM-C (address space per user, TCBs per process) is proposed as the M2 starting point. Seven experiment designs (EXP-001..007), none run. For the human: a conflict between Sysgen's notes and OSE-007 M-8 on TSO SUBMIT identity (OSE-007 E-5 decides), and EXP-007, a negative test of whether an ordinary user can START a procedure. Documents only. *[Superseded 2026-12-01 (R08-1, R08-3, R08-4): the macros for cross-memory services and address-space creation are not in maclib370; OS-level absence and the exclusivity of the listed routes are hypotheses. Separate runtimes for two programs in one address space are a hypothesis for EXP-003. PM-B identity includes PROD and unresolved partial cards. PM-A's lack of storage isolation is expected, not shown (EXP-003). Current: execution-model audit X-1, X-2, X-4.]*
 
 ## OSE-008 independent review r1 — 2026-12-01
 
 Reviewed `cbdb604` on `review/OSE-008-r1`: **changes requested**. The pinned sources support the named macros and much of the runtime description, but R08-1/P2 says absence from the TK5-derived macro tree is overextended to absence of OS services (including EXP-006's oracle). R08-2/P2 independently found six active `_HexFloat` globals and mutable pointer aliases absent from G-1..G-9. R08-3/P2 asks that separate module/runtime copies stay conditional on EXP-003. R08-4/P2 restores PROD and partial-card distinctions to PM-B identity. R08-5/P3 asks for an experiment or scope decision for U-8. R08-6/P3 removes an unsupported C99 thread requirement. See the card for pinned file:line evidence. No guest or negative test ran. Human decisions on authorized code and the X-6 source conflict remain open.
 
 `check_repo.py` and the author-range `git diff --check` RC 0; scanner hashes match the card; changed-file scan found no password value. Host suite with Git Bash on PATH, outside the sandbox: RC 0, 241 OK, 13 skips. No profile change, upstream contact, merge or push.
+
+## OSE-008 rework after review r1 — 2026-12-01
+
+Review r1 (46567ab) requested R08-1..6, all addressed:
+- macro absence is no longer stated as OS absence;
+- the libc370 global-state list was re-derived with a better scanner: 62 writable objects, all listed, adding the float objects, dynalloc tables and exported pointers;
+- separate module copies and runtimes for two programs are hypotheses for EXP-003;
+- PM-B identity includes PROD and the unresolved partial-card cases;
+- U-8 has a conditional design, EXP-008, which needs human approval before it is written and before it runs;
+- the C99 claim is removed.
+
+A sweep of all OSE-008 text made further corrections, including a superseded marker on the earlier status entry. The merged OSE-007 control-block table has the same macro-versus-OS overstatement; a follow-up there is the human's decision. Documents only.

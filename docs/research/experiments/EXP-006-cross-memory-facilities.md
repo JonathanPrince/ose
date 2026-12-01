@@ -7,9 +7,10 @@ Resolves: execution-model audit U-6 (X-1: cross-memory services absent from the 
 2. Source side, before the run: list every CVT, ASCB and ASXB field in maclib370 whose description names a linkage table, entry table or authorization index (none is expected). Guest side, an unauthorized program prints those fields, if any, from the running system.
 3. Record the operator `D` displays that describe the system (for example `D A,L`), read-only.
 
-## Pass/fail
-- **Confirmed absent:** no OS structure for PC/PT linkage exists, whatever the emulator offers. X-1 stands.
-- **Contradiction:** any OS structure for cross-memory linkage is found. Record both sources and ask for human review (card escalation trigger).
+## Outcomes
+This experiment inspects a few control blocks and displays. It cannot prove that the operating system lacks a service, because a service need not appear in the structures it reads (review R08-1).
+- **No contrary evidence found:** none of the inspected fields or displays shows a cross-memory structure. X-1 stays as it is: macro-level absence documented, OS-level absence a hypothesis. The result is recorded as "none found in the inspected structures", never as "confirmed absent".
+- **Contrary evidence:** any inspected field or display shows a cross-memory linkage structure. Record both sources and ask for human review (card escalation trigger).
 
 ## Cleanup
 None (read-only). Discard the image.

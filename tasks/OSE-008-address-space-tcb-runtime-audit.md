@@ -1,5 +1,5 @@
 # OSE-008 — Address-space/TCB mechanisms and C runtime audit
-Status: REVIEW (independent high-tier r1 changes requested; human decisions remain open)
+Status: IMPLEMENTED (r1 findings R08-1..6 addressed with a full sweep; focused re-review next; human: X-6 conflict, EXP-007/EXP-008 approval)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-004 (needs the toolchain facts)
 Owner: coordinator
@@ -39,7 +39,7 @@ Conflicting sources about 3.8j behavior → record both and ask for human review
   - `docs/research/README.md` index row; this card; `docs/status.md`; `tasks/usage.jsonl`.
 - **Commands run, RC, evidence paths:**
   - Source reading at the pins (maclib370 `e85286a7`, libc370 `fcde4e88`, cc370 `802dde1c`, Sysgen `4746195d`, RAKF `941b07dc`) with grep/awk over `artifacts/cache/src/`.
-  - libc370 static-storage scan: `python -I artifacts/evidence/ose-008/libc370-static-scan.py .` run in `artifacts/cache/src/libc370`, RC 0, 183 items, 93 not `const`. Local evidence (not committed; `artifacts/` is ignored): `libc370-static-scan.py` sha256 `0cf67204…3a4cfd`, `libc370-static-scan.json` sha256 `28d3a627…b1fdbe`. Every non-`const` item was then checked by hand (X-3).
+  - libc370 static-storage scan: `python -I artifacts/evidence/ose-008/libc370-static-scan.py .` run in `artifacts/cache/src/libc370`, RC 0, 183 items, 93 not `const`. Local evidence (not committed; `artifacts/` is ignored): `libc370-static-scan.py` sha256 `0cf67204…3a4cfd`, `libc370-static-scan.json` sha256 `28d3a627…b1fdbe`. Every non-`const` item was then checked by hand (X-3). *[Superseded 2026-12-01 (R08-2): scanner v1 missed nested initializers and `include/`, so its list was incomplete. Current: scanner v2, 62 non-`const` objects, X-3 G-1..G-10.]*
   - Dual-address-space opcode check: awk over all 1,035 maclib370 members, no hit.
   - `python scripts/check_repo.py` and `git diff --check`: see the commit.
 - **Tests not run and why:** no guest run and no experiment: the card designs experiments for M2 on disposable images. The host suite was not rerun for a documents-only change.
@@ -67,6 +67,36 @@ Conflicting sources about 3.8j behavior → record both and ask for human review
 Acceptance 1 is partially supported but overstates OS absence; 2 is incomplete; 3 contains unverified isolation and identity claims; 4 has designs with measurement, pass/fail and disposable cleanup, but EXP-006's absence oracle is too strong; 5 lists U-8 without an experiment. No guest or negative test ran, no profile changed, and no upstream contact, merge or push occurred. No password value is recorded here. Human decisions on authorized code and the X-6 conflict remain open.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check b4e90f1..cbdb604` RC 0. Scanner SHA-256 values match the card prefixes/suffixes. Changed-file password scan found zero literal-credential candidates in 248 added lines. `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox: **RC 0, 241 OK, 13 skips**, 531.082 s (`artifacts/evidence/review-ose-008-r1/host-tests.txt`, ignored local evidence).
+
+### Rework after review r1 — 2026-12-01 (coordinator)
+
+Every finding is fixed in the audit note. Its new final section, "Rework after review r1", lists each change.
+- **R08-1.** Macro absence is now separate from OS absence everywhere:
+  - X-1: the intro, the SRB, cross-memory, address-space-create and z/OS-only rows, and the closing paragraph;
+  - PM-B: creation and isolation;
+  - X-8 U-6.
+
+  EXP-006 now reports "none found in the inspected structures" or contrary evidence, never "confirmed absent".
+- **R08-2.** X-3 was re-derived with scanner v2. v2 tokenizes `src/` and `include/`, skips nested initializers, and sees both branches of each `#if`. It finds 62 non-`const` named objects, and every one is in a G-row:
+  - the six float objects, the dynalloc tables and strftime's `aday` join G-9;
+  - `inuse` joins G-6;
+  - the exported pointers form the new row G-10;
+  - the `clibary` entry is corrected.
+
+  The method's limits are stated: unlabelled assembler storage, and objects defined through macros.
+- **R08-3.** Separate module copies and runtimes for two programs are now conditional on EXP-003 (X-2, the X-3 method and last column, the Assessment). PM-C's shared storage is stated as a limitation, not as POSIX behaviour. EXP-003 step 4 no longer states the key-8 hypothesis as fact.
+- **R08-4.** PM-B identity now lists three cases: a valid pair or the exit gives the user; neither keyword gives PROD/PRDGROUP; partial cards are unresolved. A launcher that submits without the user's password gets PROD or an unresolved outcome, not the user.
+- **R08-5.** U-8 now has EXP-008, a conditional design. It is gated twice by the human: before the test-only authorized program is written, and before it runs. ATTACH offers only `KEY=PROP` and `KEY=ZERO` (`ATTACH.macro:78-79`).
+- **R08-6.** "C99 requires" is gone. The Assessment states only what this implementation does.
+- **Sweep.** The whole note, EXP-001..008, this card and the status entry were re-read for four kinds of claim: absence or exclusivity as fact; separate copies assumed; identity without the PROD and partial-card cases; normative claims beyond the source. Extra changes:
+  - X-5's "the route" became "the documented macro route";
+  - the ATTACH operand effects, MODESET's authorization, the ENQ STEP scope, PM-A storage sharing, the storage keys (PM-A, PM-B, X-7) and PM-B cleanup are now labelled as hypotheses or untested;
+  - PM-C identity now separates a TSO address space from a launcher-started one;
+  - EXP-003 step 4 was qualified;
+  - superseded markers were added to the 2026-12-01 status entry and to this card's first handoff (the scanner-v1 completeness claim).
+- **Outside the allowed files.** The merged OSE-007 audit's control-block table says "Cross-memory services | **absent** … Only SRBs reach another address space". That has the same R08-1 problem. Correcting it is for the human to schedule.
+- **Evidence.** Scanner v2: `artifacts/evidence/ose-008/libc370-static-scan-v2.py`, sha256 `6c8966bf…ed4d`; output `libc370-static-scan-v2.json`, sha256 `ae0ecedf…c99b`; RC 0, 350 items, 163 named objects, 62 not `const`. Local evidence only; `artifacts/` is ignored.
+- **Checks.** See the commit.
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
