@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: REVIEW (independent r5 changes requested; human security review remains required)
+Status: IMPLEMENTED (r5 finding on M-8 confidence addressed; focused re-review, then human security review; human decision needed on authorized code for a trusted entry)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -184,6 +184,16 @@ Checks: `python scripts/check_repo.py` RC 0; `git diff --check 4655009..1cb83a5`
 The other changed text updates only the r4 handoff and status. No concrete ordinary-user route to an address space without an ACEE was found in this document review. No guest or negative test ran; no profile change, upstream contact, merge or push. Human security review remains required after rework.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check 5718584..3f2df3e` RC 0. A changed-file scan found no added password value. `python -m unittest discover -s tests/host` with Git Bash on PATH first ran in the sandbox, RC 1 (241 tests, 64 failures and 2 errors: Git Bash/local clone fixture processes could not start; `artifacts/evidence/review-ose-007-r5/host-tests.txt`). Repeated outside the sandbox with the same command and Git Bash on PATH: **RC 0, 241 OK, 13 skips**, 480.492 s (`artifacts/evidence/review-ose-007-r5/host-tests-escalated.txt`). Both logs are ignored local evidence.
+
+### Rework after review r5 — 2026-12-01 (coordinator)
+
+- **R07-7 remainder (M-8 wording).**
+  - The no-identity bullet and the subversion bullet no longer fold in the `PASSWORD=`-only card or says "only they run as PROD". It states PROD for cards without credential keywords as documented (`rakf/README.md:635-652`), and the `PASSWORD=`-only PROD outcome as a hypothesis.
+  - The single "documented" confidence line is split per case:
+    - documented: ZP60034 applied and what it inserts, the valid pair, and no-keyword PROD;
+    - hypothesis: all partial cards, and the `finalize.jcl:139` reading;
+    - not observed: the exit at runtime.
+- **Checks.** `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; no password values added. No guest run.
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.

@@ -46,7 +46,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-004 | CC/370 + MBT hello | MERGED (VERIFIED; host and guest parts) | standard | coordinator |
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
-| OSE-007 | RAKF/SSI identity audit | IMPLEMENTED (r4 R07-7 addressed; focused re-review, then human security review; human decision on authorized trusted entry needed) | high | coordinator |
+| OSE-007 | RAKF/SSI identity audit | IMPLEMENTED (r5 M-8 confidence wording addressed; focused re-review, then human security review; human decision on authorized trusted entry needed) | high | coordinator |
 | OSE-008 | Execution model and runtime audit | BACKLOG (M0b; waits for M0a/014) | high | — |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
@@ -384,3 +384,7 @@ Documents only. Next: focused re-review, then human security review.
 Reviewed `3f2df3e` on `review/OSE-007-r5`: **changes requested**. NEG-PL-05d closes its part of R07-7: the exit-skip precondition, predicted outcomes, and evidence-only password constraint are clear. R07-8/P2 remains in M-8: line 210 includes a `PASSWORD=`-only card in an unqualified PROD conclusion, and line 214 calls the discussion documented despite the newly stated partial-card hypothesis. Qualify those two claims. No new ordinary-user/no-ACEE route found. No guest or negative test ran; human security review remains required after rework.
 
 `check_repo.py` and the author-range `git diff --check` RC 0. The changed-file scan found no added password value. Host suite with Git Bash on PATH: initial sandboxed run RC 1 because Bash/local clone fixture processes could not start; repeat outside the sandbox RC 0, 241 OK, 13 skips. Both attempts are recorded in the card. No profile change, upstream contact, merge or push.
+
+## OSE-007 rework after review r5 — 2026-12-01
+
+r5 (446acfb): M-8 no longer states the `PASSWORD=`-only PROD outcome as settled, and its confidence label is now split per case (documented, hypothesis, not observed). Documents only. Next: focused re-review, then human security review.

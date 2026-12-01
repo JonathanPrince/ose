@@ -207,15 +207,18 @@ Question: can a server address space learn, in a way the client cannot forge, wh
         Hypothesis: in these three cases the job does not run under any identity. The exact message and job outcome are not observed.
       - **`PASSWORD=` without `USER=`**: no user ID reaches RACINIT, which takes the "no UserID" branch (`:437-439`). A batch job is then given the default PROD/PRDGROUP (`:555-559`, `:596-598`), and the password is ignored. Because the keyword is present, the exit added nothing either, so this card would **run as PROD**, not as the submitter (hypothesis).
     - **The card names neither, and arrives through the TSO SUBMIT command with every exit condition met.** The exit adds the submitter, and the job runs as the submitter.
-    - **The card names neither (or only `PASSWORD=`, above), and nothing supplies them.** That covers a TSO SUBMIT where an exit condition fails (no ACEE, not RACF-defined, no TSB, blank logon password, or no room for the comma), and the card reader, RJE, or a program writing the internal reader directly. Only these jobs reach JES2 without a usable identity, and **only they run as PROD**.
+    - **The card names neither, and nothing supplies them.** That covers a TSO SUBMIT where an exit condition fails (no ACEE, not RACF-defined, no TSB, blank logon password, or no room for the comma), and the card reader, RJE, or a program writing the internal reader directly. These jobs reach JES2 without a usable identity and run as PROD (documented: `rakf/README.md:635-652`). Hypothesis, not settled: a `PASSWORD=`-only card (above) would also run as PROD.
 
     Sysgen's comment that "a job SUBMITted from TSO has no RAKF user" (`sysgen/jcl/finalize.jcl:139`) seems to describe submission by BREXX, not the TSO SUBMIT command. That is a hypothesis; E-5 checks it.
 
-  Confidence: documented (source, plus the OSE-003 apply log); exit behaviour at runtime not observed.
+  Confidence, per case:
+  - **Documented** (source, plus the OSE-003 apply log): that ZP60034 is applied and what it inserts; the full valid-pair case; and PROD for a card without credential keywords.
+  - **Hypothesis**: every partial-card outcome (`PASSWORD=` only, `USER=` only, wrong password, unknown user) and the reading of `finalize.jcl:139`.
+  - **Not observed**: the exit's behaviour at runtime (E-5).
 - **Trust assumption.** RACINIT at job start, and the passwords in JCL kept secret.
 - **Subversion.**
   - Passwords in JCL. ZP60034 puts the clear-text logon password into every eligible submitted job's JCL (threat model T-11).
-  - A job that reaches JES2 with no `USER=` and no exit-supplied identity runs as PROD, not as its submitter.
+  - A job whose card has no credential keywords and no exit-supplied identity runs as PROD, not as its submitter (documented). A `PASSWORD=`-only card probably does too (hypothesis, see above).
 - **Verdict:** feasible for batch only, through the TSO SUBMIT exit or explicit passwords. It is not an IPC mechanism, and it copies the password. Runtime behaviour is confirmed by E-5.
 
 ### Feasibility verdicts (acceptance 6)
