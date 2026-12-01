@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: IMPLEMENTED (audit, threat model draft and negative test plan written; human decision needed on authorized code for a trusted entry; independent high-tier and human review next)
+Status: REVIEW (independent r1 changes requested; human security review remains required)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -65,6 +65,16 @@ Evidence that default MVS/CE lets an ordinary user gain authorization or read ot
 - Next action: independent review, high tier and human (security-critical). Then the human's decisions above.
 - Usage/cost if available:
 ## Independent review and gate result
+
+### Round r1 — 2026-12-01, independent high-tier review
+
+**Changes requested** for `ec829b2` against `fee70f1`. The source-backed UD-1..4 findings, the no-ACEE RACHECK branch, SVC 244 grants/fail-open branches, the original IPL ordering log, and the M-1..8/A-1..9/T-1..12 inventory were checked at the locked pins. No concrete ordinary-user route to an address space without an ACEE was found in the read-only review. This is not a claim that the negative tests or guest experiments ran. Findings:
+
+- **R07-1/P2 — TSO SUBMIT baseline is wrong.** `tests/security/PLAN.md:35` expects a no-`USER=` job submitted from TSO to run as PROD, and the audit treats installation of ZP60034 as unknown (`docs/research/2026-11-30-identity-audit.md:189-195, 219, 233`). The pinned Sysgen lists ZP60034 among applied usermods (`sysgen.py:47-52, 1732-1750`); its source inserts `USER=` and `PASSWORD=` on eligible TSO-submitted job cards (`usermods/ZP60034.jcl:78-138`); RAKF README:649-665 says this exit is installed by default on MVS/CE/Sysgen. OSE-003 `sysgen-attempt-1.log:9655-9683` records five RC 0000 steps applying it. Distinguish a raw card/internal-reader job from a TSO SUBMIT job, correct the expected identity and negative-test oracle, and keep E-5 as a runtime confirmation of exit operation. Account for the automatic job-card credential insertion in T-11 without recording a password value.
+- **R07-2/P2 — caller-key copying is not pointer validation.** T-2 (`docs/research/2026-12-01-threat-model-draft.md:34`) describes switching to the caller's key around a copy as its buffer defense, while NEG-MR-02 (`tests/security/PLAN.md:71`) allows a protection exception as the expected handling of a key-0 source pointer. Storage protection does not by itself reject reads from fetchable common/key-0 storage (OSE-005 U-2.7). Specify an explicit address-range, ownership, access-direction and storage-key validation rule before any trusted copy, and make the negative test require rejection of foreign/key-0 pointers even when a read would succeed.
+- **R07-3/P3 — HTTPD citation and traversal rationale.** A-2 (`docs/research/2026-11-30-identity-audit.md:228`) infers public static access from `httpget.c` alone and attributes containment to UFSD treating `..` literally. The pinned HTTPD applies `auth_gate` before static serving (`src/httppc.c:65-88, 275-313`); an unmatched path is public by default (`:284-295`), and `src/httpopen.c:18-21` explicitly rejects `..`. Cite that actual gate and path check, and state that a configured `LOC=` route can require authentication.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check fee70f1..ec829b2` RC 0. `python -m unittest discover -s tests/host` first ran in the sandbox and returned RC 1 (64 failures, 2 errors; Git Bash subprocesses returned Windows DLL initialization status `3221225794`); rerun with Git Bash on PATH outside the sandbox returned RC 0, **241 tests OK, 13 deliberate skips**, in 403.912 s. Logs: `artifacts/evidence/review-ose-007-r1/host-tests*.txt` (ignored). Cloned the eight source trees locally at the exact lock commits; RAKF was archived with `core.protectNTFS=false`, excluding `AUX`. No guest, negative test, profile change, upstream contact, merge or push. Existing published default credentials are cited in the draft; the added lines contain no new credential. Human review remains mandatory after rework.
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.

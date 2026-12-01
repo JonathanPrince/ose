@@ -320,3 +320,9 @@ The identity audit is written. It is based on reading source and configuration a
 - **Negative test plan.** It covers two ordinary users and an admin, in `tests/security/PLAN.md`.
 
 Next: independent high-tier and human review, then the decisions listed on the card.
+
+## OSE-007 independent review r1 — 2026-12-01
+
+Reviewed `ec829b2` on `review/OSE-007-r1`: **changes requested**. R07-1/P2: pinned Sysgen applies ZP60034, so the plan's TSO SUBMIT job without an explicit `USER=` is not a reliable PROD baseline; correct the audit, E-5 interpretation, and test oracle. R07-2/P2: caller-key copying alone does not reject a readable foreign/key-0 source pointer; specify explicit pointer validation. R07-3/P3: cite HTTPD's actual route gate and `..` rejection for A-2. See the card for exact lines and evidence.
+
+Repository and diff checks RC 0. Full host suite rerun outside the sandbox RC 0: 241 OK, 13 skips; the first sandboxed attempt failed on Git Bash DLL initialization. Eight pinned source trees and the original OSE-003 IPL/build logs were read. No guest or negative test ran, no RAKF profile changed, and no upstream contact, merge or push occurred. No concrete new ordinary-user/no-ACEE route was found. Human security review is still required after rework.
