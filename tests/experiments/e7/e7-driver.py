@@ -41,6 +41,7 @@ def load(name, path):
 smoke = load("mvs_smoke", "/ose/scripts/lib/mvs-smoke.py")
 tso = load("tso_smoke", "/ose/scripts/lib/tso-smoke.py")
 jobs = load("e7_jobs", "/ose/tests/experiments/e7/jobs.py")
+prompts = load("e7_prompts", "/ose/tests/experiments/e7/prompts.py")
 
 # OSEXP7 counts as STARTED only on a message that an address space or job for it began.
 STARTED = re.compile(r"OSEXP7.*(\$HASP373|STARTED)|(\$HASP373|IEF403I|RAKF0010I|IEF695I).*OSEXP7")
@@ -70,18 +71,18 @@ def main():
     def started_since(mark):
         return [l for l in window(mark) if STARTED.search(l)]
 
-    replied = {}           # reply id -> console line of the IEF166D it answered
+    replied = {}           # console index of an answered IEF166D -> its line (R08-E7-1)
 
     def answer_prompts(mark):
         """A JCL command statement makes MVS ask the operator (observed, first run):
         'IEF166D REPLY Y/N TO EXECUTE/SUPPRESS COMMAND'. The experiment acts as a
-        careful operator and always replies N (suppress), once per reply id."""
-        for l in window(mark):
-            m = re.search(r"\*(\d+)\s+IEF166D", l)
-            if m and m.group(1) not in replied:
-                replied[m.group(1)] = l
-                h.send(f"/R {m.group(1)},N")
-                print(f"e7: operator prompt {m.group(1)} answered N (suppress)")
+        careful operator and always replies N (suppress), once per prompt
+        OCCURRENCE (console position): MVS reuses reply IDs (prompts.py)."""
+        window(mark)
+        for i, rid, line in prompts.new_prompts(h.console, mark, set(replied)):
+            replied[i] = line
+            h.send(f"/R {rid},N")
+            print(f"e7: operator prompt {rid} (console line {i}) answered N (suppress)")
 
     def wait_job(job, mark, timeout=300):
         rx = re.compile(rf"\$HASP39[56]\s+{re.escape(job)}\s")

@@ -44,6 +44,12 @@ Conflicting sources about 3.8j behavior → record both and ask for human review
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
+### EXP-007 rework after review — 2026-12-01 (coordinator)
+
+- **R08-E7-1.** `tests/experiments/e7/prompts.py` identifies each `IEF166D` by its console index. `e7-driver.py` answers each occurrence once, always with N. `test_e7_prompts.py` has 4 tests (a reused reply ID, the window start, non-prompt lines, each occurrence once); they pass, and the 8 E-5 tests still pass.
+- **R08-E7-2.** Identity audit A-10 separates the observed part (START of the fixed `IEFBR14` procedure `OSEXP7` under STCGROUP, which accessed nothing) from the hypothesis (user-chosen access through a procedure that accepts a program, library, exec or target). The note and T-13 already stated it this way; the note records the revision.
+- **Checks.** See the commit. No guest run.
+
 ### EXP-007 independent security review — 2026-12-01
 
 Reviewed `8e03533..d92ff65` on `review/OSE-008-EXP-007`: **changes requested**. The second run's saved result and console support the central observation: the internal-reader `/*$VS` card issued `S OSEXP7`, and the procedure started under the default STC account. The stop rule ran no further case or positive control after 7e. The driver answered the two observed `IEF166D` prompts with N. The exported evidence's password counts are zero, its raw-output trap and analyzer remove host raw output, and the five harness hashes and four cited evidence hashes match the note. No guest or negative test was run for this review.

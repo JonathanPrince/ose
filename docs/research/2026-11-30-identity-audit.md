@@ -299,5 +299,9 @@ OSE-008 experiment EXP-007 (`2026-12-01-exp007-unprivileged-start.md`) met this 
 - **Not effective (observed):** SVC 34 from an unauthorized program. JCL command statements (`// S …`) prompt the operator (`IEF166D`) and run only if the operator replies Y.
 - **For OSE:**
   - OSE must not assume that only operators can issue commands or start address spaces on default MVS/CE.
-  - The inventory of alternate access paths gains **A-10**: any UFS or data-set access a started procedure can perform, reachable by an ordinary user through UD-5. It is open on default MVS/CE, with restriction by a site through JES2 internal-reader command authority and a non-default STC identity.
+  - The inventory of alternate access paths gains **A-10**, in two parts:
+    - **Observed:** an ordinary user can START a procedure that is already in the PROCLIB concatenation, and it runs under the default STC account (STCGROUP). In EXP-007 that was the fixed procedure `OSEXP7`, which runs only `IEFBR14`. It accessed nothing.
+    - **Hypothesis, not tested:** that this reaches UFS or data-set access of the user's choosing. That needs a shipped procedure that accepts a user-selected program, library, exec or access target as a start parameter, or that does something useful to the user unprompted. No such procedure has been identified or tried.
+
+    A site can restrict it through JES2 internal-reader command authority and a non-default STC identity.
   - Threat model T-13 records it. PM-B in the OSE-008 audit should cite it when OSE-008 is next revised.
