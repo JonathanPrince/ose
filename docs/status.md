@@ -47,7 +47,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
 | OSE-007 | RAKF/SSI identity audit | MERGED (ed18270; VERIFIED r9 0d42421; human security review accepted; M-5 chosen; partial-card case open until NEG-PL-05d) | high | coordinator |
-| OSE-008 | Execution model and runtime audit | CLAIMED (2026-12-01, baseline b4e90f1) | high | coordinator |
+| OSE-008 | Execution model and runtime audit | IMPLEMENTED (2026-12-01; independent high-tier review next; human: X-6 conflict, EXP-007 approval) | high | coordinator |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
@@ -432,3 +432,7 @@ The human chose M-5, an OSE user SVC as the only way in, for unforgeable caller 
 ## OSE-007 merged — 2026-12-01
 
 The human accepted the security review and instructed the merge. OSE-007 merged to `main` (ed18270). Documents only: identity audit, threat model draft, negative test plan. Open items stay with the human: the authorized resource manager, experiments E-1 and E-5, the NEG-PL baseline (including NEG-PL-05d (i)), and OSE-017 scheduling (branch `plan/OSE-017-identity-svc-design`, not merged). Not pushed. Next: OSE-008.
+
+## OSE-008 implemented — 2026-12-01
+
+Source audit at the pins, no guest run. MVS 3.8j at the pin has no cross-memory services and no address-space create service; new address spaces come only from START, TSO logon or a JES2 initiator. libc370 keeps per-thread state (errno, strtok, asctime) per TCB and per-process state per program invocation; three items are shared between threads without serialization (`inet_ntoa` buffer, socket error word, `@@IDCAMS` save areas). Process models: PM-A (TCB per process, shared address space) fails spec §3.1 for multiple users (no storage isolation, one identity per address space); PM-B (address space per process) isolates but needs an authorized launcher, because a started task runs as STC/STCGROUP with SVC244; PM-C (address space per user, TCBs per process) is proposed as the M2 starting point. Seven experiment designs (EXP-001..007), none run. For the human: a conflict between Sysgen's notes and OSE-007 M-8 on TSO SUBMIT identity (OSE-007 E-5 decides), and EXP-007, a negative test of whether an ordinary user can START a procedure. Documents only.
