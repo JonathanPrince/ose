@@ -47,7 +47,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
 | OSE-007 | RAKF/SSI identity audit | MERGED (ed18270; VERIFIED r9 0d42421; human security review accepted; M-5 chosen; partial-card case open until NEG-PL-05d) | high | coordinator |
-| OSE-008 | Execution model and runtime audit | IMPLEMENTED (r3 R08-8, R08-9 addressed in EXP-008; focused re-review next; human: EXP-007/EXP-008 approval) | high | coordinator |
+| OSE-008 | Execution model and runtime audit | IMPLEMENTED (r4 R08-10, R08-11 addressed in EXP-008; focused re-review next; human: EXP-008 approval) | high | coordinator |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
@@ -474,3 +474,13 @@ r3 (4626ce7) closed R08-7 and requested R08-8 and R08-9, both in EXP-008. MODESE
 ## OSE-008 independent review r4 — 2026-12-01
 
 Reviewed `0483590` on `review/OSE-008-r4`: **changes requested**. The MODESET source inventory and per-2 KB `LRA`/`ISK` method close R08-8 and R08-9. R08-10/P2: EXP-008 releases `PGFIX` after measuring storage keys, before the child accesses the block, and assumes runtime alignment from GETMAIN's `BNDRY=PAGE` flag. R08-11/P2: a refused S0C4 is counted without checking the SDWA program-interruption code, and `SDWAEC1` is used without establishing EC mode versus the BC-mode PSW. These can make the proposed isolation result non-decisive. No authorized code or guest run; see the card.
+
+## OSE-008 rework after review r4 — 2026-12-01
+
+r4 (05c8f44) closed R08-8 and R08-9 and requested R08-10 and R08-11 in EXP-008.
+- The page fix is now held through the tested accesses, and keys are measured again afterwards.
+- The returned range is checked rather than assumed aligned.
+- Which SDWA error PSW is valid, and the protection-exception interruption code, are calibrated before any refusal counts.
+- Setup failures are kept apart from isolation results.
+
+Documents only.

@@ -141,7 +141,7 @@ Designs are in `docs/research/experiments/`. All run in M2, on disposable leased
 | U-5 | ACEE location and key on MVS/CE (OSE-007 E-1); `ASXBPSWD` filled and readable | EXP-005 |
 | U-6 | Whether the running system shows any evidence of cross-memory facilities (read-only; no DAS instruction issued). It can find contrary evidence, not prove absence | EXP-006 |
 | U-7 | Whether an ordinary user can START a procedure through SVC 34 or a JCL command statement (negative; escalation if yes) | EXP-007 |
-| U-8 | Whether keys 9–15 can isolate tasks of one V=V address space | EXP-008: phase A settles the prerequisites from documentation (a supported pre-dispatch key mechanism, key validity, per-2 KB storage-key reads with `LRA` + `ISK`, observing the accessing PSW key); phase B measures, only if phase A succeeds, with a test-only authorized program and **human approval before it is built and before it runs** |
+| U-8 | Whether keys 9–15 can isolate tasks of one V=V address space | EXP-008: phase A settles the prerequisites from documentation (a supported pre-dispatch key mechanism, key validity, per-2 KB storage-key reads with `LRA` + `ISK` held under `PGFIX` through the accesses, observing the accessing PSW key, calibrating the SDWA error PSW and protection code); phase B measures, only if phase A succeeds, with a test-only authorized program and **human approval before it is built and before it runs** |
 | U-9 | TSO SUBMIT identity (X-6) | OSE-007 E-5 |
 
 ## X-9 What this means for OSE-010 (hypotheses)
@@ -194,3 +194,11 @@ Review r3 (`4626ce7`) closed R08-7 and found R08-8 and R08-9 in EXP-008.
   - `TCBPKF` is recorded only as context.
 
   Pages are obtained with `BNDRY=PAGE` so both 2 KB halves are measured. A permitted access with an unknown PSW key counts as not decisive.
+
+## Rework after review r4 — 2026-12-01
+
+Review r4 (`05c8f44`) closed R08-8 and R08-9 and found R08-10 and R08-11 in EXP-008.
+- **R08-10.** The page fix is now held from the first key reading through the last access. Keys and real addresses are measured again afterwards and must be unchanged. The returned `GETMAIN` range is checked rather than assumed aligned, and every intersecting 2 KB block is measured. A wrong allocation key, an incomplete measurement or a change between readings is a setup failure, not an isolation result.
+- **R08-11.** The new prerequisite P8-5 calibrates, with a fault of known cause, which SDWA error PSW is valid (`SDWACTL1`/`SDWAKEYA` BC-mode or `SDWAEC1`/`SDWAKEY1` EC-mode, `IHASDWA.macro:71-77, 148-162`), and which `SDWAICD1` value (`:188-191`) marks a protection exception. A refusal counts as isolation evidence only with that copy and code.
+
+X-8 U-8 is updated to match.

@@ -1,5 +1,5 @@
 # OSE-008 — Address-space/TCB mechanisms and C runtime audit
-Status: IMPLEMENTED (r3 findings R08-8, R08-9 addressed in EXP-008; focused re-review next; human: EXP-007/EXP-008 approval)
+Status: IMPLEMENTED (r4 findings R08-10, R08-11 addressed in EXP-008; focused re-review next; human: EXP-008 approval)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-004 (needs the toolchain facts)
 Owner: coordinator
@@ -77,6 +77,19 @@ Checks: independent top-level declaration sweep `python artifacts/evidence/revie
 Acceptance 1 is partially supported but overstates OS absence; 2 is incomplete; 3 contains unverified isolation and identity claims; 4 has designs with measurement, pass/fail and disposable cleanup, but EXP-006's absence oracle is too strong; 5 lists U-8 without an experiment. No guest or negative test ran, no profile changed, and no upstream contact, merge or push occurred. No password value is recorded here. Human decisions on authorized code and the X-6 conflict remain open.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check b4e90f1..cbdb604` RC 0. Scanner SHA-256 values match the card prefixes/suffixes. Changed-file password scan found zero literal-credential candidates in 248 added lines. `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox: **RC 0, 241 OK, 13 skips**, 531.082 s (`artifacts/evidence/review-ose-008-r1/host-tests.txt`, ignored local evidence).
+
+### Rework after review r4 — 2026-12-01 (coordinator)
+
+- **R08-10.**
+  - EXP-008 Phase B now holds `PGFIX` from the first `LRA`/`ISK` reading through the last access, and releases it with `PGFREE` only after a second reading. The real addresses and keys must be identical; P-5 residency stays open.
+  - The returned `GETMAIN` range is checked (the `BNDRY=PAGE` request flag at `GETMAIN.macro:122-123` is no proof of alignment), and every intersecting 2 KB block is measured.
+  - A wrong allocation key, an incomplete measurement or a change between readings is a setup failure, not an isolation result.
+- **R08-11.**
+  - The new P8-5 calibrates which error PSW is valid: `SDWACTL1`/`SDWAKEYA` (BC-mode) or `SDWAEC1`/`SDWAKEY1` (EC-mode).
+  - It also calibrates the protection-exception value of `SDWAICD1` (`IHASDWA.macro:71-77, 148-162, 188-191`), using a store of known PSW key into a page whose key was measured to differ.
+  - A refusal is decisive only with the calibrated copy and code; otherwise it is "refused, cause unknown".
+- **Sweep.** EXP-008's steps, outcomes and revisions, and U-8, were re-read. No other OSE-008 text cites SDWA fields, `PGFIX` timing or `BNDRY`.
+- **Checks.** See the commit. No authorized code was written; no guest ran.
 
 ### Rework after review r3 — 2026-12-01 (coordinator)
 
