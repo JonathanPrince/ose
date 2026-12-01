@@ -510,3 +510,6 @@ Review `review/OSE-008-r7` of `cd0abcd..1d73b29`: changes requested. R08-13 is c
 ## OSE-008 rework after review r7 — 2026-12-01
 
 r7 (45cb120) requested R08-14. EXP-008 now compares each SDWA copy's whole 2-byte code field (`SDWAINTA` or `SDWAINC1`) with its own calibrated value. Across copies it compares only the low byte of `SDWAINTA` with `SDWAICD1`, and only when the calibration showed that they correspond. Documents only.
+## OSE-008 r8 independent review — 2026-12-01
+
+Review `review/OSE-008-r8` of `45cb120..2314b27`: changes requested. R08-14's field widths and within-copy comparison are corrected. R08-15: P8-5's conditional cross-copy rule conflicts with later “same code,” “codes differ” and “one consistent code” requirements; an older EC-only revision line remains unmarked. Repo and diff checks RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.

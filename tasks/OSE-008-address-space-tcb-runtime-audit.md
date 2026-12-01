@@ -53,6 +53,14 @@ Conflicting sources about 3.8j behavior → record both and ask for human review
 - **Usage/cost if available:** not measured.
 ## Independent review and gate result
 
+### Round r8 — 2026-12-01, focused independent source review
+
+Reviewed `45cb120..2314b27` on `review/OSE-008-r8`: **changes requested**. The first part of R08-14 is closed: pinned `IHASDWA.macro:81-82,187-191` defines `SDWAINTA` as two bytes and `SDWAINC1` as the two-byte EC overlay containing `SDWAICD1`; EXP-008 now compares a refusal with its selected copy's own calibrated two-byte field. The low-byte cross-copy comparison is conditional on both calibration faults showing correspondence.
+
+- **R08-15/P2 — the two-copy decisive rule contradicts the conditional comparison.** `docs/research/experiments/EXP-008-task-key-isolation.md:25,43-44` allows both copies to remain valid when their codes differ across copies, provided each field matches its own calibration and the low-byte correspondence was not established. The same P8-5 row then says “Both pairs must give the same code” and “the codes differ: the calibration has failed”; the decisive list requires “one consistent code.” Those statements can reject the allowed case or lead different implementers to count it differently. State consistency **within each copy across both calibration faults**, and say explicitly whether differing BC/EC calibrated values invalidate the two-copy case. Also mark the older EC-only statement in the EXP-008 revision at `:66` superseded, as r7 requested.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 45cb120..2314b27` RC 0. Pinned maclib370 at `e85286a7` was read. Documents only; no authorized code, guest run, negative test, profile change, merge, push, or upstream contact.
+
 ### Round r7 — 2026-12-01, focused independent source review
 
 Reviewed `cd0abcd..1d73b29` on `review/OSE-008-r7`: **changes requested**. The active P8-5 calibration, step 3, step 5, and decisive store/fetch conditions now obtain the interruption code from the selected SDWA copy, and record both raw fields. The r4 audit statement has an explicit superseded marker. R08-13 is closed for a single valid copy.
