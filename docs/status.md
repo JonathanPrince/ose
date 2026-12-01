@@ -49,13 +49,18 @@ Merged to main after independent review (2026-11-26):
 | OSE-007 | RAKF/SSI identity audit | MERGED (ed18270; VERIFIED r9 0d42421; human security review accepted; M-5 chosen; partial-card case open until NEG-PL-05d) | high | coordinator |
 | OSE-008 | Execution model and runtime audit | MERGED (1483b0c; VERIFIED r9; EXP-007 merged 96b641b, UD-5 upstream issue) | high | coordinator |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
-| OSE-010 | M0b OSE gate review | CLAIMED (2026-12-01, baseline 632da32) | high and human | coordinator |
+| OSE-010 | M0b OSE gate review | IMPLEMENTED (2026-12-01; re-run evidence, §10 answers, ADRs 0009–0011 Proposed, M1 cards OSE-101..105; independent review, then human M0b decision) | high and human | coordinator |
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
 | OSE-012 | C subset and libc POSIX inventory | MERGED (VERIFIED, static inventory and compile probes) | economy, standard review | — |
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
+| OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | BACKLOG (proposed by OSE-010; after human M0b acceptance) | standard | — |
+| OSE-102 | POSIX file layer over libufs (single-user lab) | BACKLOG (proposed by OSE-010; after human M0b acceptance) | standard | — |
+| OSE-103 | External commands: immutable path-to-module registry and LINK (single-user lab) | BACKLOG (proposed by OSE-010; after human M0b acceptance) | standard | — |
+| OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (proposed by OSE-010; after human M0b acceptance) | standard | — |
+| OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | BACKLOG (proposed by OSE-010; after human M0b acceptance) | standard | — |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
@@ -616,3 +621,14 @@ Review `review/OSE-017-r2` of `71a1ade..ac37f2c`: VERIFIED for the proposed card
 ## OSE-008 UD-5 cross-reference — 2026-12-01
 
 At the human's instruction ("accept the UD-5 reference"), the execution-model audit's X-1 START row, PM-B, X-5, U-7 and X-9 item 2 now carry update markers. They point to EXP-007, identity audit UD-5 and threat model T-13: ordinary users can START a procedure through a `/*$VS` card on the internal reader. The human accepted it without a separate review round; the referenced findings were independently verified. Documents only.
+
+## OSE-010 implemented — 2026-12-01
+
+The M0b gate review is drafted on `task/OSE-010-m0-gate` for independent review and the human's decision.
+- **Re-run evidence:** host suite 241 OK on `main`; the UFSD guest suite T001–T008 PASS on a new disposable volume (run 20261201T205125Z-16780); the E-5 and EXP-007 guest runs from the same day.
+- **Assessment:** UFSD row met; identity and execution rows met as **feasibility** results, with the open items listed in the card.
+- **Spec §10 questions:** all seven answered with evidence.
+- **Proposed ADRs:** 0009 (single-user PM-C lab first; the shell runs authorized through SVC 244 in the lab, because libufs requires it; multi-user gated by M2 and M3), 0010 (keep UFSD; never trust its client-asserted identity; M-5 in front), 0011 (M-5; fail closed; no implementation while P-4..P-6 are open).
+- **M1 cards OSE-101..105:** shell skeleton, POSIX file layer, external-command registry, basic commands, M1 acceptance suite. All are single-user lab only and BACKLOG until the human accepts M0b.
+
+No security gate is waived. Documents only, apart from the guest re-run.

@@ -1,5 +1,5 @@
 # OSE-010 — M0 gate review and M1 task decomposition
-Status: CLAIMED (2026-12-01)
+Status: IMPLEMENTED (2026-12-01; independent review, then the human decides M0b and the ADRs)
 Milestone: M0b (OSE gate after M0a)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval), OSE-001 to OSE-009, OSE-011, OSE-012, OSE-013
 Owner: coordinator (integration owner); human maintainer decides
@@ -74,13 +74,28 @@ A gate item fails → M0 stays open. The human decides whether to waive it, and 
 | Identity approach | M-5 (human decision), design under OSE-017. No implementation approval while P-4..P-6 are open | Proposed ADR 0011 |
 
 ## Handoff
-- Changed files / commits:
-- Commands run, RC, evidence paths:
-- Tests not run and why:
-- Decisions / ADRs:
-- Known defects / blockers:
-- Next action:
-- Usage/cost if available:
+- **Changed files / commits:**
+  - this card (gate review);
+  - `docs/adr/0009`, `0010`, `0011` (Proposed) and the ADR index;
+  - `tasks/OSE-101..105` (M1 cards, BACKLOG);
+  - `docs/status.md`, `tasks/usage.jsonl`.
+- **Commands run, RC, evidence paths:** see "Evidence re-run for this review" above.
+- **Tests not run and why:**
+  - NEG-* security tests: their own approvals; not part of the gate;
+  - EXP-001..006 and EXP-008: M2;
+  - E-1 (TSO part, keys) and E-3.
+- **Decisions / ADRs:** for the human:
+  1. Does M0b pass, given that the identity and execution rows are met as feasibility results with the open items listed?
+  2. Accept or change ADRs 0009, 0010 and 0011. In particular, does the lab shell run authorized through SVC 244 (ADR 0009 decision 2)?
+  3. Should the spec §2 RAKF row be amended to v2.1.0 (Sysgen installs v2.1.0)? This is proposed; spec amendments are the human's.
+  4. Release the M1 cards to READY.
+- **Known defects / blockers:**
+  - UFSD session leak, G-6, G-15;
+  - libc370 G-5..G-7 and the `signal()` NULL store;
+  - UD-1..UD-5 (upstream);
+  - P-4..P-6 unresolved.
+- **Next action:** independent high-tier review of `632da32..HEAD`; then the human's M0b decision.
+- **Usage/cost if available:** not measured.
 ## Independent review and gate result
 
 ### Scheduling amendment — 2026-11-27
