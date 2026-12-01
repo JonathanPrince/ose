@@ -53,6 +53,14 @@ Conflicting sources about 3.8j behavior → record both and ask for human review
 - **Usage/cost if available:** not measured.
 ## Independent review and gate result
 
+### Round r5 — 2026-12-01, focused independent source review
+
+Reviewed `05c8f44..9c2c37b` on `review/OSE-008-r5`: **changes requested**. R08-10 is closed as a conditional experiment design: the revised steps hold `PGFIX` across both key readings and accesses, measure every intersecting 2 KB block, compare real addresses and keys afterward, and classify a mismatch as setup failure. Pinned `GETMAIN.macro:122-123` only sets the `BNDRY=PAGE` request bit, so checking the returned range is appropriate. R08-11 is partly closed: the design now records both SDWA error-PSW copies and `SDWAICD1` (`IHASDWA.macro:71-77,148-162,187-191`) and does not count an uncalibrated refusal as isolation.
+
+- **R08-12/P2 — the calibration's independent key and cause are unspecified.** `docs/research/experiments/EXP-008-task-key-isolation.md:25,32,42-48` selects the valid SDWA copy by equality with a “known PSW key” and takes a differing-key store's `SDWAICD1` as the protection code. P8-4 says `TCBPKF` is not the PSW key and leaves child `IPK` unresolved. The design must say how the calibration key is established independently of the SDWA copies and what happens if both copies match or neither matches. It must also verify that the deliberate fault is a key-protection exception, rather than assigning that meaning to any code it happens to record. Otherwise a later refusal with the same unrelated code can be counted as isolation.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 05c8f44..9c2c37b` RC 0. The changed files are documents and records only. No authorized code, guest run, negative test, profile change, merge, push, or upstream contact. No password value was added.
+
 ### Round r2 — 2026-12-01, focused independent source review
 
 Reviewed `46567ab..5b1cdee` on `review/OSE-008-r2`: **changes requested**. R08-1..6 are closed in the audit and associated notes: macro absence and exclusivity are conditional, the libc370 inventory includes the previously missing families, separate module copies remain conditional on EXP-003, PM-B includes PROD and partial-card cases, U-8 has a design, and the unsupported C99 wording is gone. The four-category sweep was read across the full execution-model note and changed experiment notes. The new design needs correction:

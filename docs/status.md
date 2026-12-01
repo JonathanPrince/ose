@@ -484,3 +484,6 @@ r4 (05c8f44) closed R08-8 and R08-9 and requested R08-10 and R08-11 in EXP-008.
 - Setup failures are kept apart from isolation results.
 
 Documents only.
+## OSE-008 r5 independent review — 2026-12-01
+
+Review `review/OSE-008-r5` of `05c8f44..9c2c37b`: changes requested. R08-10 is closed; R08-11 now records both SDWA error-PSW copies and interruption code, but R08-12 remains: the calibration does not establish its PSW key or protection cause independently, and does not define ambiguous SDWA-copy handling. See the OSE-008 card. `check_repo.py` and range `diff --check` RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.
