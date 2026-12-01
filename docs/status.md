@@ -408,3 +408,9 @@ Reviewed `99d91fc` on `review/OSE-007-r7`: **changes requested**. The current au
 ## OSE-007 rework after review r7 — 2026-12-01
 
 r7 (d2bd645) requested R07-10. Nine dated status and card entries that stated a since-corrected PROD rule as fact now carry an inline "Superseded 2026-12-01" marker pointing to identity audit UD-4 and M-8: the two cited, plus seven found by a whole-repository sweep. Their original text is kept. Documents only.
+
+## OSE-007 focused independent review r8 — 2026-12-01
+
+Reviewed `6da5899` on `review/OSE-007-r8`: **changes requested**. The nine status/card author entries all carry superseded markers, and reviewer findings quoting old wording were excluded. R07-11/P3 remains in the whole-repository scan: coordinator usage notes for attempts 3 and 4 retain the old three-way classification and the `PASSWORD=`-only PROD outcome without correction. Mark those historical notes superseded or append keyed corrections while retaining both attempt records. No new concrete ordinary-user/no-ACEE route found. No guest or negative test ran; human security review remains required after rework.
+
+`check_repo.py` and the author-range `git diff --check` RC 0. The changed-file scan found no added password value. Host suite with Git Bash on PATH, outside the sandbox: RC 0, 241 OK, 13 skips. No profile change, upstream contact, merge or push.

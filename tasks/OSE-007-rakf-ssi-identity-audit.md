@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: IMPLEMENTED (r7 finding R07-10 addressed: superseded history marked; focused re-review, then human security review; human decision needed on authorized code for a trusted entry)
+Status: REVIEW (independent r8 changes requested; human security review remains required)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -235,6 +235,16 @@ Checks: `python scripts/check_repo.py` RC 0; `git diff --check 20519dd..99d91fc`
 
   Each now carries an inline *[Superseded 2026-12-01 …]* marker pointing to UD-4 and M-8. The original text is kept, following the convention to append rather than rewrite. Reviewer findings that quote the old wording are review records and stay unchanged. The current audit, threat model and plan were already closed by r7.
 - **Checks.** `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; no password values added. No guest run.
+
+### Round r8 — 2026-12-01, focused independent high-tier review
+
+**Changes requested** for `6da5899` against `d2bd645`. All nine dated author entries in `docs/status.md` and this card that assert a since-corrected PROD or partial-card rule now carry an inline superseded marker. Reviewer findings that quote old wording were excluded as requested. The current audit, threat model and security plan still keep partial cards unresolved. One dated author entry elsewhere in the tracked repository remains:
+
+- **R07-11/P3 — the usage ledger still carries old author classifications.** `tasks/usage.jsonl:80`, the coordinator's attempt-4 note, ends its partial-card classification with `PASSWORD-only=PROD` and has no superseded qualifier. The attempt-3 note at `:78` gives the earlier three-way shorthand “explicit creds / eligible SUBMIT / PROD” without the later partial-card qualification. These are author statements, not excluded reviewer findings. Keep the historical attempts and metrics intact, but mark those notes superseded by the current M-8 classification, or append explicit corrections keyed to both attempts. This closes the repository-wide record without altering the evidence of what the coordinator reported then.
+
+No concrete ordinary-user route to an address space without an ACEE was found in this document review. No guest or negative test ran; no profile change, upstream contact, merge or push. Human security review remains required after rework.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check d2bd645..6da5899` RC 0. A changed-file scan found no added password value. `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox: **RC 0, 241 OK, 13 skips**, 451.915 s (`artifacts/evidence/review-ose-007-r8/host-tests.txt`, ignored local evidence).
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
