@@ -612,3 +612,7 @@ Documents only.
 ## OSE-017 proposed card focused review r2 — 2026-12-01
 
 Review `review/OSE-017-r2` of `71a1ade..ac37f2c`: VERIFIED for the proposed card. R17-1..3 are closed: UD-5/T-13 and untrusted START enter the design and tests, E-2 is a separately approved negative test, and unresolved P-4..P-6 block SVC implementation approval. The card was checked across the merge; this status file differs from `main` only in OSE-017 entries. Repo and diff checks RC 0. No SVC design or code was approved, and no guest run, merge or push occurred.
+
+## OSE-008 UD-5 cross-reference — 2026-12-01
+
+At the human's instruction ("accept the UD-5 reference"), the execution-model audit's X-1 START row, PM-B, X-5, U-7 and X-9 item 2 now carry update markers. They point to EXP-007, identity audit UD-5 and threat model T-13: ordinary users can START a procedure through a `/*$VS` card on the internal reader. The human accepted it without a separate review round; the referenced findings were independently verified. Documents only.
