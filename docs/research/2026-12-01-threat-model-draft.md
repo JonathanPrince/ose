@@ -13,7 +13,7 @@ Task: OSE-007 (acceptance 5). Status: **draft**. Nothing here is accepted archit
 **Holders of full system control:** members of a group with FACILITY SVC244 READ, by default ADMIN, STARTED, STCGROUP and UFSROOT (UD-3). This is an upstream property. OSE cannot protect anything from these users, so the model treats them as administrators.
 
 **Untrusted:**
-- ordinary RAKF users, such as group USER, PRDGROUP, and the PROD jobs that run without `USER=` (UD-4);
+- ordinary RAKF users, such as group USER, and PRDGROUP: the PROD jobs whose cards name neither `USER=` nor `PASSWORD=` (UD-4). How a `PASSWORD=`-only card runs is unresolved (UD-4, M-8);
 - every program they run, including OSE user-level code;
 - request contents.
 

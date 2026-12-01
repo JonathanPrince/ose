@@ -46,7 +46,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-004 | CC/370 + MBT hello | MERGED (VERIFIED; host and guest parts) | standard | coordinator |
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
-| OSE-007 | RAKF/SSI identity audit | IMPLEMENTED (r5 M-8 confidence wording addressed; focused re-review, then human security review; human decision on authorized trusted entry needed) | high | coordinator |
+| OSE-007 | RAKF/SSI identity audit | IMPLEMENTED (r6 R07-9 addressed by full sweep; focused re-review, then human security review; human decision on authorized trusted entry needed) | high | coordinator |
 | OSE-008 | Execution model and runtime audit | BACKLOG (M0b; waits for M0a/014) | high | — |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
@@ -394,3 +394,7 @@ r5 (446acfb): M-8 no longer states the `PASSWORD=`-only PROD outcome as settled,
 Reviewed `8f29bb3` on `review/OSE-007-r6`: **changes requested**. The three edited M-8 statements now preserve the partial-card hypothesis. R07-9/P2 remains elsewhere: UD-4, M-4 and A-7 in the audit, the threat-model actor list, and the security plan's Batch default row call jobs “without `USER=`” PROD/PRDGROUP without excluding `PASSWORD=`-only cards. Narrow those claims or qualify the partial-card case. No new ordinary-user/no-ACEE route found. No guest or negative test ran; human security review remains required after rework.
 
 `check_repo.py` and the author-range `git diff --check` RC 0. The changed-file scan found no added password value. Host suite with Git Bash on PATH, outside the sandbox: RC 0, 241 OK, 13 skips. No profile change, upstream contact, merge or push.
+
+## OSE-007 rework after review r6 — 2026-12-01
+
+r6 (20519dd) requested R07-9. Every "without `USER=` → PROD" statement in the audit, threat model and plan now says "a card that names neither `USER=` nor `PASSWORD=`": the five cited lines and four more found by a full sweep. UD-4 now names the open case: if job initiation skips RACINIT for a `PASSWORD=`-only card, that job would have no ACEE and pass SVC244. It is not excluded, NEG-PL-05d (i) settles it, and that outcome is a private escalation. Documents only.

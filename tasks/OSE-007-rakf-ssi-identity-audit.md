@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: REVIEW (independent r6 changes requested; human security review remains required)
+Status: IMPLEMENTED (r6 finding R07-9 addressed by a full sweep; focused re-review, then human security review; human decision needed on authorized code for a trusted entry)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -204,6 +204,16 @@ Checks: `python scripts/check_repo.py` RC 0; `git diff --check 5718584..3f2df3e`
 No concrete ordinary-user route to an address space without an ACEE was found in this document review. No guest or negative test ran; no profile change, upstream contact, merge or push. Human security review remains required after rework.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check 446acfb..8f29bb3` RC 0. A changed-file scan found no added password value. `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox: **RC 0, 241 OK, 13 skips**, 435.868 s (`artifacts/evidence/review-ose-007-r6/host-tests.txt`, ignored local evidence).
+
+### Rework after review r6 — 2026-12-01 (coordinator)
+
+- **R07-9 ("without `USER=`" implies the partial-card outcome).** This time every statement of the claim was swept across the audit, the threat model and the plan, not only the lines cited. Changes:
+  - **Cited lines.** Audit 95 (UD-4), 144 (M-4) and 260 (A-7), threat model 16, and plan 16 now say "a card that names neither `USER=` nor `PASSWORD=`" and mark the `PASSWORD=`-only case as unresolved.
+  - **Found by the sweep.** Audit 188 (M-8) and 246 (E-5), and plan 35 and 36 (NEG-PL-05a/b), were narrowed the same way.
+  - **UD-4.** It now states the consequence openly. Whether job initiation calls RACINIT for a `PASSWORD=`-only card is unverified. If it did not, that job would have no ACEE and would pass SVC244. Nothing points to this, but it is not excluded. NEG-PL-05d (i) settles it, and the plan now says to stop and report privately if it happens.
+
+  The "batch PROD" summaries (threat model T-9, status, card) name the A-7 path and make no claim about partial cards; they are unchanged.
+- **Checks.** `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; no password values added; sweep `grep "without .USER="` over the three documents leaves only the hypothesis bullet in M-8. UD-3 classification also qualified. No guest run.
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
