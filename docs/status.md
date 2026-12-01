@@ -47,7 +47,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
 | OSE-007 | RAKF/SSI identity audit | MERGED (ed18270; VERIFIED r9 0d42421; human security review accepted; M-5 chosen; partial-card case open until NEG-PL-05d) | high | coordinator |
-| OSE-008 | Execution model and runtime audit | IMPLEMENTED (r2 R08-7 addressed: EXP-008 redesigned as gated phases; focused re-review next; human: EXP-007/EXP-008 approval) | high | coordinator |
+| OSE-008 | Execution model and runtime audit | IMPLEMENTED (r3 R08-8, R08-9 addressed in EXP-008; focused re-review next; human: EXP-007/EXP-008 approval) | high | coordinator |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
@@ -466,3 +466,7 @@ r2 (ba9a486) closed R08-1..6 and requested R08-7. EXP-008 no longer assumes a pr
 ## OSE-008 independent review r3 — 2026-12-01
 
 Reviewed `b17599c` on `review/OSE-008-r3`: **changes requested**. The unsupported ATTACH/ECB pre-dispatch assumption and `TCBPKF` patch are removed (R08-7 closed). R08-8/P2: the no-MODESET-key-operand claim overlooks `KEYADDR=`, which loads a byte and issues `SPKA` for the current PSW key. R08-9/P2: the proposed `ISK/ISKE` measurement needs `LRA` plus `ISK` per real 2 KB block and a separate way to observe each child's execution key; `ISKE` is not a suitable 2 KB oracle. No authorized code or guest run; see the card.
+
+## OSE-008 rework after review r3 — 2026-12-01
+
+r3 (4626ce7) closed R08-7 and requested R08-8 and R08-9, both in EXP-008. MODESET's `KEYADDR=` and `EXTKEY=` paths are now covered: they switch the current PSW key with `SPKA` but assign no task key. Storage keys are read per 2 KB block with `LRA` + `ISK` under `PGFIX`, never `ISKE`. The accessing PSW key is a separate prerequisite (SDWA PSW for refused accesses, `IPK` if available for permitted ones), and a result without it is marked not decisive. Documents only.

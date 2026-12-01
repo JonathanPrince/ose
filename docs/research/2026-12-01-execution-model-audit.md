@@ -82,7 +82,7 @@ Three candidates. None is claimed to work; each states what decides it.
 ### PM-A Process = TCB, many users' processes in one OSE address space
 
 - **Creation.** ATTACH of a trusted driver that LINKs the program's load module. Unauthorized.
-- **Isolation.** None expected for storage. Unauthorized code can only ATTACH with `KEY=PROP` (`KEY=ZERO` is the other option, `ATTACH.macro:78-79`), so its subtasks are expected to inherit its key (`TCBPKF`, `IKJTCB.macro:158`). One task could then read and write every other task's private storage, including its C stack and heap. Hypothesis; EXP-003 step 4 tests it. No ATTACH or MODESET operand in maclib370 assigns a key from 9 to 15 (`ATTACH.macro:78-79`; `MODESET.macro:30`). Whether MVS/CE has any supported way to give a V=V task such a key, and whether such keys are usable there, are open prerequisites (EXP-008 phase A).
+- **Isolation.** None expected for storage. Unauthorized code can only ATTACH with `KEY=PROP` (`KEY=ZERO` is the other option, `ATTACH.macro:78-79`), so its subtasks are expected to inherit its key (`TCBPKF`, `IKJTCB.macro:158`). One task could then read and write every other task's private storage, including its C stack and heap. Hypothesis; EXP-003 step 4 tests it. No ATTACH operand in maclib370 gives a new task a key from 9 to 15 (`ATTACH.macro:78-79`). MODESET's `KEYADDR=` and `EXTKEY=` paths can switch the **current PSW key** with `SPKA` (`MODESET.macro:117-159, 209-248`), but they assign no task key before first dispatch. Whether MVS/CE has any supported way to give a V=V task such a key, and whether such keys are usable there, are open prerequisites (EXP-008 phase A).
 - **Storage key behaviour.** Expected: key 8 for every problem-state task; LSQA, SWA and the ACEE in key 0. The ACEE is in subpool 255 by RAKF's source (OSE-007); the keys themselves are hypotheses (EXP-005).
 - **Cleanup.** RTM ends a failing subtask; the parent sees `TCBCMP` and its end-of-task ECB. What is freed for an abended subtask, and what stays with the parent (shared subpool 0, ENQs, open DCBs), is EXP-004.
 - **Disconnect.** All processes die with the address space.
@@ -141,7 +141,7 @@ Designs are in `docs/research/experiments/`. All run in M2, on disposable leased
 | U-5 | ACEE location and key on MVS/CE (OSE-007 E-1); `ASXBPSWD` filled and readable | EXP-005 |
 | U-6 | Whether the running system shows any evidence of cross-memory facilities (read-only; no DAS instruction issued). It can find contrary evidence, not prove absence | EXP-006 |
 | U-7 | Whether an ordinary user can START a procedure through SVC 34 or a JCL command statement (negative; escalation if yes) | EXP-007 |
-| U-8 | Whether keys 9–15 can isolate tasks of one V=V address space | EXP-008: phase A settles the prerequisites from documentation (a supported pre-dispatch key mechanism, key validity, a way to read keys); phase B measures, only if phase A succeeds, with a test-only authorized program and **human approval before it is built and before it runs** |
+| U-8 | Whether keys 9–15 can isolate tasks of one V=V address space | EXP-008: phase A settles the prerequisites from documentation (a supported pre-dispatch key mechanism, key validity, per-2 KB storage-key reads with `LRA` + `ISK`, observing the accessing PSW key); phase B measures, only if phase A succeeds, with a test-only authorized program and **human approval before it is built and before it runs** |
 | U-9 | TSO SUBMIT identity (X-6) | OSE-007 E-5 |
 
 ## X-9 What this means for OSE-010 (hypotheses)
@@ -179,7 +179,18 @@ The status entry of 2026-12-01 states the macro finding as an OS fact, so it get
 Review r2 (`ba9a486`) closed R08-1..6 and found R08-7: EXP-008 assumed that an ATTACH ECB lets the driver change a child's `TCBPKF` before dispatch, and it treated access success as a measurement of a block's key. The pinned macros support neither.
 
 - EXP-008 is redesigned. Phase A settles prerequisites P8-1..P8-3 from documentation, with no code. Phase B runs only if phase A documents a supported mechanism. It uses only that mechanism, never patches a control block, reads keys with ISK/ISKE in a gated authorized helper, and records accesses only as permitted or refused.
-- PM-A's isolation bullet no longer says that "authorized ATTACH operands" could set keys. No ATTACH or MODESET operand in maclib370 assigns a key from 9 to 15.
+- PM-A's isolation bullet no longer says that "authorized ATTACH operands" could set keys. No ATTACH or MODESET operand in maclib370 assigns a key from 9 to 15. *[Superseded 2026-12-01 (R08-8): MODESET `KEYADDR=`/`EXTKEY=` switch the current PSW key with `SPKA`; no operand assigns a new task's key. Current: PM-A isolation bullet, EXP-008.]*
 - X-8 U-8 describes the two phases.
 
 The r2 review notes that the 62 count is of declaration occurrences, including inactive `#if` branches, not of distinct live objects. X-3's method paragraph already says both branches are counted. Its "62 … objects" wording is clarified below.
+
+## Rework after review r3 — 2026-12-01
+
+Review r3 (`4626ce7`) closed R08-7 and found R08-8 and R08-9 in EXP-008.
+- **R08-8.** MODESET's `KEYADDR=` path (`MODESET.macro:209-248, 341-342`) and `EXTKEY=` path (`:117-159`) issue `SPKA`, so they change the current PSW key. EXP-008, PM-A and U-8 now say exactly that: these paths switch the PSW key of running code, but assign no task key before first dispatch. They are part of phase A's inventory, and phase A also records whether a PSW-key switch around code regions is worth a separate evaluation. The r2 rework line above carries a superseded marker.
+- **R08-9.** Storage keys are read per 2 KB block with `LRA` then `ISK` under `PGFIX`, as the pinned dump code does (`AMDSADM2.macro:2411-2423`), and never with `ISKE`. The accessing PSW key is a separate prerequisite, P8-4:
+  - for a refused access, it comes from `SDWAEC1`;
+  - for a permitted access, it comes from `IPK`, if a problem-state child may issue it;
+  - `TCBPKF` is recorded only as context.
+
+  Pages are obtained with `BNDRY=PAGE` so both 2 KB halves are measured. A permitted access with an unknown PSW key counts as not decisive.
