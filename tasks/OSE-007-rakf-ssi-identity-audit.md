@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: IMPLEMENTED (r5 finding on M-8 confidence addressed; focused re-review, then human security review; human decision needed on authorized code for a trusted entry)
+Status: REVIEW (independent r6 changes requested; human security review remains required)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -194,6 +194,16 @@ Checks: `python scripts/check_repo.py` RC 0; `git diff --check 5718584..3f2df3e`
     - hypothesis: all partial cards, and the `finalize.jcl:139` reading;
     - not observed: the exit at runtime.
 - **Checks.** `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; no password values added. No guest run.
+
+### Round r6 — 2026-12-01, focused independent high-tier review
+
+**Changes requested** for `8f29bb3` against `446acfb`. The edited M-8 no-identity bullet (`:210`) and subversion bullet (`:221`) now mark the `PASSWORD=`-only PROD outcome as a hypothesis. The confidence block (`:214-217`) separates documented, hypothetical and unobserved claims. The author diff otherwise updates only the handoff and status. A scan of the full audit, threat model and security plan found one remaining class of unqualified statements:
+
+- **R07-9/P2 — “without `USER=`” still implies the partial-card outcome is settled.** `docs/research/2026-11-30-identity-audit.md:95,144,260`, `docs/research/2026-12-01-threat-model-draft.md:16` and `tests/security/PLAN.md:16` state or label jobs without `USER=` as PROD/PRDGROUP. The phrase includes a `PASSWORD=`-only card, whose JES2-to-RACINIT handling M-8 now correctly marks as a hypothesis. Narrow these statements to a card with neither credential keyword and no exit-supplied identity, or explicitly qualify the partial-card case. This matters particularly in UD-4 and M-4, where the PROD premise supports the argument that ordinary batch users cannot reach a no-ACEE address space.
+
+No concrete ordinary-user route to an address space without an ACEE was found in this document review. No guest or negative test ran; no profile change, upstream contact, merge or push. Human security review remains required after rework.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 446acfb..8f29bb3` RC 0. A changed-file scan found no added password value. `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox: **RC 0, 241 OK, 13 skips**, 435.868 s (`artifacts/evidence/review-ose-007-r6/host-tests.txt`, ignored local evidence).
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.

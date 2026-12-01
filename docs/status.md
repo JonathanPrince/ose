@@ -388,3 +388,9 @@ Reviewed `3f2df3e` on `review/OSE-007-r5`: **changes requested**. NEG-PL-05d clo
 ## OSE-007 rework after review r5 — 2026-12-01
 
 r5 (446acfb): M-8 no longer states the `PASSWORD=`-only PROD outcome as settled, and its confidence label is now split per case (documented, hypothesis, not observed). Documents only. Next: focused re-review, then human security review.
+
+## OSE-007 focused independent review r6 — 2026-12-01
+
+Reviewed `8f29bb3` on `review/OSE-007-r6`: **changes requested**. The three edited M-8 statements now preserve the partial-card hypothesis. R07-9/P2 remains elsewhere: UD-4, M-4 and A-7 in the audit, the threat-model actor list, and the security plan's Batch default row call jobs “without `USER=`” PROD/PRDGROUP without excluding `PASSWORD=`-only cards. Narrow those claims or qualify the partial-card case. No new ordinary-user/no-ACEE route found. No guest or negative test ran; human security review remains required after rework.
+
+`check_repo.py` and the author-range `git diff --check` RC 0. The changed-file scan found no added password value. Host suite with Git Bash on PATH, outside the sandbox: RC 0, 241 OK, 13 skips. No profile change, upstream contact, merge or push.
