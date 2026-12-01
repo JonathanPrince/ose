@@ -472,3 +472,12 @@ The human approved the merge of the verified E-5 work (review 3834ab9). It is me
 - the cross-memory qualification.
 
 The disposable volumes were removed by the reviewer. Not pushed.
+
+## OSE-008 EXP-007 run; escalation UD-5 recorded as an upstream issue — 2026-12-01
+
+The human approved EXP-007. Two runs on disposable volumes; harness `tests/experiments/e7/`; branch `exp/OSE-008-EXP-007-unprivileged-start`.
+- **Case 7e started the test procedure:** an ordinary user's job wrote a JES2 command card (`/*$VS,'S OSEXP7'`) to the internal reader. It ran as a started task under the default STC account, whose group holds SVC 244 and `DATASET * ALTER`.
+- **The other cases did not:** SVC 34 from an unauthorized program, JCL command statements (they prompt the operator, answered N), and the card after the JOB statement.
+- **Handling:** the escalation trigger was met, so the coordinator stopped and reported privately. The human decided to record it as an upstream issue: identity audit UD-5, threat model T-13, note `docs/research/2026-12-01-exp007-unprivileged-start.md`, with an issue summary for the human to send. Nothing was published outside the repository.
+- **Not tested:** other commands, and code execution through a started procedure.
+- **Hygiene:** no password appears in the exported output. The volumes are kept for inspection. Needs independent review before merge.

@@ -284,3 +284,20 @@ The human approved E-5 and asked for its results to be carried into this audit. 
 **Also qualified in this round (human request):** the control-block table's "Cross-memory services | absent" row and M-7's evidence. Both now carry a *[Qualified 2026-12-01 (OSE-008 review R08-1)]* marker: the macros are not in maclib370, and OS-level absence is a hypothesis.
 
 The statements above carry inline *[Updated 2026-12-01 (E-5) …]* markers; their original wording is kept.
+
+## UD-5 — Ordinary users can issue operator commands through the internal reader (observed, 2026-12-01)
+
+OSE-008 experiment EXP-007 (`2026-12-01-exp007-unprivileged-start.md`) met this card's escalation trigger. The coordinator stopped and reported privately. **Human decision, 2026-12-01: record it as an upstream issue.** As with UD-1..UD-4, upstream reporting is the human's, OSE does not fix upstream defaults, and the audit continues with UD-5 as a property of the platform.
+
+- **Observed:** ordinary user MVSCE02 ran a batch job that wrote, through IEBGENER to `SYSOUT=(A,INTRDR)`, the JES2 command card `/*$VS,'S OSEXP7'` ahead of a JOB card. JES2 issued the command (`$HASP120 INTRDR $VS,'S OSEXP7'`), and the procedure started as a started task under RAKF's default STC account (`RAKF0010I … USING DEFAULT STC ACCOUNT`).
+- **Consequence (documented):** STCGROUP holds `FACILITY SVC244 READ` and `DATASET * ALTER` (`sysgen/profiles.conf:6, 38`), so whatever a started procedure runs has that authority.
+- **Not observed:**
+  - commands other than START;
+  - whether a shipped procedure lets the starter choose the program or exec it runs. That would give an ordinary user APF authorization through SVC 244, a full privilege escalation;
+  - TSO SUBMIT with the card first;
+  - the active JES2 internal-reader authority.
+- **Not effective (observed):** SVC 34 from an unauthorized program. JCL command statements (`// S …`) prompt the operator (`IEF166D`) and run only if the operator replies Y.
+- **For OSE:**
+  - OSE must not assume that only operators can issue commands or start address spaces on default MVS/CE.
+  - The inventory of alternate access paths gains **A-10**: any UFS or data-set access a started procedure can perform, reachable by an ordinary user through UD-5. It is open on default MVS/CE, with restriction by a site through JES2 internal-reader command authority and a non-default STC identity.
+  - Threat model T-13 records it. PM-B in the OSE-008 audit should cite it when OSE-008 is next revised.
