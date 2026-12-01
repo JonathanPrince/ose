@@ -53,6 +53,14 @@ Conflicting sources about 3.8j behavior → record both and ask for human review
 - **Usage/cost if available:** not measured.
 ## Independent review and gate result
 
+### Round r6 — 2026-12-01, focused independent source review
+
+Reviewed `c330353..4716efa` on `review/OSE-008-r6`: **changes requested**. R08-12 is closed for the calibration key and differential cause: pinned `MODESET.macro:209-248` uses `SPKA` for `KEYADDR=`, and `:218-235` shows `IPK` in that path. The design now independently confirms two PSW keys, requires refused/permitted pairs at the same measured target, and handles one, both, or neither SDWA copy tracking those keys. Step 5's same-range permitted control and the decisive conditions appropriately keep unknown keys and failed calibration inconclusive.
+
+- **R08-13/P2 — the interruption-code field is not qualified for BC mode.** `docs/research/experiments/EXP-008-task-key-isolation.md:25,32,34,43-48` permits `SDWACTL1`/`SDWAKEYA` to be the valid error PSW but always calibrates and compares `SDWAICD1`. Pinned `IHASDWA.macro:81-82` defines `SDWAINTA` with the BC error PSW as its interrupt code; `:182-192` places `SDWAICD1` in the additional EC-mode information. The cited source does not establish that `SDWAICD1` is populated for a BC-mode fault. Specify and validate the code field for the selected PSW mode, or make BC-mode refusals not decisive until its code is established.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check c330353..4716efa` RC 0. Pinned maclib370 at `e85286a7` was read. Documents only; no authorized code, guest run, negative test, profile change, merge, push, or upstream contact.
+
 ### Round r5 — 2026-12-01, focused independent source review
 
 Reviewed `05c8f44..9c2c37b` on `review/OSE-008-r5`: **changes requested**. R08-10 is closed as a conditional experiment design: the revised steps hold `PGFIX` across both key readings and accesses, measure every intersecting 2 KB block, compare real addresses and keys afterward, and classify a mismatch as setup failure. Pinned `GETMAIN.macro:122-123` only sets the `BNDRY=PAGE` request bit, so checking the returned range is appropriate. R08-11 is partly closed: the design now records both SDWA error-PSW copies and `SDWAICD1` (`IHASDWA.macro:71-77,148-162,187-191`) and does not count an uncalibrated refusal as isolation.

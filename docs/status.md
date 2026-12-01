@@ -496,3 +496,6 @@ r5 (c330353) closed R08-10 and requested R08-12. EXP-008's calibration now:
 - handles one, both or neither valid SDWA copy explicitly.
 
 Each later refusal needs a permitted control access. Documents only.
+## OSE-008 r6 independent review — 2026-12-01
+
+Review `review/OSE-008-r6` of `c330353..4716efa`: changes requested. R08-12's independent PSW-key and differential-cause calibration is closed. R08-13: EXP-008 still reads EC-mode `SDWAICD1` even if the BC error PSW is selected; the pinned SDWA also defines BC `SDWAINTA`. Qualify the interruption-code field by mode before a BC refusal is decisive. Repo and diff checks RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.
