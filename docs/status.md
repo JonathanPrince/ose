@@ -495,3 +495,6 @@ Review `review/OSE-008-EXP-007-r2` of `da55681..70cedec`: changes requested. R08
 ## OSE-008 EXP-007 rework after review r2 — 2026-12-01
 
 Review c7e7ee1 requested R08-E7-3: the JES2 internal-reader and STC-identity site restriction in A-10 and T-13 is now labelled an untested hypothesis. Documents only.
+## OSE-008 EXP-007 r3 independent review — 2026-12-01
+
+Review `review/OSE-008-EXP-007-r3` of `c7e7ee1..de80c5b`: VERIFIED. A-10 and T-13 distinguish the observed START from untested user-chosen access and site mitigation; R08-E7-3 is closed. Repo and diff checks RC 0. Documents only; no guest run, merge, push, profile change, or upstream contact.

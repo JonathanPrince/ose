@@ -42,6 +42,12 @@ Conflicting sources about 3.8j behavior → record both and ask for human review
 - Usage/cost if available:
 ## Independent review and gate result
 
+### EXP-007 round r3 — 2026-12-01, independent security review
+
+Reviewed `c7e7ee1..de80c5b` on `review/OSE-008-EXP-007-r3`: **VERIFIED**. R08-E7-3 is closed. Identity audit A-10 calls START of the fixed `IEFBR14` procedure observed, leaves user-chosen UFS/data-set access a hypothesis, and now labels JES2 command-authority and STC-identity mitigation as untested. Threat model T-13 uses “might” and carries the same qualification. The EXP-007 note continues to say the active JES2 parameters were not read and other commands or code execution were not tested. No new claim exceeds run 2.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check c7e7ee1..de80c5b` RC 0. Documents only; no guest run, negative test, profile change, merge, push, or upstream contact. The two disposable volumes were already removed after r1.
+
 ### EXP-007 round r2 — 2026-12-01, independent security review
 
 Reviewed `da55681..70cedec` on `review/OSE-008-EXP-007-r2`: **changes requested**. R08-E7-1 is closed: `prompts.new_prompts` uses absolute console positions, so a reused reply ID is answered as a new occurrence; the driver still sends N only. The four E-7 host tests pass. R08-E7-2 is closed as to the tested access: A-10 now calls START of the fixed `IEFBR14` procedure observed and user-chosen UFS/data-set access a hypothesis. The saved run 2 supports that split; no guest test was repeated.
