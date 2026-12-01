@@ -326,3 +326,13 @@ The review record (`292f2ba`) was merged into `exp/OSE-007-E5-tso-submit` (`5dc7
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
+
+### E-5 focused independent review r2 — 2026-12-01
+
+Reviewed `61dd82a..d909921` on `review/OSE-007-E5-r2`: **VERIFIED** for the E-5 rework and the previously unreviewed carry-over and cross-memory qualifications. R07-E5-1 is closed: raw guest output, including console, is covered by the EXIT cleanup trap and by `analyze.py`'s `finally`; published output is staged and redacted. R07-E5-2 is closed: probe extraction accepts only lines beginning `E5OUT `, excluding printed REXX source. R07-E5-3 is closed: the experiment note limits the internal-reader and ACEE conclusions to the tested jobs and card path.
+
+Every E-5 update marker in the identity audit, threat model and security plan was checked against the two saved runs. The markers identify the eligible TSO SUBMIT and one no-credential internal-reader route as observed. They leave partial cards, other readers, other exit branches, SVC 244, the TSO ACEE, storage keys, `ASXBPSWD`, and the JES2 spool data set open. The two cross-memory qualifications correctly limit absence to the pinned maclib370 inventory and retain OS-level absence as a hypothesis. The six cited evidence hashes match the saved files; both saved summaries have zero password-count groups. Applying the new probe filter to each saved printer file yields six output lines for each of the two jobs, with no printed source lines.
+
+Checks: `python -I -m unittest discover -s tests/experiments/e5 -p "test_*.py"` with Git Bash on PATH, outside the sandbox: RC 0, 8 tests OK. An initial run without a working shell skipped three tests, and a sandboxed Git Bash run failed to launch `sh`; neither was counted as the acceptance result. `python scripts/check_repo.py` RC 0; `git diff --check 61dd82a..d909921` RC 0. No guest or negative test ran in review, no profile changed, and there was no upstream contact, merge or push. Human security ownership of the remaining open tests is unchanged.
+
+Post-review cleanup: after confirming both E-5 containers were exited and held no lease, the reviewer acquired a separate OSE-009 lease for each volume, removed the stopped containers, removed Docker volumes `ose-e5-20261201` and `ose-e5-20261201-2`, and released the leases. A final volume listing found neither volume; lease status reported no leases on either name. No guest was started.
