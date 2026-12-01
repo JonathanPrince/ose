@@ -17,8 +17,11 @@
 | [0006](0006-hercules-direct-build-and-debian-package-pins.md) | Build Hercules directly at its pinned commit; pin build-host Debian packages (supersedes part of 0005 §2) | Accepted |
 | [0007](0007-mvp-package-workflow-for-the-platform.md) | MVP package workflow for the M0a platform (offline UPDATE patch, MVSCE01 installs, two C examples) | Proposed |
 | [0008](0008-platform-version-and-ose-consumption.md) | Platform foundation version, ownership and OSE consumption (semver; OSE canonical until cut-over, then the platform repository; OSE vendors pinned releases checked against the manifest) | Proposed |
+| [0009](0009-process-model-direction.md) | Process model direction: single-user PM-C lab first (shell authorized via SVC 244); multi-user via PM-B or launcher + M-5, gated by M2 measurements and M3 | Proposed |
+| [0010](0010-ufsd-reuse-with-trusted-entry.md) | UFSD reuse: keep UFSD, never trust its client-asserted identity, put the M-5 trusted entry in front | Proposed |
+| [0011](0011-identity-approach-m5-trusted-entry.md) | Identity approach: M-5 OSE user SVC, fail closed on no ACEE; no implementation while P-4..P-6 are open | Proposed |
 
-Architecture ADRs (execution model, service ABI, identity) are **deliberately not written yet**. OSE-010 produces them from M0 evidence.
+Architecture ADRs 0009–0011 (process model, UFSD reuse, identity) were proposed by OSE-010 from M0 evidence. The service ABI follows OSE-017.
 
 ## Template
 
