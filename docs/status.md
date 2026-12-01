@@ -47,7 +47,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
 | OSE-007 | RAKF/SSI identity audit | MERGED (ed18270; VERIFIED r9 0d42421; human security review accepted; M-5 chosen; partial-card case open until NEG-PL-05d) | high | coordinator |
-| OSE-008 | Execution model and runtime audit | BACKLOG (M0b; waits for M0a/014) | high | — |
+| OSE-008 | Execution model and runtime audit | IMPLEMENTED (r8 R08-15 addressed in EXP-008; focused re-review next; human: EXP-008 approval) | high | coordinator |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
@@ -498,3 +498,91 @@ Review c7e7ee1 requested R08-E7-3: the JES2 internal-reader and STC-identity sit
 ## OSE-008 EXP-007 r3 independent review — 2026-12-01
 
 Review `review/OSE-008-EXP-007-r3` of `c7e7ee1..de80c5b`: VERIFIED. A-10 and T-13 distinguish the observed START from untested user-chosen access and site mitigation; R08-E7-3 is closed. Repo and diff checks RC 0. Documents only; no guest run, merge, push, profile change, or upstream contact.
+
+## OSE-008 implemented — 2026-12-01
+
+Source audit at the pins, no guest run. MVS 3.8j at the pin has no cross-memory services and no address-space create service; new address spaces come only from START, TSO logon or a JES2 initiator. libc370 keeps per-thread state (errno, strtok, asctime) per TCB and per-process state per program invocation; three items are shared between threads without serialization (`inet_ntoa` buffer, socket error word, `@@IDCAMS` save areas). Process models: PM-A (TCB per process, shared address space) fails spec §3.1 for multiple users (no storage isolation, one identity per address space); PM-B (address space per process) isolates but needs an authorized launcher, because a started task runs as STC/STCGROUP with SVC244; PM-C (address space per user, TCBs per process) is proposed as the M2 starting point. Seven experiment designs (EXP-001..007), none run. For the human: a conflict between Sysgen's notes and OSE-007 M-8 on TSO SUBMIT identity (OSE-007 E-5 decides), and EXP-007, a negative test of whether an ordinary user can START a procedure. Documents only. *[Superseded 2026-12-01 (R08-1, R08-3, R08-4): the macros for cross-memory services and address-space creation are not in maclib370; OS-level absence and the exclusivity of the listed routes are hypotheses. Separate runtimes for two programs in one address space are a hypothesis for EXP-003. PM-B identity includes PROD and unresolved partial cards. PM-A's lack of storage isolation is expected, not shown (EXP-003). Current: execution-model audit X-1, X-2, X-4.]*
+
+## OSE-008 independent review r1 — 2026-12-01
+
+Reviewed `cbdb604` on `review/OSE-008-r1`: **changes requested**. The pinned sources support the named macros and much of the runtime description, but R08-1/P2 says absence from the TK5-derived macro tree is overextended to absence of OS services (including EXP-006's oracle). R08-2/P2 independently found six active `_HexFloat` globals and mutable pointer aliases absent from G-1..G-9. R08-3/P2 asks that separate module/runtime copies stay conditional on EXP-003. R08-4/P2 restores PROD and partial-card distinctions to PM-B identity. R08-5/P3 asks for an experiment or scope decision for U-8. R08-6/P3 removes an unsupported C99 thread requirement. See the card for pinned file:line evidence. No guest or negative test ran. Human decisions on authorized code and the X-6 source conflict remain open.
+
+`check_repo.py` and the author-range `git diff --check` RC 0; scanner hashes match the card; changed-file scan found no password value. Host suite with Git Bash on PATH, outside the sandbox: RC 0, 241 OK, 13 skips. No profile change, upstream contact, merge or push.
+
+## OSE-008 rework after review r1 — 2026-12-01
+
+Review r1 (46567ab) requested R08-1..6, all addressed:
+- macro absence is no longer stated as OS absence;
+- the libc370 global-state list was re-derived with a better scanner: 62 writable objects, all listed, adding the float objects, dynalloc tables and exported pointers;
+- separate module copies and runtimes for two programs are hypotheses for EXP-003;
+- PM-B identity includes PROD and the unresolved partial-card cases;
+- U-8 has a conditional design, EXP-008, which needs human approval before it is written and before it runs;
+- the C99 claim is removed.
+
+A sweep of all OSE-008 text made further corrections, including a superseded marker on the earlier status entry. The merged OSE-007 control-block table has the same macro-versus-OS overstatement; a follow-up there is the human's decision. Documents only.
+
+## OSE-008 independent review r2 — 2026-12-01
+
+Reviewed `5b1cdee` on `review/OSE-008-r2`: **changes requested**. R08-1..6 and the four-category wording sweep are closed. The 62 non-const source occurrences were reconciled against pinned libc370 declarations, including inactive branches; G-1..G-10 represent them. R08-7/P2 remains: EXP-008 assumes ATTACH plus an ECB lets the driver alter a child's TCBPKF before dispatch, and treats fetch/store success as a measurement of the allocated block's storage key. Neither follows from the cited macros. The experiment needs a sound synchronization and key measurement design before human approval of authorized code. No guest or negative test ran in review. See the card.
+
+## OSE-008 rework after review r2 — 2026-12-01
+
+r2 (ba9a486) closed R08-1..6 and requested R08-7. EXP-008 no longer assumes a pre-dispatch key change through ATTACH's ECB, or infers storage keys from access success. Phase A settles the prerequisites from documentation; phase B runs only if phase A documents a supported mechanism, reads keys with a gated privileged helper, and records accesses as permitted or refused. The PM-A wording and X-3's count definition are aligned. Documents only.
+
+## OSE-008 independent review r3 — 2026-12-01
+
+Reviewed `b17599c` on `review/OSE-008-r3`: **changes requested**. The unsupported ATTACH/ECB pre-dispatch assumption and `TCBPKF` patch are removed (R08-7 closed). R08-8/P2: the no-MODESET-key-operand claim overlooks `KEYADDR=`, which loads a byte and issues `SPKA` for the current PSW key. R08-9/P2: the proposed `ISK/ISKE` measurement needs `LRA` plus `ISK` per real 2 KB block and a separate way to observe each child's execution key; `ISKE` is not a suitable 2 KB oracle. No authorized code or guest run; see the card.
+
+## OSE-008 rework after review r3 — 2026-12-01
+
+r3 (4626ce7) closed R08-7 and requested R08-8 and R08-9, both in EXP-008. MODESET's `KEYADDR=` and `EXTKEY=` paths are now covered: they switch the current PSW key with `SPKA` but assign no task key. Storage keys are read per 2 KB block with `LRA` + `ISK` under `PGFIX`, never `ISKE`. The accessing PSW key is a separate prerequisite (SDWA PSW for refused accesses, `IPK` if available for permitted ones), and a result without it is marked not decisive. Documents only.
+
+## OSE-008 independent review r4 — 2026-12-01
+
+Reviewed `0483590` on `review/OSE-008-r4`: **changes requested**. The MODESET source inventory and per-2 KB `LRA`/`ISK` method close R08-8 and R08-9. R08-10/P2: EXP-008 releases `PGFIX` after measuring storage keys, before the child accesses the block, and assumes runtime alignment from GETMAIN's `BNDRY=PAGE` flag. R08-11/P2: a refused S0C4 is counted without checking the SDWA program-interruption code, and `SDWAEC1` is used without establishing EC mode versus the BC-mode PSW. These can make the proposed isolation result non-decisive. No authorized code or guest run; see the card.
+
+## OSE-008 rework after review r4 — 2026-12-01
+
+r4 (05c8f44) closed R08-8 and R08-9 and requested R08-10 and R08-11 in EXP-008.
+- The page fix is now held through the tested accesses, and keys are measured again afterwards.
+- The returned range is checked rather than assumed aligned.
+- Which SDWA error PSW is valid, and the protection-exception interruption code, are calibrated before any refusal counts.
+- Setup failures are kept apart from isolation results.
+
+Documents only.
+## OSE-008 r5 independent review — 2026-12-01
+
+Review `review/OSE-008-r5` of `05c8f44..9c2c37b`: changes requested. R08-10 is closed; R08-11 now records both SDWA error-PSW copies and interruption code, but R08-12 remains: the calibration does not establish its PSW key or protection cause independently, and does not define ambiguous SDWA-copy handling. See the OSE-008 card. `check_repo.py` and range `diff --check` RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.
+
+## OSE-008 rework after review r5 — 2026-12-01
+
+r5 (c330353) closed R08-10 and requested R08-12. EXP-008's calibration now:
+- sets and confirms the PSW key without using the SDWA;
+- proves key protection with refused/permitted pairs on a measured address;
+- handles one, both or neither valid SDWA copy explicitly.
+
+Each later refusal needs a permitted control access. Documents only.
+## OSE-008 r6 independent review — 2026-12-01
+
+Review `review/OSE-008-r6` of `c330353..4716efa`: changes requested. R08-12's independent PSW-key and differential-cause calibration is closed. R08-13: EXP-008 still reads EC-mode `SDWAICD1` even if the BC error PSW is selected; the pinned SDWA also defines BC `SDWAINTA`. Qualify the interruption-code field by mode before a BC refusal is decisive. Repo and diff checks RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.
+
+## OSE-008 rework after review r6 — 2026-12-01
+
+r6 (cd0abcd) closed R08-12 and requested R08-13. EXP-008 now reads the program-interruption code from the selected SDWA copy's own field (`SDWAINTA` for BC, `SDWAICD1` for EC), records both, and requires agreement when both copies are valid. Documents only.
+## OSE-008 r7 independent review — 2026-12-01
+
+Review `review/OSE-008-r7` of `cd0abcd..1d73b29`: changes requested. R08-13 is closed for a single valid SDWA copy. R08-14: the two-copy path compares two-byte BC `SDWAINTA` with one-byte EC `SDWAICD1` without a source-backed normalization; one historical EXP-008 line still states the old EC-only rule. Repo and diff checks RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.
+
+## OSE-008 rework after review r7 — 2026-12-01
+
+r7 (45cb120) requested R08-14. EXP-008 now compares each SDWA copy's whole 2-byte code field (`SDWAINTA` or `SDWAINC1`) with its own calibrated value. Across copies it compares only the low byte of `SDWAINTA` with `SDWAICD1`, and only when the calibration showed that they correspond. Documents only.
+## OSE-008 r8 independent review — 2026-12-01
+
+Review `review/OSE-008-r8` of `45cb120..2314b27`: changes requested. R08-14's field widths and within-copy comparison are corrected. R08-15: P8-5's conditional cross-copy rule conflicts with later “same code,” “codes differ” and “one consistent code” requirements; an older EC-only revision line remains unmarked. Repo and diff checks RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.
+
+## OSE-008 rework after review r8 — 2026-12-01
+
+r8 (363c4e9) requested R08-15. EXP-008's two-copy rule is now unambiguous: codes must be consistent within each SDWA copy across both calibration faults, and different BC and EC values do not invalidate the two-copy case. The decisive lists follow that rule, and the older EC-only revision line is marked superseded. Documents only.
+## OSE-008 r9 independent review — 2026-12-01
+
+Review `review/OSE-008-r9` of `363c4e9..39e7994`: VERIFIED. R08-15 is closed: P8-5 and the decisive conditions now require consistency per SDWA copy across calibration faults, permit different BC/EC calibrated values, and condition the cross-copy comparison on calibration. The historical EC-only statement is marked superseded. Repo and diff checks RC 0. Documents only; EXP-008's human gate remains before authorized code or guest work. No merge or push.
