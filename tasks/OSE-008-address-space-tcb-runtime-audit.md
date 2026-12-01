@@ -53,6 +53,12 @@ Conflicting sources about 3.8j behavior → record both and ask for human review
 - **Usage/cost if available:** not measured.
 ## Independent review and gate result
 
+### Round r9 — 2026-12-01, focused independent source review
+
+Reviewed `363c4e9..39e7994` on `review/OSE-008-r9`: **VERIFIED**. R08-15 is closed. EXP-008 P8-5 now requires each SDWA copy's own two-byte code to be consistent across the two calibration faults; an inconsistent copy is invalid. The two valid copies may have different calibrated values. A later refusal is decisive only when every valid copy shows the accessing key and its own calibrated code, with the conditional cross-copy byte check applied only when established by calibration. The decisive and not-decisive lists use the same rule. The old EC-only r4 revision statement is explicitly marked superseded. Pinned `IHASDWA.macro:81-82,187-191` confirms the field layout. The author still needs the human gate before any EXP-008 authorized code or guest run.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 363c4e9..39e7994` RC 0. Pinned maclib370 at `e85286a7` was read. Documents only; no host suite, authorized code, guest run, negative test, profile change, merge, push, or upstream contact.
+
 ### Round r8 — 2026-12-01, focused independent source review
 
 Reviewed `45cb120..2314b27` on `review/OSE-008-r8`: **changes requested**. The first part of R08-14 is closed: pinned `IHASDWA.macro:81-82,187-191` defines `SDWAINTA` as two bytes and `SDWAINC1` as the two-byte EC overlay containing `SDWAICD1`; EXP-008 now compares a refusal with its selected copy's own calibrated two-byte field. The low-byte cross-copy comparison is conditional on both calibration faults showing correspondence.

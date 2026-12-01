@@ -517,3 +517,6 @@ Review `review/OSE-008-r8` of `45cb120..2314b27`: changes requested. R08-14's fi
 ## OSE-008 rework after review r8 — 2026-12-01
 
 r8 (363c4e9) requested R08-15. EXP-008's two-copy rule is now unambiguous: codes must be consistent within each SDWA copy across both calibration faults, and different BC and EC values do not invalidate the two-copy case. The decisive lists follow that rule, and the older EC-only revision line is marked superseded. Documents only.
+## OSE-008 r9 independent review — 2026-12-01
+
+Review `review/OSE-008-r9` of `363c4e9..39e7994`: VERIFIED. R08-15 is closed: P8-5 and the decisive conditions now require consistency per SDWA copy across calibration faults, permit different BC/EC calibrated values, and condition the cross-copy comparison on calibration. The historical EC-only statement is marked superseded. Repo and diff checks RC 0. Documents only; EXP-008's human gate remains before authorized code or guest work. No merge or push.
