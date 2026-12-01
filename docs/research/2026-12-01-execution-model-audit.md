@@ -54,7 +54,7 @@ Consequences:
 
 ## X-3 Global mutable state in libc370 (acceptance 2)
 
-Method (revised in r1 rework, R08-2). The first scanner (v1: 183 items, 93 not `const`) mishandled nested `{{…}}` initializers and did not scan `include/`, so it missed the six `_HexFloat` globals, seven dynalloc lookup tables and one strftime table. Its completeness claim was wrong. Scanner v2 tokenizes every `*.c` and `*.h` under `src/` **and** `include/`. It removes comments, strings and preprocessor lines, so the declarations in both branches of every `#if` are seen. It skips initializers with balanced braces, and reports every file-scope object definition (not `typedef`, `extern` or a function) and every block-scope `static`. Result: 350 items, of which 163 define named objects; **62 of those are not `const`**, and every one of the 62 is in a row below. All block-scope `static`s in the library are `const` (scanner v2, confirmed by grep). Each of the 62 was read by hand, with every reference found by whole-word grep over `src/` and `include/`, including grep for any assignment to it. For the 27 `src/**/*.asm` files, every labelled `DS`/`DC` in a CSECT was read; only `@@IDCAMS` (G-7) stores into one. Both scanners and their outputs are local evidence (card handoff, with hashes). The method still has limits: it cannot see storage that assembler code addresses without a label, and an object defined through a macro would be missed. The reviewer should re-derive the list, not trust it.
+Method (revised in r1 rework, R08-2). The first scanner (v1: 183 items, 93 not `const`) mishandled nested `{{…}}` initializers and did not scan `include/`, so it missed the six `_HexFloat` globals, seven dynalloc lookup tables and one strftime table. Its completeness claim was wrong. Scanner v2 tokenizes every `*.c` and `*.h` under `src/` **and** `include/`. It removes comments, strings and preprocessor lines, so the declarations in both branches of every `#if` are seen. It skips initializers with balanced braces, and reports every file-scope object definition (not `typedef`, `extern` or a function) and every block-scope `static`. Result: 350 items, of which 163 define named objects; **62 of those are not `const`**, and every one of the 62 is in a row below. The 62 are declaration occurrences, counting inactive `#if` branches (for example both `clibary` definitions) and the `osxcalc.c` tentative declaration; they are not 62 distinct objects that are live at the same time (review r2). All block-scope `static`s in the library are `const` (scanner v2, confirmed by grep). Each of the 62 was read by hand, with every reference found by whole-word grep over `src/` and `include/`, including grep for any assignment to it. For the 27 `src/**/*.asm` files, every labelled `DS`/`DC` in a CSECT was read; only `@@IDCAMS` (G-7) stores into one. Both scanners and their outputs are local evidence (card handoff, with hashes). The method still has limits: it cannot see storage that assembler code addresses without a label, and an object defined through a macro would be missed. The reviewer should re-derive the list, not trust it.
 
 "Under ATTACH" means threads of one program: one module copy, one GRT. "Two programs" means two programs in one address space. The last column gives the behaviour **if** each program has its own module copy and runtime, which is the hypothesis EXP-003 tests (X-2). If they share one copy, every row marked "per module copy" is shared between them.
 
@@ -82,7 +82,7 @@ Three candidates. None is claimed to work; each states what decides it.
 ### PM-A Process = TCB, many users' processes in one OSE address space
 
 - **Creation.** ATTACH of a trusted driver that LINKs the program's load module. Unauthorized.
-- **Isolation.** None expected for storage. Unauthorized code can only ATTACH with `KEY=PROP` (`KEY=ZERO` is the other option, `ATTACH.macro:78-79`), so its subtasks are expected to inherit its key (`TCBPKF`, `IKJTCB.macro:158`). One task could then read and write every other task's private storage, including its C stack and heap. Hypothesis; EXP-003 step 4 tests it. Giving tasks different keys needs authorized ATTACH operands and a key plan for every subpool; whether keys 9–15 are usable in a V=V region on MVS 3.8j is a hypothesis.
+- **Isolation.** None expected for storage. Unauthorized code can only ATTACH with `KEY=PROP` (`KEY=ZERO` is the other option, `ATTACH.macro:78-79`), so its subtasks are expected to inherit its key (`TCBPKF`, `IKJTCB.macro:158`). One task could then read and write every other task's private storage, including its C stack and heap. Hypothesis; EXP-003 step 4 tests it. No ATTACH or MODESET operand in maclib370 assigns a key from 9 to 15 (`ATTACH.macro:78-79`; `MODESET.macro:30`). Whether MVS/CE has any supported way to give a V=V task such a key, and whether such keys are usable there, are open prerequisites (EXP-008 phase A).
 - **Storage key behaviour.** Expected: key 8 for every problem-state task; LSQA, SWA and the ACEE in key 0. The ACEE is in subpool 255 by RAKF's source (OSE-007); the keys themselves are hypotheses (EXP-005).
 - **Cleanup.** RTM ends a failing subtask; the parent sees `TCBCMP` and its end-of-task ECB. What is freed for an abended subtask, and what stays with the parent (shared subpool 0, ENQs, open DCBs), is EXP-004.
 - **Disconnect.** All processes die with the address space.
@@ -141,7 +141,7 @@ Designs are in `docs/research/experiments/`. All run in M2, on disposable leased
 | U-5 | ACEE location and key on MVS/CE (OSE-007 E-1); `ASXBPSWD` filled and readable | EXP-005 |
 | U-6 | Whether the running system shows any evidence of cross-memory facilities (read-only; no DAS instruction issued). It can find contrary evidence, not prove absence | EXP-006 |
 | U-7 | Whether an ordinary user can START a procedure through SVC 34 or a JCL command statement (negative; escalation if yes) | EXP-007 |
-| U-8 | Whether keys 9–15 can isolate tasks of one V=V address space | EXP-008 (needs a test-only authorized program: **human approval before it is built or run**) |
+| U-8 | Whether keys 9–15 can isolate tasks of one V=V address space | EXP-008: phase A settles the prerequisites from documentation (a supported pre-dispatch key mechanism, key validity, a way to read keys); phase B measures, only if phase A succeeds, with a test-only authorized program and **human approval before it is built and before it runs** |
 | U-9 | TSO SUBMIT identity (X-6) | OSE-007 E-5 |
 
 ## X-9 What this means for OSE-010 (hypotheses)
@@ -173,3 +173,13 @@ Other changes the sweep made:
 - EXP-003 step 4 no longer states its hypothesis as fact.
 
 The status entry of 2026-12-01 states the macro finding as an OS fact, so it gets a superseded marker; it was appended, not rewritten. The same wording also appears in the merged OSE-007 audit's control-block table ("Cross-memory services | absent … Only SRBs reach another address space"). That file is outside this card's allowed files, so the human decides whether a follow-up qualifies it.
+
+## Rework after review r2 — 2026-12-01
+
+Review r2 (`ba9a486`) closed R08-1..6 and found R08-7: EXP-008 assumed that an ATTACH ECB lets the driver change a child's `TCBPKF` before dispatch, and it treated access success as a measurement of a block's key. The pinned macros support neither.
+
+- EXP-008 is redesigned. Phase A settles prerequisites P8-1..P8-3 from documentation, with no code. Phase B runs only if phase A documents a supported mechanism. It uses only that mechanism, never patches a control block, reads keys with ISK/ISKE in a gated authorized helper, and records accesses only as permitted or refused.
+- PM-A's isolation bullet no longer says that "authorized ATTACH operands" could set keys. No ATTACH or MODESET operand in maclib370 assigns a key from 9 to 15.
+- X-8 U-8 describes the two phases.
+
+The r2 review notes that the 62 count is of declaration occurrences, including inactive `#if` branches, not of distinct live objects. X-3's method paragraph already says both branches are counted. Its "62 … objects" wording is clarified below.

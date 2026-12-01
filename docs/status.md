@@ -47,7 +47,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
 | OSE-007 | RAKF/SSI identity audit | MERGED (ed18270; VERIFIED r9 0d42421; human security review accepted; M-5 chosen; partial-card case open until NEG-PL-05d) | high | coordinator |
-| OSE-008 | Execution model and runtime audit | IMPLEMENTED (r1 R08-1..6 addressed with full sweep; focused re-review next; human: X-6 conflict, EXP-007/EXP-008 approval) | high | coordinator |
+| OSE-008 | Execution model and runtime audit | IMPLEMENTED (r2 R08-7 addressed: EXP-008 redesigned as gated phases; focused re-review next; human: EXP-007/EXP-008 approval) | high | coordinator |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
@@ -458,3 +458,7 @@ A sweep of all OSE-008 text made further corrections, including a superseded mar
 ## OSE-008 independent review r2 — 2026-12-01
 
 Reviewed `5b1cdee` on `review/OSE-008-r2`: **changes requested**. R08-1..6 and the four-category wording sweep are closed. The 62 non-const source occurrences were reconciled against pinned libc370 declarations, including inactive branches; G-1..G-10 represent them. R08-7/P2 remains: EXP-008 assumes ATTACH plus an ECB lets the driver alter a child's TCBPKF before dispatch, and treats fetch/store success as a measurement of the allocated block's storage key. Neither follows from the cited macros. The experiment needs a sound synchronization and key measurement design before human approval of authorized code. No guest or negative test ran in review. See the card.
+
+## OSE-008 rework after review r2 — 2026-12-01
+
+r2 (ba9a486) closed R08-1..6 and requested R08-7. EXP-008 no longer assumes a pre-dispatch key change through ATTACH's ECB, or infers storage keys from access success. Phase A settles the prerequisites from documentation; phase B runs only if phase A documents a supported mechanism, reads keys with a gated privileged helper, and records accesses as permitted or refused. The PM-A wording and X-3's count definition are aligned. Documents only.

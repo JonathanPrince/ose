@@ -1,5 +1,5 @@
 # OSE-008 — Address-space/TCB mechanisms and C runtime audit
-Status: IMPLEMENTED (r1 findings R08-1..6 addressed with a full sweep; focused re-review next; human: X-6 conflict, EXP-007/EXP-008 approval)
+Status: IMPLEMENTED (r2 finding R08-7 addressed: EXP-008 redesigned; focused re-review next; human: EXP-007/EXP-008 approval)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-004 (needs the toolchain facts)
 Owner: coordinator
@@ -77,6 +77,15 @@ Checks: independent top-level declaration sweep `python artifacts/evidence/revie
 Acceptance 1 is partially supported but overstates OS absence; 2 is incomplete; 3 contains unverified isolation and identity claims; 4 has designs with measurement, pass/fail and disposable cleanup, but EXP-006's absence oracle is too strong; 5 lists U-8 without an experiment. No guest or negative test ran, no profile changed, and no upstream contact, merge or push occurred. No password value is recorded here. Human decisions on authorized code and the X-6 conflict remain open.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check b4e90f1..cbdb604` RC 0. Scanner SHA-256 values match the card prefixes/suffixes. Changed-file password scan found zero literal-credential candidates in 248 added lines. `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox: **RC 0, 241 OK, 13 skips**, 531.082 s (`artifacts/evidence/review-ose-008-r1/host-tests.txt`, ignored local evidence).
+
+### Rework after review r2 — 2026-12-01 (coordinator)
+
+- **R08-7.** EXP-008 is redesigned:
+  - **Phase A** (documentation only, no code, no guest) settles three prerequisites: P8-1, a supported interface that gives a task key 9–15 before its first dispatch; P8-2, key validity for V=V storage; P8-3, a way to read keys.
+  - **Phase B** runs only if phase A documents a mechanism, and with both human approvals. It uses only that mechanism and never patches `TCBPKF` or any other control block. It reads keys with ISK/ISKE in the gated helper, and records cross-key accesses only as permitted or refused.
+  - The design states what the macros establish: ATTACH `KEY=PROP|ZERO` (`:78-79`), its ECB is only stored in the parameter list (`:217-222`), and MODESET `KEY=ZERO|NZERO` (`:30`).
+- **Sweep.** PM-A's isolation bullet no longer implies that authorized ATTACH operands can set keys 9–15. X-8 U-8 describes the two phases. X-3 now says that 62 counts declaration occurrences, including inactive branches, not distinct live objects, as r2 noted.
+- **Checks.** See the commit. No authorized code was written; no guest ran.
 
 ### Rework after review r1 — 2026-12-01 (coordinator)
 
