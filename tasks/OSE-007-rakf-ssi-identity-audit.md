@@ -66,6 +66,18 @@ Evidence that default MVS/CE lets an ordinary user gain authorization or read ot
 - Usage/cost if available:
 ## Independent review and gate result
 
+### E-5 focused independent review — 2026-12-01
+
+Reviewed `b4e90f1..61dd82a` on `review/OSE-007-E5`: **changes requested**. The two saved runs support the stated identities for the tested card shape, and the probe reads its own PSAAOLD/ASCB/ASXB/ACEE fields without reading `ASXBPSWD`. The six cited evidence hashes match the local files. The following findings concern evidence handling and precision, not the observed job identities.
+
+- **R07-E5-1/P2 — raw credential-bearing evidence survives an error.** `tests/experiments/e5/run-e5.sh:56-63` copies guest output into `RUN_OUT/raw` and writes `console.txt` before running the redactor. `tests/experiments/e5/analyze.py:72` deletes `raw` only after every read, redaction and write succeeds. A failed copy, decode, write or analysis leaves unredacted files under persistent `artifacts/evidence`; an analysis failure also bypasses the console credential check. Use a cleanup trap that removes raw files on every exit and verify/redact console output before retaining it. Then test the failure path with synthetic credentials and output.
+- **R07-E5-2/P3 — the probe summary includes printed source code.** `tests/experiments/e5/analyze.py:57-59` collects every `E5OUT` substring in `prt00e.txt`, including the JCL listing's REXX `say` statements. `summary.json` for run 2 has those statements under `MVSCE02A`, before the actual output. Restrict the summary to the probe's output section or label source lines separately. The actual output at `prt00e.txt:414-419` and `:291-296` supports the note's two identity results.
+- **R07-E5-3/P3 — two conclusions generalize beyond these runs.** `docs/research/2026-12-01-e5-tso-submit-identity.md:31,34` says no identity propagates from an internal-reader submitting job and describes ACEE placement for ordinary batch jobs. These runs establish those facts for the two no-credential cards tested on this guest. Qualify both statements to that scope; keep other reader/card paths and ACEE placement open.
+
+No guest run, negative test, profile change, upstream contact, merge or push was performed in this review. Human security review remains required.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check b4e90f1..61dd82a` RC 0; review diff check RC 0. `tasks/usage.jsonl` parses. Changed-file scan found no literal password value; credential operands are placeholders or prose. A synthetic analysis refusal (pre-existing output directory, fake credentials) returned RC 1 and left its raw file in place, confirming R07-E5-1 without using a guest or real secret. `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox: RC 0, 241 tests OK, 13 skips, 395.116 s (`artifacts/evidence/review-ose-007-e5-host-tests-unsandboxed.txt`, ignored). An initial sandboxed suite attempt failed because its local Git-clone tests could not access temporary repositories; it is not a product test result.
+
 ### Round r1 — 2026-12-01, independent high-tier review
 
 **Changes requested** for `ec829b2` against `fee70f1`. The source-backed UD-1..4 findings, the no-ACEE RACHECK branch, SVC 244 grants/fail-open branches, the original IPL ordering log, and the M-1..8/A-1..9/T-1..12 inventory were checked at the locked pins. No concrete ordinary-user route to an address space without an ACEE was found in the read-only review. This is not a claim that the negative tests or guest experiments ran. Findings:
@@ -285,5 +297,42 @@ The human chose **M-5 (an OSE user SVC as the only way in)** as the mechanism fo
   - the SVC number, its installation on a guest, and scheduling relative to OSE-008 and OSE-010.
 - Follow-up: card OSE-017 (M-5 design), proposed on its own branch.
 
+### Post-merge: E-5 results carried in — 2026-12-01 (coordinator)
+
+At the human's request, the E-5 results (`2026-12-01-e5-tso-submit-identity.md`) were carried into the merged documents as inline update markers plus a dated results section:
+- the identity audit: UD-4, the control-block paragraph, M-4 confidence, M-8, the feasibility table, the E-1/E-5 rows and A-7;
+- the threat model: T-11 and open decision 3;
+- the plan: batch default, NEG-PL-05a/b/c, and the note before NEG runs.
+
+What is now observed: TSO SUBMIT of a card with neither keyword runs as the submitter; the internal reader without it runs as PROD; no password appears in printed output. Still open: partial cards, card reader and RJE, the TSO ACEE and storage keys (E-1), and the spool data set. Branch `exp/OSE-007-E5-tso-submit`; needs independent review before merge.
+
+Also at the human's request: the control-block row "Cross-memory services | absent" and M-7's evidence are qualified (OSE-008 R08-1): the macros are not in maclib370, and OS-level absence is a hypothesis.
+
+### E-5 rework after review — 2026-12-01 (coordinator)
+
+The review record (`292f2ba`) was merged into `exp/OSE-007-E5-tso-submit` (`5dc7082`); both sides of the appended status and ledger entries were kept. That review covered `b4e90f1..61dd82a`. The later carry-over commits `dc1033d` and `7071f34` were not in its range and need review too.
+- **R07-E5-1.** Raw output, the console included, lives only in `RUN_OUT/raw`. The EXIT trap in `tests/experiments/e5/e5-cleanup.sh` removes it on every exit and then chains to `guest_lease_end`. `analyze.py` writes to `OUT.partial`, renames it only on success, and deletes raw on every exit. The separate console check is gone. `tests/experiments/e5/test_e5_redaction.py`, with fake credentials only, has 8 tests:
+  - success: redaction and counts, and raw removed;
+  - probe filtering;
+  - failure with an existing output directory (the reviewer's reproduction);
+  - failure with missing credentials;
+  - failure with a leftover partial directory;
+  - the trap after `false`, after `exit 7`, and after a normal exit.
+
+  The tests found that the trap's `(exit "$rc")` aborted under `set -e` before the lease cleanup; fixed with `set +e` in the trap.
+- **R07-E5-2.** Probe output is now only lines that start with `E5OUT `. The two saved summaries predate this fix, and the note now cites the printed output lines directly. The evidence itself is unchanged.
+- **R07-E5-3.** The note's conclusions 2 and 5, and the matching carry-over markers (UD-4 bullet, M-4 confidence, E-1 row, results table), are narrowed to the tested jobs, card and route.
+- **Checks.** See the commit. No guest ran in this rework.
+
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
+
+### E-5 focused independent review r2 — 2026-12-01
+
+Reviewed `61dd82a..d909921` on `review/OSE-007-E5-r2`: **VERIFIED** for the E-5 rework and the previously unreviewed carry-over and cross-memory qualifications. R07-E5-1 is closed: raw guest output, including console, is covered by the EXIT cleanup trap and by `analyze.py`'s `finally`; published output is staged and redacted. R07-E5-2 is closed: probe extraction accepts only lines beginning `E5OUT `, excluding printed REXX source. R07-E5-3 is closed: the experiment note limits the internal-reader and ACEE conclusions to the tested jobs and card path.
+
+Every E-5 update marker in the identity audit, threat model and security plan was checked against the two saved runs. The markers identify the eligible TSO SUBMIT and one no-credential internal-reader route as observed. They leave partial cards, other readers, other exit branches, SVC 244, the TSO ACEE, storage keys, `ASXBPSWD`, and the JES2 spool data set open. The two cross-memory qualifications correctly limit absence to the pinned maclib370 inventory and retain OS-level absence as a hypothesis. The six cited evidence hashes match the saved files; both saved summaries have zero password-count groups. Applying the new probe filter to each saved printer file yields six output lines for each of the two jobs, with no printed source lines.
+
+Checks: `python -I -m unittest discover -s tests/experiments/e5 -p "test_*.py"` with Git Bash on PATH, outside the sandbox: RC 0, 8 tests OK. An initial run without a working shell skipped three tests, and a sandboxed Git Bash run failed to launch `sh`; neither was counted as the acceptance result. `python scripts/check_repo.py` RC 0; `git diff --check 61dd82a..d909921` RC 0. No guest or negative test ran in review, no profile changed, and there was no upstream contact, merge or push. Human security ownership of the remaining open tests is unchanged.
+
+Post-review cleanup: after confirming both E-5 containers were exited and held no lease, the reviewer acquired a separate OSE-009 lease for each volume, removed the stopped containers, removed Docker volumes `ose-e5-20261201` and `ose-e5-20261201-2`, and released the leases. A final volume listing found neither volume; lease status reported no leases on either name. No guest was started.

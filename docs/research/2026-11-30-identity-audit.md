@@ -92,9 +92,9 @@ An APF-authorized job step can use MODESET to switch to key 0 and supervisor sta
 - FRACHECK without an ACEE returns 4, "not protected" (`:218-219`, `:233`). Callers that treat 4 as allowed, as FTPD does (`ftpd#aut.h:46-64`), also let the access through. RACDEF's no-ACEE branch was not analysed.
 - The FACILITY SVC244 check in SVC 244 is such a RACHECK, with no ACEE passed (`RAK0001.jcl:97`). An address space whose ASXBSENV is zero therefore passes it, and becomes APF-authorized.
 - **Can an ordinary user reach it?** No such path was found. One case is unverified (the last bullet):
-  - A job whose card names neither `USER=` nor `PASSWORD=`, and that gets no identity from the TSO SUBMIT exit, is given the PROD user and group PRDGROUP by RAKF (`rakf/README.md:626-652`; `ICHSFR00.hlasm:596`). PRDGROUP has no SVC244 grant (`sysgen/profiles.conf:35-39`). Jobs SUBMITted from TSO usually get the submitter's identity from the ZP60034 exit instead (M-8, review R07-1).
+  - A job whose card names neither `USER=` nor `PASSWORD=`, and that gets no identity from the TSO SUBMIT exit, is given the PROD user and group PRDGROUP by RAKF (`rakf/README.md:626-652`; `ICHSFR00.hlasm:596`). PRDGROUP has no SVC244 grant (`sysgen/profiles.conf:35-39`). Jobs SUBMITted from TSO usually get the submitter's identity from the ZP60034 exit instead (M-8, review R07-1). *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): **observed** for the internal reader: the one tested job (card with neither keyword, written to the internal reader by a job whose card names an ADMIN user) ran as PROD/PRDGROUP with `RAKF0011I`. A job SUBMITted from TSO ran as the submitter. The card reader and RJE paths were not run]*
   - Started tasks get STC/STCGROUP, or their own entry (`README.md:628-633`; `mvslovers.py:1557`).
-  - TSO logon runs RACINIT. That is assumed, not verified on the guest; see E-1.
+  - TSO logon runs RACINIT. That is assumed, not verified on the guest; see E-1. *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): supported indirectly: the ZP60034 exit inserted the card, and its code does so only when the TSO address space has an ACEE marked RACF-defined (`ZP60034.jcl:197-230`). The TSO session's ACEE itself was not probed; E-1 stays open for TSO]*
   - Only authorized code can clear ASXBSENV. FTPD's header records that it once did, through an ACEE swap race (issue #64), and was fixed (`ftpd/include/ftpd#aut.h:66-79`, FTPD `b079ced`).
   - **Unverified: partial job cards** (M-8, reviews R07-7 and R07-9). Whenever RACINIT is called without a user ID, RAKF builds a PROD ACEE for a batch job (`ICHSFR00.hlasm:437-439, 555-598`). What is not verified is whether job initiation calls RACINIT for a card that has `PASSWORD=` but no `USER=`, and with what parameters. If it did not, that job would run with no ACEE and pass the SVC244 check (fail-open). Nothing points to this, but it is not excluded. NEG-PL-05d (i) settles it. A run with no ACEE there would meet the card's escalation trigger, so it would be reported privately first.
 - Consequence for OSE: every RACHECK that OSE code issues must pass `ACEE=` explicitly. A missing ACEE must be treated as **deny**, never as "no profile". Upstream behaviour, out of OSE scope (human decision of 2026-11-30).
@@ -109,9 +109,9 @@ An APF-authorized job step can use MODESET to switch to key 0 and supervisor sta
 | `ASXBSENV` | address of the address space's ACEE (ASXB+X'C8'; HTTPD reads that offset, `httpd/src/httpd.c:1431`) | `amodgen/IHAASXB.macro:82` | documented |
 | `ACEEUSRI`, `ACEEGRPN` | user ID and connect group in the ACEE | `maclib/IHAACEE.macro:55, 58` | documented |
 | TCB-level ACEE | **absent**: IKJTCB at the pin has no `TCBSENV`, so identity is per address space, not per task | `amodgen/IKJTCB.macro` (no match) | documented (by absence) |
-| Cross-memory services | **absent**: maclib370 has no ATSET, AXSET, LXRES or ETDEF. Only SRBs (`SCHEDULE`, `IHASRB`) reach another address space | maclib370 listing | documented (by absence) |
+| Cross-memory services | **absent**: maclib370 has no ATSET, AXSET, LXRES or ETDEF. Only SRBs (`SCHEDULE`, `IHASRB`) reach another address space | maclib370 listing | documented (by absence) *[Qualified 2026-12-01 (OSE-008 review R08-1): this shows only that maclib370, a TK5-derived copy of two macro libraries, has none of these macros; OS-level absence on MVS/CE is a hypothesis (expected), and SRBs are the only cross-address-space mechanism **found in maclib370**, not shown to be the only one in the OS. See execution-model audit X-1 and EXP-006.]* |
 
-RAKF's RACINIT builds the ACEE in subpool 255 (LSQA, key 0) unless the caller names another subpool (`ICHSFR00.hlasm:606-610`). It stores the ACEE in the caller's ASXBSENV, or where the caller asks (`:680-688`). RACINIT ABENDs S683 unless the caller is APF-authorized, in supervisor state or key 0–7, or is one of the two NCCF modules in RAKF's authorized-caller table (`:372-410`; `CJYRCVT.hlasm:128-130`). So an unauthorized program can neither create an ACEE nor change one. Whether TSO's and batch ACEEs really sit in key-0 storage on the guest is experiment E-1.
+RAKF's RACINIT builds the ACEE in subpool 255 (LSQA, key 0) unless the caller names another subpool (`ICHSFR00.hlasm:606-610`). It stores the ACEE in the caller's ASXBSENV, or where the caller asks (`:680-688`). RACINIT ABENDs S683 unless the caller is APF-authorized, in supervisor state or key 0–7, or is one of the two NCCF modules in RAKF's authorized-caller table (`:372-410`; `CJYRCVT.hlasm:128-130`). So an unauthorized program can neither create an ACEE nor change one. Whether TSO's and batch ACEEs really sit in key-0 storage on the guest is experiment E-1. *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): for two ordinary batch jobs the ACEE was at `ASXBSENV` with `ACEESP` = 255. The storage key was not read, and TSO was not probed]*
 
 ## Identity mechanisms (acceptance 1)
 
@@ -145,7 +145,7 @@ Question: can a server address space learn, in a way the client cannot forge, wh
   - TSO logon and job initiation run RACINIT, and the ACEE ends up at ASXBSENV, in key-0 LSQA (the table above). A job whose card names neither `USER=` nor `PASSWORD=`, and has no exit-supplied identity, gets PROD (UD-4). A TSO SUBMIT normally carries the submitter's identity, and partial cards are unresolved (M-8).
   - The broker would be an OSE program that is APF-authorized, or that reaches authorized code. It reads ASXBSENV, then sends the userid and group to UFSD or the OSE STC on behalf of untrusted code in the same session.
 
-  Confidence: documented (macros and RAKF code); runtime unverified (E-1).
+  Confidence: documented (macros and RAKF code); runtime unverified (E-1). *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): for the two probed batch jobs, ACEE at `ASXBSENV` with subpool 255 observed; other jobs, the key and TSO still unverified (E-1)]*
 - **Trust assumptions.**
   - No untrusted code runs authorized in that job step.
   - Problem-state code cannot write the ACEE or the ASXB.
@@ -179,7 +179,7 @@ Question: can a server address space learn, in a way the client cannot forge, wh
 - **Verdict:** infeasible without an authorized component on the path. Whether MVS 3.8j even lets an unauthorized caller in does not change the verdict; it is not tested.
 
 ### M-7 The server pulls the identity with an SRB into the client's address space
-- **Evidence.** There are no cross-memory services at the pin (table above). An authorized server can SCHEDULE an SRB into a named address space and read that space's ASXBSENV. Confidence: documented.
+- **Evidence.** There are no cross-memory services at the pin (table above). An authorized server can SCHEDULE an SRB into a named address space and read that space's ASXBSENV. Confidence: documented. *[Qualified 2026-12-01 (OSE-008 review R08-1): read "no cross-memory macros in maclib370; OS-level absence a hypothesis". The SRB route described here does not depend on that absence.]*
 - **Trust assumption.** The ASID in the request is the sender's.
 - **Subversion.** Without a trusted way in, the client writes the ASID itself and names someone else's address space.
 - **Verdict:** infeasible alone. With M-5 the ASID can be trusted, but then M-5 already has the identity.
@@ -207,20 +207,20 @@ Question: can a server address space learn, in a way the client cannot forge, wh
 
         Hypothesis: in these three cases the job does not run under any identity. The exact message and job outcome are not observed.
       - **`PASSWORD=` without `USER=`**: no user ID reaches RACINIT, which takes the "no UserID" branch (`:437-439`). A batch job is then given the default PROD/PRDGROUP (`:555-559`, `:596-598`), and the password is ignored. Because the keyword is present, the exit added nothing either, so this card would **run as PROD**, not as the submitter (hypothesis).
-    - **The card names neither, and arrives through the TSO SUBMIT command with every exit condition met.** The exit adds the submitter, and the job runs as the submitter.
-    - **The card names neither, and nothing supplies them.** That covers a TSO SUBMIT where an exit condition fails (no ACEE, not RACF-defined, no TSB, blank logon password, or no room for the comma), and the card reader, RJE, or a program writing the internal reader directly. These jobs reach JES2 without a usable identity and run as PROD (documented: `rakf/README.md:635-652`). Hypothesis, not settled: a `PASSWORD=`-only card (above) would also run as PROD.
+    - **The card names neither, and arrives through the TSO SUBMIT command with every exit condition met.** The exit adds the submitter, and the job runs as the submitter. *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): **observed**: MVSCE02's job ran as MVSCE02/USER with no PROD message. The JCL listing shows the inserted card `USER=MVSCE02,PASSWORD=` with the password field blank, and the comment `GENERATED BY IKJEFF10`]*
+    - **The card names neither, and nothing supplies them.** That covers a TSO SUBMIT where an exit condition fails (no ACEE, not RACF-defined, no TSB, blank logon password, or no room for the comma), and the card reader, RJE, or a program writing the internal reader directly. These jobs reach JES2 without a usable identity and run as PROD (documented: `rakf/README.md:635-652`). Hypothesis, not settled: a `PASSWORD=`-only card (above) would also run as PROD. *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): the internal-reader case is **observed** (PROD/PRDGROUP, `RAKF0011I`). The other routes listed here, and the `PASSWORD=`-only hypothesis, were not run]*
 
-    Sysgen's comment that "a job SUBMITted from TSO has no RAKF user" (`sysgen/jcl/finalize.jcl:139`) seems to describe submission by BREXX, not the TSO SUBMIT command. That is a hypothesis; E-5 checks it.
+    Sysgen's comment that "a job SUBMITted from TSO has no RAKF user" (`sysgen/jcl/finalize.jcl:139`) seems to describe submission by BREXX, not the TSO SUBMIT command. That is a hypothesis; E-5 checks it. *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): the comment does not hold for the TSO SUBMIT command on this build: the eligible case ran as the submitter. Whether it describes BREXX submission was not tested]*
 
   Confidence, per case:
-  - **Documented** (source, plus the OSE-003 apply log): that ZP60034 is applied and what it inserts; the full valid-pair case; and PROD for a card without credential keywords.
+  - **Documented** (source, plus the OSE-003 apply log): that ZP60034 is applied and what it inserts; the full valid-pair case; and PROD for a card without credential keywords. *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): now **observed**: that the exit is active and inserts the submitter for the eligible case, and PROD for a card with neither keyword through the internal reader]*
   - **Hypothesis**: every partial-card outcome (`PASSWORD=` only, `USER=` only, wrong password, unknown user) and the reading of `finalize.jcl:139`.
-  - **Not observed**: the exit's behaviour at runtime (E-5).
+  - **Not observed**: the exit's behaviour at runtime (E-5). *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): observed for the eligible case only. The exit's other branches were not run]*
 - **Trust assumption.** RACINIT at job start, and the passwords in JCL kept secret.
 - **Subversion.**
-  - Passwords in JCL. ZP60034 puts the clear-text logon password into every eligible submitted job's JCL (threat model T-11).
-  - A job whose card has no credential keywords and no exit-supplied identity runs as PROD, not as its submitter (documented). A `PASSWORD=`-only card probably does too (hypothesis, see above).
-- **Verdict:** feasible for batch only, through the TSO SUBMIT exit or explicit passwords. It is not an IPC mechanism, and it copies the password. Runtime behaviour is confirmed by E-5.
+  - Passwords in JCL. ZP60034 puts the clear-text logon password into every eligible submitted job's JCL (threat model T-11). *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): the password did not appear in the printed job output, the console or the hardcopy log (0 occurrences; counts only). The JES2 spool data set itself was not examined]*
+  - A job whose card has no credential keywords and no exit-supplied identity runs as PROD, not as its submitter (documented). A `PASSWORD=`-only card probably does too (hypothesis, see above). *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): observed for the internal reader. The `PASSWORD=`-only case was not run]*
+- **Verdict:** feasible for batch only, through the TSO SUBMIT exit or explicit passwords. It is not an IPC mechanism, and it copies the password. Runtime behaviour is confirmed by E-5. *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): E-5 has run and confirmed the eligible case]*
 
 ### Feasibility verdicts (acceptance 6)
 
@@ -233,7 +233,7 @@ Question: can a server address space learn, in a way the client cannot forge, wh
 | M-5 OSE user SVC entry | **feasible**, best candidate; new authorized code (human) | E-1, E-2 (ACEE not writable by problem state) |
 | M-6 SSI without authorization | **infeasible** | — |
 | M-7 SRB pull using a client-named ASID | **infeasible** alone | — |
-| M-8 batch job identity | **feasible, batch only** (ZP60034 TSO SUBMIT exit; copies the password) | E-5 (runtime confirmation of the exit) |
+| M-8 batch job identity | **feasible, batch only** (ZP60034 TSO SUBMIT exit; copies the password) | E-5 (runtime confirmation of the exit) *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): E-5 run 2026-12-01: eligible case confirmed]* |
 
 Conclusion: MVS 3.8j with RAKF offers no existing, unprivileged way for a server to learn its caller's identity. An unforgeable identity needs trusted authorized code at the entry: M-5, or M-4. That code reads the ACEE that RACINIT built at logon or job start. Both are proposals for new authorized code, so **this goes to the human for decision**, as the card requires. No code is written.
 
@@ -241,10 +241,10 @@ Conclusion: MVS 3.8j with RAKF offers no existing, unprivileged way for a server
 
 | ID | Experiment | Expected if the hypothesis holds |
 |---|---|---|
-| E-1 | An unauthorized probe, run as MVSCE02 in TSO and in batch, prints ASXBUSER, ASXBSENV, ACEEUSRI, ACEEGRPN and ACEESP. The storage key itself is privileged to read (ISKE), so it is inferred from `ACEESP` = 255, the LSQA subpool | ACEE present, user MVSCE02, subpool 255 |
+| E-1 | An unauthorized probe, run as MVSCE02 in TSO and in batch, prints ASXBUSER, ASXBSENV, ACEEUSRI, ACEEGRPN and ACEESP. The storage key itself is privileged to read (ISKE), so it is inferred from `ACEESP` = 255, the LSQA subpool | ACEE present, user MVSCE02, subpool 255 *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): partly covered by E-5: in the probed batch job, ACEE present, user MVSCE02, subpool 255. TSO not probed]* |
 | E-2 | Design only (negative test, `tests/security/PLAN.md` NEG-ID-02): MVSCE02 tries to store into its ACEE | S0C4 protection exception |
 | E-3 | ADMIN user: authorize through SVC 244, then LOAD a module from a non-APF library | ABEND 306 means the load is refused; success means M-4 must forbid any load from user libraries |
-| E-5 | Confirm ZP60034 at runtime, for the eligible case only (it shows that this path works, not that every TSO submission takes it). (a) MVSCE02 SUBMITs from TSO a job whose card names neither `USER=` nor `PASSWORD=`; the job prints its ACEE user. (b) The same job enters through the internal reader without the TSO SUBMIT command. For both, look for RAKF's PROD message (`WTOPROD`, `ICHSFR00.hlasm:1014-1019`), and count (do not print) password occurrences in the job's spooled JCL | (a) runs as MVSCE02 with no PROD message; (b) runs as PROD. The password count in spool decides how visible T-11 is |
+| E-5 | Confirm ZP60034 at runtime, for the eligible case only (it shows that this path works, not that every TSO submission takes it). (a) MVSCE02 SUBMITs from TSO a job whose card names neither `USER=` nor `PASSWORD=`; the job prints its ACEE user. (b) The same job enters through the internal reader without the TSO SUBMIT command. For both, look for RAKF's PROD message (`WTOPROD`, `ICHSFR00.hlasm:1014-1019`), and count (do not print) password occurrences in the job's spooled JCL | (a) runs as MVSCE02 with no PROD message; (b) runs as PROD. The password count in spool decides how visible T-11 is *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): **run**: (a) MVSCE02, no PROD message; (b) PROD with `RAKF0011I`; 0 password occurrences in printed output, console and hardcopy log]* |
 
 ## Inventory of alternate paths to UFS data (acceptance 3)
 
@@ -258,8 +258,50 @@ Every route from the guest to UFS data that does not go through OSE, under the d
 | A-4 | **libufs used directly** by an authorized program | SVC 244 holders: ADMIN users, FTPD, HTTPD, UFSD. Any owner can be named, so they read and write anything UFSD serves. Ordinary users are refused (OSE-006, observed rc 4) | Always available while UFSD runs | Narrow FACILITY SVC244 (upstream) | U-1.4, U-3.2; UD-3 |
 | A-5 | **Direct data set access** to `UFSD.ROOT`, `UFSD.SCRATCH`, `HTTPD.WEBROOT.UFS` and `<USER>.UFSHOME` | **Read: everyone** (UD-1, UD-2). Write: UFSROOT on the homes and webroot; ADMIN and STCGROUP ALTER on `UFSD.*` through `DATASET *`. Hypothesis: the specific home profile leaves ADMIN with READ only. A direct write while UFSD has the disk mounted risks corrupting it | Always | UD-2 "restrict" | UD-1, UD-2 |
 | A-6 | **CSA in flight**: request paths and data in `UFSREQ` and `UFSBUF` | Any program, if CSA is not fetch-protected (hypothesis at runtime) | Always while requests are in flight | Fetch-protected subpool (upstream UFSD) | OSE-005 U-2.7, G-11 |
-| A-7 | **Batch job whose card names neither `USER=` nor `PASSWORD=`** (PROD/PRDGROUP): the card reader, RJE, the internal reader without the TSO SUBMIT exit (M-8). A `PASSWORD=`-only card is unresolved (UD-4, M-8) | Anyone who can submit that way. Gets universal access, which is A-5 READ. Jobs submitted with the TSO SUBMIT command normally run as the submitter (ZP60034) | Always | Universal NONE (UD-1) | UD-4, M-8 |
+| A-7 | **Batch job whose card names neither `USER=` nor `PASSWORD=`** (PROD/PRDGROUP): the card reader, RJE, the internal reader without the TSO SUBMIT exit (M-8). A `PASSWORD=`-only card is unresolved (UD-4, M-8) | Anyone who can submit that way. Gets universal access, which is A-5 READ. Jobs submitted with the TSO SUBMIT command normally run as the submitter (ZP60034) | Always | Universal NONE (UD-1) | UD-4, M-8 *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): internal-reader route observed as PROD]* |
 | A-8 | **DASD volume access**: `DASDVOL * READ` is universal | Anyone. Whether a volume-level read reaches data sets the data set profiles protect is **open** | Always | Universal NONE for DASDVOL | `profiles.conf:1-3` |
 | A-9 | **Host files**: the Hercules DASD image files on the host | The host operator only | Not a guest path | Host file permissions (outside the guest threat model) | ADR-0003 |
 
 What follows for OSE: as long as A-1, A-3, A-5 and A-6 stay open, OSE cannot claim file confidentiality on default MVS/CE. As long as A-4 and A-5 stay open, OSE cannot claim integrity against ADMIN users. The OSE documentation must say this, and list the site settings that close the paths (spec §3.3: "disable or restrict alternate paths until secured").
+
+## E-5 results carried in — 2026-12-01
+
+The human approved E-5 and asked for its results to be carried into this audit. Full note: `2026-12-01-e5-tso-submit-identity.md`, harness `tests/experiments/e5/`. Two runs on new disposable volumes restored from the verified baseline snapshot. Run 1's TSO driver used a wrong message pattern; run 2 repeated the experiment cleanly.
+
+| Case | Observed (both runs) | Changes here |
+|---|---|---|
+| (a) TSO SUBMIT by MVSCE02 of a card with neither keyword | ACEE user MVSCE02, group USER, `ACEESP` 255; no PROD message; JCL listing shows `USER=MVSCE02,PASSWORD=` (blank) `GENERATED BY IKJEFF10` | M-8 eligible case: documented → observed |
+| (b) Same card through the internal reader, without TSO SUBMIT, submitted by a job running as MVSCE01 | PROD/PRDGROUP, `ACEESP` 255, `RAKF0011I` | UD-4/A-7 for this route and card: observed; the submitting job's identity did not carry over in this case |
+| Passwords | 0 occurrences of either guest password in printed output, console and hardcopy log | T-11: printed output clean; spool data set not examined |
+
+**Unchanged:**
+- Partial cards (`PASSWORD=` without `USER=`, and the other partial cases) remain unresolved (UD-4; NEG-PL-05d).
+- The card reader and RJE routes were not run.
+- The exit's ineligible branches were not run.
+- The TSO session's ACEE and every storage key remain E-1.
+- `ASXBPSWD` was not read.
+
+**Also qualified in this round (human request):** the control-block table's "Cross-memory services | absent" row and M-7's evidence. Both now carry a *[Qualified 2026-12-01 (OSE-008 review R08-1)]* marker: the macros are not in maclib370, and OS-level absence is a hypothesis.
+
+The statements above carry inline *[Updated 2026-12-01 (E-5) …]* markers; their original wording is kept.
+
+## UD-5 — Ordinary users can issue operator commands through the internal reader (observed, 2026-12-01)
+
+OSE-008 experiment EXP-007 (`2026-12-01-exp007-unprivileged-start.md`) met this card's escalation trigger. The coordinator stopped and reported privately. **Human decision, 2026-12-01: record it as an upstream issue.** As with UD-1..UD-4, upstream reporting is the human's, OSE does not fix upstream defaults, and the audit continues with UD-5 as a property of the platform.
+
+- **Observed:** ordinary user MVSCE02 ran a batch job that wrote, through IEBGENER to `SYSOUT=(A,INTRDR)`, the JES2 command card `/*$VS,'S OSEXP7'` ahead of a JOB card. JES2 issued the command (`$HASP120 INTRDR $VS,'S OSEXP7'`), and the procedure started as a started task under RAKF's default STC account (`RAKF0010I … USING DEFAULT STC ACCOUNT`).
+- **Consequence (documented):** STCGROUP holds `FACILITY SVC244 READ` and `DATASET * ALTER` (`sysgen/profiles.conf:6, 38`), so whatever a started procedure runs has that authority.
+- **Not observed:**
+  - commands other than START;
+  - whether a shipped procedure lets the starter choose the program or exec it runs. That would give an ordinary user APF authorization through SVC 244, a full privilege escalation;
+  - TSO SUBMIT with the card first;
+  - the active JES2 internal-reader authority.
+- **Not effective (observed):** SVC 34 from an unauthorized program. JCL command statements (`// S …`) prompt the operator (`IEF166D`) and run only if the operator replies Y.
+- **For OSE:**
+  - OSE must not assume that only operators can issue commands or start address spaces on default MVS/CE.
+  - The inventory of alternate access paths gains **A-10**, in two parts:
+    - **Observed:** an ordinary user can START a procedure that is already in the PROCLIB concatenation, and it runs under the default STC account (STCGROUP). In EXP-007 that was the fixed procedure `OSEXP7`, which runs only `IEFBR14`. It accessed nothing.
+    - **Hypothesis, not tested:** that this reaches UFS or data-set access of the user's choosing. That needs a shipped procedure that accepts a user-selected program, library, exec or access target as a start parameter, or that does something useful to the user unprompted. No such procedure has been identified or tried.
+
+    How a site could restrict it (**hypothesis, not tested**): lower the internal reader's JES2 command authority in the active JES2 parameters, and give started tasks a non-default identity without SVC244 or `DATASET * ALTER`. Neither change was made or tried, and the active JES2 parameters were not read (EXP-007 note, "Not observed").
+  - Threat model T-13 records it. PM-B in the OSE-008 audit should cite it when OSE-008 is next revised.

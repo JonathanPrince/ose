@@ -46,8 +46,8 @@ Merged to main after independent review (2026-11-26):
 | OSE-004 | CC/370 + MBT hello | MERGED (VERIFIED; host and guest parts) | standard | coordinator |
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
-| OSE-007 | RAKF/SSI identity audit | VERIFIED (r9 0d42421, documents only; human chose M-5 2026-12-01; human security review remains) | high | coordinator |
-| OSE-008 | Execution model and runtime audit | BACKLOG (M0b; waits for M0a/014) | high | — |
+| OSE-007 | RAKF/SSI identity audit | MERGED (ed18270; VERIFIED r9 0d42421; human security review accepted; M-5 chosen; partial-card case open until NEG-PL-05d) | high | coordinator |
+| OSE-008 | Execution model and runtime audit | MERGED (1483b0c; VERIFIED r9; EXP-007 merged 96b641b, UD-5 upstream issue) | high | coordinator |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
@@ -214,7 +214,6 @@ Independent OSE190/190 pass; standalone124pass/4 deliberate skips; export61/61 a
 
 Fix `4e094ce`: `scripts/lib/publish-runs.sh` copies Sysgen run evidence only after its seal verifies in the volume (hashes match, exactly the listed files), through staging, then renames it into place; unsealed runs are never copied, a retry succeeds once sealed, a valid published run is never replaced and a pre-fix partial copy is set aside. OSE host 197 OK; real-image check on a synthetic bind mount passes; export 0.2.4 131 pass/4 deliberate skips. No guest run. Focused re-review requested; K14-IO1 open; human M0a/ADR decisions pending. See OSE-014 card and `artifacts/evidence/ose-014/r14-8/`.
 
-
 ## OSE-014 independent technical acceptance — 2026-11-28
 
 Reviewed af84a3c (fix4e094ce) on `review/OSE-014-r7`: **R14-8 closed, all eight review findings resolved, no new findings; independent technical review accepted.** Real Docker exporter now refuses an unsealed run before copying raw data, then succeeds once the source is sealed. All seven publication regressions pass. OSE197/197 pass; fresh standalone0.2.4 has131 passed/4 deliberate OSE-only skips; export62/62 and author13/13 hashes match. Three original cold logs redact identically and all206 prior cold-review hashes remain unchanged.
@@ -225,7 +224,6 @@ Disposable synthetic probe volumes removed, no containers or leases remain. No r
 
 The human accepted M0a, ADR-0007 and ADR-0008, deferred K14-IO1, and authorized publishing the platform to https://github.com/JonathanPrince/mvp-dev under MIT as 1.0.0 (ADR-0008). The ADR-0008 cut-over steps 3–6 are OSE-016; phase A applies until then. M0b work (OSE-006/007/008) may start on the accepted platform. The MVP upstream issue is with the human.
 
-
 ## OSE-014 post-acceptance publication review — 2026-11-29
 
 Independent review of1d1bd3f..c1a79a7 on `review/OSE-014-r8`: **accepted, no actionable findings**. Fresh unedited1.0.0 export from708ff6a matches public mvp-dev v1.0.0 exactly except MANIFEST.json's `exported` timestamp. All63 payload hashes match; tag has exactly64 files including manifest; commit f26b91c and annotated tag fd6e781 verified directly from GitHub. No private content found; metadata uses GitHub noreply, content emails only reserved test fixtures.11 focused export tests and4 generated LICENSE/README credential-refusal probes pass. Human/ADR/publication records and OSE-016 steps3–6 agree; phase A applies until cut-over. Author full-suite evidence inspected, not rerun. No guest run, source change, merge or publication; K14-IO1 remains human-deferred. See OSE-014 card and `artifacts/evidence/review-ose-014-r8/`.
@@ -233,7 +231,6 @@ Independent review of1d1bd3f..c1a79a7 on `review/OSE-014-r8`: **accepted, no act
 ## OSE-016 platform cut-over — 2026-11-30
 
 Human decisions: lock split by use (ADR-0008 clarification); platform side released as mvp-dev 1.0.1 after review. mvp-dev `release/1.0.1` (local, `f9ec8e8`, tag not pushed): repository canonical, `scripts/release/manifest.py`, lock without `mbt`/`ufs370`; 140 tests OK. OSE: `ose.lock.json` (platform pin + `mbt`, `ufs370`), `scripts/platform/vendor.py` with the vendoring check in `check_repo.py`, v1.0.1 vendored (53 files identical, lock and ADR-0008 updated), `scripts/export/` removed; host suite 196 OK. Review requested for both sides; then the maintainer pushes v1.0.1 and OSE re-imports from GitHub.
-
 
 ## OSE-016 independent review — 2026-11-30
 
@@ -247,13 +244,11 @@ Independent full suites: OSE196/196 pass (no skips); platform136 pass/4 delibera
 
 Importer fixes in `scripts/platform/vendor.py`: whole release contract verified (exact tracked inventory, VERSION/tag/manifest agreement, unique safe paths, regular files); every destination preflighted (no links/junctions, no file where a directory is needed, inside OSE) with staged writes; kept manifest trusted only when it matches the pin. 7 refusal regressions (fail on the old importer, pass now); repeat import of v1.0.1: 0 changed; host suite 203 OK. Focused re-review requested.
 
-
 ## OSE-016 focused re-review at a99bf2b — 2026-11-30
 
 On `review/OSE-016-r2`: R16-1/R16-3 closed; all seven original refusal replays now preserve file bytes. **Changes requested:** R16-2 remains open because predictable staging names are opened without exclusive creation: actual synthetic imports delete a pre-existing OSE-owned stage file or overwrite an external hard-link target while reporting success. New P2 R16-4: unconditional Path.is_junction crashes make check on documented Python3.9–3.11 hosts; independently reproduced with pinned Debian Python3.11.2/read-only mount. See OSE-016 card and `artifacts/evidence/review-ose-016-r2/`.
 
 Current67 release hashes/55 vendored paths/lock split match; actual local repeat import gives0 changed/removed with pin unchanged, all47 prior reviewer hashes intact. Platform code/tag unchanged; prior platform acceptance retained. No guest run, source fix, original tag mutation, merge, push or publication. Final-rename nontransactionality is a recorded limit; it does not cover these stage-path writes or Python crash.
-
 
 Additional P2 R16-5 in the same re-review: finalization publishes the new manifest/pin before removals. An actual Windows open-file deletion failure leaves the dropped file behind with version1.1.0 pinned and a clean vendor check, contrary to the recorded failure-detection limit. Publish completion metadata after removals or retain detectable incomplete state; full transaction rollback is not required. Reproduction retained in removal-results.json.
 
@@ -262,7 +257,6 @@ Focused re-review verification: independent Windows host203/203 pass (no skips);
 ## OSE-016 R16-2/4/5 rework — 2026-11-30
 
 Importer: staging files created exclusively with unique names; link/junction detection via `os.lstat` (Python 3.9+; verified on Linux 3.11 in the pinned image and Windows 3.10); completion pin/manifest published only after all renames and removals succeed. 5 new regressions; host suite 208 OK. Focused re-review requested.
-
 
 ## OSE-016 independent technical acceptance — 2026-11-30
 
@@ -278,13 +272,11 @@ mvp-dev v1.0.1 published (https://github.com/JonathanPrince/mvp-dev, tag `v1.0.1
 
 UFSD cross-address-space tests T-UFSD-001..008 run on a disposable guest restored from the OSE-009 baseline and all pass (`make test-guest`; run `20261130T161317Z-6120`, both shutdowns clean, no unexpected UFSD ABEND). Two clients (MVSCE01 and IBMUSER batch jobs) read each other's data with matching sha256, data persists across an IPL, full-disk errors (NOSPACE 44, NOINODES 48) are reported without silent truncation, and UFSD survives `P` and `C` mid-write with whole-chunk data. Findings: `docs/research/2026-11-30-ufsd-guest-tests.md`. Recorded behaviour: of the default users only ADMIN-group members obtained SVC 244 authorization (RAKF also grants STARTED, STCGROUP, UFSROOT; untested); same-file writers silently overwrite each other; client-ABEND sessions are not pruned. Not covered: G-6, U-5.7, G-15 (follow-up proposed). Next: independent standard-tier review.
 
-
 ## OSE-006 independent review — 2026-11-30
 
 Reviewed aec9683 (base fffa4da) on `review/OSE-006-r1`, standard tier: **changes requested**. R06-1/P2: T008 accepts an empty stop-file despite acknowledged writes and ignores torn cancellation read-back; altered-evidence replays still report PASS. R06-2/P2: T007 reports PASS for serialized event traces with overlap=false. R06-3/P3: qualify ADMIN-only wording to the tested identities/configured grants and correct inode limit to60 successful files plus the61st refused attempt. T006 criteria correctly reject read-back corruption/missing errors. See card and `artifacts/evidence/review-ose-006-r1/`.
 
 Independent gmake test-guest RC0: T001–T008 PASS, both phase RC0/clean shutdowns, no actual corruption or taint; repeat volume ose-review-006-r1 restored under lease. Phase1 required one blank console reply to recover an enabled-wait IPL (691s total); phase2 unassisted138s. This is operator-assisted, not unattended first-attempt success. Full host218/218 pass; repo/vendor checks pass,55 platform files unchanged. Session/FD retained after client ABEND and PRUNE0 are observed; initiator explanation remains a hypothesis. Shareable evidence sanitized with raw-host-log provenance preserved privately. Reviewer guest retained stopped, no containers or leases. No source fix, upstream outreach, merge or push. Positive guest evidence retained for criteria rework.
-
 
 ## OSE-006 rework after review r1 — 2026-11-30
 
@@ -294,7 +286,6 @@ All three r1 findings are addressed:
 - The ADMIN and inode-limit wording is corrected.
 
 The rebuilt UFSTEST's CHECKLOOP also counts misplaced chunks. 23 new host regressions cover intact and damaged evidence. Guest run `20261130T175717Z-15258`: T001–T008 PASS, both phases rc 0, clean shutdowns, untainted, no operator assistance. Host suite: 241 tests OK (218 before + 23 new). Next: focused re-review of the criteria change.
-
 
 ## OSE-006 focused independent acceptance — 2026-11-30
 
@@ -429,6 +420,173 @@ Reviewed `83dc42f` on `review/OSE-007-r9`: **VERIFIED** at the documents-only te
 ## Human decision: M-5 trusted entry — 2026-12-01
 
 The human chose M-5, an OSE user SVC as the only way in, for unforgeable caller identity (identity audit M-5). This selects the mechanism only. Spec §3.2 still forbids a new SVC or authorized code until reviewed, so design, interface contract and threat model come first, with independent high-tier and human review. M-4 is not pursued. Still open: the authorized resource manager, experiments E-1 and E-5, the NEG-PL baseline (including NEG-PL-05d (i)), SVC number and guest installation, and scheduling against OSE-008 and OSE-010. Follow-up card OSE-017 is proposed. Documents only.
+## OSE-007 merged — 2026-12-01
+
+The human accepted the security review and instructed the merge. OSE-007 merged to `main` (ed18270). Documents only: identity audit, threat model draft, negative test plan. Open items stay with the human: the authorized resource manager, experiments E-1 and E-5, the NEG-PL baseline (including NEG-PL-05d (i)), and OSE-017 scheduling (branch `plan/OSE-017-identity-svc-design`, not merged). Not pushed. Next: OSE-008.
+
+## OSE-007 experiment E-5 run — 2026-12-01
+
+The human approved E-5 while the OSE-008 review was running. Two runs on new disposable volumes, restored from the verified baseline snapshot under leases; harness `tests/experiments/e5/`; branch `exp/OSE-007-E5-tso-submit`. Observed in both runs:
+- A job whose card names neither `USER=` nor `PASSWORD=`, SUBMITted from interactive TSO by MVSCE02, runs as MVSCE02/USER, with the exit-inserted card in its JCL listing and the password blanked.
+- The same card through the internal reader without TSO SUBMIT runs as PROD/PRDGROUP with `RAKF0011I`.
+- No guest password appears in any exported output (counts only).
+
+This resolves OSE-008 X-6 for this build: Sysgen's note does not hold here. Partial cards and `ASXBPSWD` were not tested. Run 1's TSO driver had a wrong message pattern and run 2 repeated the experiment cleanly. Note: `docs/research/2026-12-01-e5-tso-submit-identity.md`. Volumes kept for inspection. Needs independent review before merge.
+
+## OSE-007: E-5 results carried into the audit — 2026-12-01
+
+At the human's request, E-5's observations were added to the merged OSE-007 documents as inline update markers: identity audit, threat model T-11, and security plan. The audit also gets a dated results section. Observed now: the M-8 eligible case, internal-reader PROD, and a clean printed output. Unchanged and open: partial cards, card reader and RJE, E-1, and the spool data set. Same branch as the E-5 run; documents only.
+
+## OSE-007: cross-memory row qualified — 2026-12-01
+
+At the human's request, the identity audit's control-block row "Cross-memory services | absent" and M-7's evidence now carry a qualification marker, the same correction as OSE-008 R08-1. The macros are not in maclib370; OS-level absence on MVS/CE is a hypothesis; SRBs are the only cross-address-space mechanism found in the macros. Original wording kept. Same branch; documents only.
+
+## OSE-007 E-5 independent review — 2026-12-01
+
+Reviewed `61dd82a` on `review/OSE-007-E5`: **changes requested**. The saved spool and hardcopy evidence supports the two tested identities; the probe reads only its own ASCB/ASXB/ACEE and does not read `ASXBPSWD`. R07-E5-1/P2: raw output and console may remain in persistent evidence on a collection or analysis failure. R07-E5-2/P3: the summary includes printed REXX source as probe output. R07-E5-3/P3: two conclusions should be limited to the tested card paths. Six cited evidence hashes match. No guest or negative test ran in review. See the card for details.
+
+## OSE-007 E-5 rework after review — 2026-12-01
+
+The review (292f2ba) requested R07-E5-1..3; all are addressed. Raw guest output, the console included, is now removed on every exit by a trap chained to the lease cleanup, and the analysis never keeps partial output. Eight host-only tests with fake credentials cover success and failure paths; they found and fixed a trap that stopped before lease cleanup under `set -e`. Probe output excludes printed source lines. Two conclusions and their carry-over markers are narrowed to the tested jobs and route. The carry-over commits dc1033d and 7071f34 still need review. No guest run.
+
+## OSE-007 E-5 independent review r2 — 2026-12-01
+
+Reviewed `d909921` on `review/OSE-007-E5-r2`: **VERIFIED**. R07-E5-1..3 are closed. All E-5 update markers in the identity audit, threat model and security plan stay within the two observed job paths and printed evidence; other readers, partial cards, SVC 244, storage keys, the TSO ACEE and JES2 spool data set remain open. The cross-memory qualifiers distinguish absent macros from unproved OS-level absence. Six saved evidence hashes match. Focused host-only suite: 8 OK, RC 0 with Git Bash on PATH. No guest or negative test ran in review. See the card.
+
+After review, the two exited E-5 containers and disposable volumes `ose-e5-20261201` and `ose-e5-20261201-2` were removed under separate leases. The final Docker listing found no matching volume and both leases were released. Redacted host evidence remains.
+
+## OSE-007 E-5 merged — 2026-12-01
+
+The human approved the merge of the verified E-5 work (review 3834ab9). It is merged to `main` as f2f4a22 and covers:
+- the experiment note and harness `tests/experiments/e5/` with its host-only tests;
+- the results carried into the identity audit, threat model and plan;
+- the cross-memory qualification.
+
+The disposable volumes were removed by the reviewer. Not pushed.
+
+## OSE-008 EXP-007 run; escalation UD-5 recorded as an upstream issue — 2026-12-01
+
+The human approved EXP-007. Two runs on disposable volumes; harness `tests/experiments/e7/`; branch `exp/OSE-008-EXP-007-unprivileged-start`.
+- **Case 7e started the test procedure:** an ordinary user's job wrote a JES2 command card (`/*$VS,'S OSEXP7'`) to the internal reader. It ran as a started task under the default STC account, whose group holds SVC 244 and `DATASET * ALTER`.
+- **The other cases did not:** SVC 34 from an unauthorized program, JCL command statements (they prompt the operator, answered N), and the card after the JOB statement.
+- **Handling:** the escalation trigger was met, so the coordinator stopped and reported privately. The human decided to record it as an upstream issue: identity audit UD-5, threat model T-13, note `docs/research/2026-12-01-exp007-unprivileged-start.md`, with an issue summary for the human to send. Nothing was published outside the repository.
+- **Not tested:** other commands, and code execution through a started procedure.
+- **Hygiene:** no password appears in the exported output. The volumes are kept for inspection. Needs independent review before merge.
+## EXP-007 independent review — 2026-12-01
+
+Review `review/OSE-008-EXP-007` of `8e03533..d92ff65`: changes requested (R08-E7-1, reply-ID reuse; R08-E7-2, A-10 overstates observed access). Run 2 confirms START of the fixed test procedure under the default STC account; the two operator prompts were suppressed. Redacted evidence and hashes checked. The disposable volumes `ose-exp007-20261201` and `ose-exp007-20261201-2` were removed under leases after review, with no containers attached; leases were released. See the OSE-008 card for findings. No guest test, merge, push, profile change, or upstream contact.
+
+## OSE-008 EXP-007 rework after review — 2026-12-01
+
+Review da55681 requested R08-E7-1 and R08-E7-2; both are addressed. The operator-reply handler now answers each `IEF166D` occurrence once, identified by its console position rather than its reusable reply ID; four host-only tests cover it, and the E-5 tests still pass. Identity audit A-10 now separates the observed START of a fixed `IEFBR14` procedure under the STC account from the untested hypothesis of access of the user's choosing. No guest run.
+## OSE-008 EXP-007 r2 independent review — 2026-12-01
+
+Review `review/OSE-008-EXP-007-r2` of `da55681..70cedec`: changes requested. R08-E7-1 and the observed/hypothesis split in R08-E7-2 are closed. R08-E7-3 asks that the unverified JES2 site restriction be labelled a mitigation hypothesis; a non-default STC identity limits authority but does not prevent START. E-7: 4 tests OK; E-5 with Git Bash: 8 tests OK. Repo and diff checks RC 0. No guest run, merge, push, profile change, or upstream contact.
+
+## OSE-008 EXP-007 rework after review r2 — 2026-12-01
+
+Review c7e7ee1 requested R08-E7-3: the JES2 internal-reader and STC-identity site restriction in A-10 and T-13 is now labelled an untested hypothesis. Documents only.
+## OSE-008 EXP-007 r3 independent review — 2026-12-01
+
+Review `review/OSE-008-EXP-007-r3` of `c7e7ee1..de80c5b`: VERIFIED. A-10 and T-13 distinguish the observed START from untested user-chosen access and site mitigation; R08-E7-3 is closed. Repo and diff checks RC 0. Documents only; no guest run, merge, push, profile change, or upstream contact.
+
+## OSE-008 implemented — 2026-12-01
+
+Source audit at the pins, no guest run. MVS 3.8j at the pin has no cross-memory services and no address-space create service; new address spaces come only from START, TSO logon or a JES2 initiator. libc370 keeps per-thread state (errno, strtok, asctime) per TCB and per-process state per program invocation; three items are shared between threads without serialization (`inet_ntoa` buffer, socket error word, `@@IDCAMS` save areas). Process models: PM-A (TCB per process, shared address space) fails spec §3.1 for multiple users (no storage isolation, one identity per address space); PM-B (address space per process) isolates but needs an authorized launcher, because a started task runs as STC/STCGROUP with SVC244; PM-C (address space per user, TCBs per process) is proposed as the M2 starting point. Seven experiment designs (EXP-001..007), none run. For the human: a conflict between Sysgen's notes and OSE-007 M-8 on TSO SUBMIT identity (OSE-007 E-5 decides), and EXP-007, a negative test of whether an ordinary user can START a procedure. Documents only. *[Superseded 2026-12-01 (R08-1, R08-3, R08-4): the macros for cross-memory services and address-space creation are not in maclib370; OS-level absence and the exclusivity of the listed routes are hypotheses. Separate runtimes for two programs in one address space are a hypothesis for EXP-003. PM-B identity includes PROD and unresolved partial cards. PM-A's lack of storage isolation is expected, not shown (EXP-003). Current: execution-model audit X-1, X-2, X-4.]*
+
+## OSE-008 independent review r1 — 2026-12-01
+
+Reviewed `cbdb604` on `review/OSE-008-r1`: **changes requested**. The pinned sources support the named macros and much of the runtime description, but R08-1/P2 says absence from the TK5-derived macro tree is overextended to absence of OS services (including EXP-006's oracle). R08-2/P2 independently found six active `_HexFloat` globals and mutable pointer aliases absent from G-1..G-9. R08-3/P2 asks that separate module/runtime copies stay conditional on EXP-003. R08-4/P2 restores PROD and partial-card distinctions to PM-B identity. R08-5/P3 asks for an experiment or scope decision for U-8. R08-6/P3 removes an unsupported C99 thread requirement. See the card for pinned file:line evidence. No guest or negative test ran. Human decisions on authorized code and the X-6 source conflict remain open.
+
+`check_repo.py` and the author-range `git diff --check` RC 0; scanner hashes match the card; changed-file scan found no password value. Host suite with Git Bash on PATH, outside the sandbox: RC 0, 241 OK, 13 skips. No profile change, upstream contact, merge or push.
+
+## OSE-008 rework after review r1 — 2026-12-01
+
+Review r1 (46567ab) requested R08-1..6, all addressed:
+- macro absence is no longer stated as OS absence;
+- the libc370 global-state list was re-derived with a better scanner: 62 writable objects, all listed, adding the float objects, dynalloc tables and exported pointers;
+- separate module copies and runtimes for two programs are hypotheses for EXP-003;
+- PM-B identity includes PROD and the unresolved partial-card cases;
+- U-8 has a conditional design, EXP-008, which needs human approval before it is written and before it runs;
+- the C99 claim is removed.
+
+A sweep of all OSE-008 text made further corrections, including a superseded marker on the earlier status entry. The merged OSE-007 control-block table has the same macro-versus-OS overstatement; a follow-up there is the human's decision. Documents only.
+
+## OSE-008 independent review r2 — 2026-12-01
+
+Reviewed `5b1cdee` on `review/OSE-008-r2`: **changes requested**. R08-1..6 and the four-category wording sweep are closed. The 62 non-const source occurrences were reconciled against pinned libc370 declarations, including inactive branches; G-1..G-10 represent them. R08-7/P2 remains: EXP-008 assumes ATTACH plus an ECB lets the driver alter a child's TCBPKF before dispatch, and treats fetch/store success as a measurement of the allocated block's storage key. Neither follows from the cited macros. The experiment needs a sound synchronization and key measurement design before human approval of authorized code. No guest or negative test ran in review. See the card.
+
+## OSE-008 rework after review r2 — 2026-12-01
+
+r2 (ba9a486) closed R08-1..6 and requested R08-7. EXP-008 no longer assumes a pre-dispatch key change through ATTACH's ECB, or infers storage keys from access success. Phase A settles the prerequisites from documentation; phase B runs only if phase A documents a supported mechanism, reads keys with a gated privileged helper, and records accesses as permitted or refused. The PM-A wording and X-3's count definition are aligned. Documents only.
+
+## OSE-008 independent review r3 — 2026-12-01
+
+Reviewed `b17599c` on `review/OSE-008-r3`: **changes requested**. The unsupported ATTACH/ECB pre-dispatch assumption and `TCBPKF` patch are removed (R08-7 closed). R08-8/P2: the no-MODESET-key-operand claim overlooks `KEYADDR=`, which loads a byte and issues `SPKA` for the current PSW key. R08-9/P2: the proposed `ISK/ISKE` measurement needs `LRA` plus `ISK` per real 2 KB block and a separate way to observe each child's execution key; `ISKE` is not a suitable 2 KB oracle. No authorized code or guest run; see the card.
+
+## OSE-008 rework after review r3 — 2026-12-01
+
+r3 (4626ce7) closed R08-7 and requested R08-8 and R08-9, both in EXP-008. MODESET's `KEYADDR=` and `EXTKEY=` paths are now covered: they switch the current PSW key with `SPKA` but assign no task key. Storage keys are read per 2 KB block with `LRA` + `ISK` under `PGFIX`, never `ISKE`. The accessing PSW key is a separate prerequisite (SDWA PSW for refused accesses, `IPK` if available for permitted ones), and a result without it is marked not decisive. Documents only.
+
+## OSE-008 independent review r4 — 2026-12-01
+
+Reviewed `0483590` on `review/OSE-008-r4`: **changes requested**. The MODESET source inventory and per-2 KB `LRA`/`ISK` method close R08-8 and R08-9. R08-10/P2: EXP-008 releases `PGFIX` after measuring storage keys, before the child accesses the block, and assumes runtime alignment from GETMAIN's `BNDRY=PAGE` flag. R08-11/P2: a refused S0C4 is counted without checking the SDWA program-interruption code, and `SDWAEC1` is used without establishing EC mode versus the BC-mode PSW. These can make the proposed isolation result non-decisive. No authorized code or guest run; see the card.
+
+## OSE-008 rework after review r4 — 2026-12-01
+
+r4 (05c8f44) closed R08-8 and R08-9 and requested R08-10 and R08-11 in EXP-008.
+- The page fix is now held through the tested accesses, and keys are measured again afterwards.
+- The returned range is checked rather than assumed aligned.
+- Which SDWA error PSW is valid, and the protection-exception interruption code, are calibrated before any refusal counts.
+- Setup failures are kept apart from isolation results.
+
+Documents only.
+## OSE-008 r5 independent review — 2026-12-01
+
+Review `review/OSE-008-r5` of `05c8f44..9c2c37b`: changes requested. R08-10 is closed; R08-11 now records both SDWA error-PSW copies and interruption code, but R08-12 remains: the calibration does not establish its PSW key or protection cause independently, and does not define ambiguous SDWA-copy handling. See the OSE-008 card. `check_repo.py` and range `diff --check` RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.
+
+## OSE-008 rework after review r5 — 2026-12-01
+
+r5 (c330353) closed R08-10 and requested R08-12. EXP-008's calibration now:
+- sets and confirms the PSW key without using the SDWA;
+- proves key protection with refused/permitted pairs on a measured address;
+- handles one, both or neither valid SDWA copy explicitly.
+
+Each later refusal needs a permitted control access. Documents only.
+## OSE-008 r6 independent review — 2026-12-01
+
+Review `review/OSE-008-r6` of `c330353..4716efa`: changes requested. R08-12's independent PSW-key and differential-cause calibration is closed. R08-13: EXP-008 still reads EC-mode `SDWAICD1` even if the BC error PSW is selected; the pinned SDWA also defines BC `SDWAINTA`. Qualify the interruption-code field by mode before a BC refusal is decisive. Repo and diff checks RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.
+
+## OSE-008 rework after review r6 — 2026-12-01
+
+r6 (cd0abcd) closed R08-12 and requested R08-13. EXP-008 now reads the program-interruption code from the selected SDWA copy's own field (`SDWAINTA` for BC, `SDWAICD1` for EC), records both, and requires agreement when both copies are valid. Documents only.
+## OSE-008 r7 independent review — 2026-12-01
+
+Review `review/OSE-008-r7` of `cd0abcd..1d73b29`: changes requested. R08-13 is closed for a single valid SDWA copy. R08-14: the two-copy path compares two-byte BC `SDWAINTA` with one-byte EC `SDWAICD1` without a source-backed normalization; one historical EXP-008 line still states the old EC-only rule. Repo and diff checks RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.
+
+## OSE-008 rework after review r7 — 2026-12-01
+
+r7 (45cb120) requested R08-14. EXP-008 now compares each SDWA copy's whole 2-byte code field (`SDWAINTA` or `SDWAINC1`) with its own calibrated value. Across copies it compares only the low byte of `SDWAINTA` with `SDWAICD1`, and only when the calibration showed that they correspond. Documents only.
+## OSE-008 r8 independent review — 2026-12-01
+
+Review `review/OSE-008-r8` of `45cb120..2314b27`: changes requested. R08-14's field widths and within-copy comparison are corrected. R08-15: P8-5's conditional cross-copy rule conflicts with later “same code,” “codes differ” and “one consistent code” requirements; an older EC-only revision line remains unmarked. Repo and diff checks RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.
+
+## OSE-008 rework after review r8 — 2026-12-01
+
+r8 (363c4e9) requested R08-15. EXP-008's two-copy rule is now unambiguous: codes must be consistent within each SDWA copy across both calibration faults, and different BC and EC values do not invalidate the two-copy case. The decisive lists follow that rule, and the older EC-only revision line is marked superseded. Documents only.
+## OSE-008 r9 independent review — 2026-12-01
+
+Review `review/OSE-008-r9` of `363c4e9..39e7994`: VERIFIED. R08-15 is closed: P8-5 and the decisive conditions now require consistency per SDWA copy across calibration faults, permit different BC/EC calibrated values, and condition the cross-copy comparison on calibration. The historical EC-only statement is marked superseded. Repo and diff checks RC 0. Documents only; EXP-008's human gate remains before authorized code or guest work. No merge or push.
+
+## OSE-008 and EXP-007 merged — 2026-12-01
+
+The human approved merging both verified branches. EXP-007 is merged to `main` as 96b641b: the note, identity audit UD-5 with A-10, threat model T-13, and harness `tests/experiments/e7/`. OSE-008 is merged as 1483b0c: the execution-model audit, EXP-001..008 and the card. The merge conflicts were all appended records on both sides; both sides were kept, and one duplicated card section was removed. Not pushed.
+
+Follow-ups:
+- **UD-5 cross-reference.** OSE-008's X-5 and PM-B predate EXP-007. They should cite UD-5, which shows that an ordinary user can START a procedure through a `/*$VS` card on the internal reader. That is a small documents change for a short review.
+- **OSE-017.** The M-5 design card is still on `plan/OSE-017-identity-svc-design`, unreviewed.
+- **Next gate.** OSE-010 (M0b gate): OSE-007 and OSE-008 are both merged now.
+
 ## OSE-017 proposed card independent review — 2026-12-01
 
 Review `review/OSE-017-r1` of `b23912b..3cec711`: changes requested on the proposed M-5 design card, not on an SVC implementation. R17-1 adds merged UD-5/A-10/T-13 and untrusted START to the security inputs; R17-2 classifies E-2 as a negative write test; R17-3 bars implementation approval while pointer-validation P-4..P-6 remain unresolved. The plan branch predates completed E-5 and merged OSE-008/EXP-007 evidence. Repo and diff checks RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.
