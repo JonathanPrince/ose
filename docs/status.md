@@ -441,3 +441,7 @@ The human approved E-5 while the OSE-008 review was running. Two runs on new dis
 - No guest password appears in any exported output (counts only).
 
 This resolves OSE-008 X-6 for this build: Sysgen's note does not hold here. Partial cards and `ASXBPSWD` were not tested. Run 1's TSO driver had a wrong message pattern and run 2 repeated the experiment cleanly. Note: `docs/research/2026-12-01-e5-tso-submit-identity.md`. Volumes kept for inspection. Needs independent review before merge.
+
+## OSE-007: E-5 results carried into the audit — 2026-12-01
+
+At the human's request, E-5's observations were added to the merged OSE-007 documents as inline update markers: identity audit, threat model T-11, and security plan. The audit also gets a dated results section. Observed now: the M-8 eligible case, internal-reader PROD, and a clean printed output. Unchanged and open: partial cards, card reader and RJE, E-1, and the spool data set. Same branch as the E-5 run; documents only.

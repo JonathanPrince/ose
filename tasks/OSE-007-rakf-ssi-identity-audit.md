@@ -285,5 +285,14 @@ The human chose **M-5 (an OSE user SVC as the only way in)** as the mechanism fo
   - the SVC number, its installation on a guest, and scheduling relative to OSE-008 and OSE-010.
 - Follow-up: card OSE-017 (M-5 design), proposed on its own branch.
 
+### Post-merge: E-5 results carried in — 2026-12-01 (coordinator)
+
+At the human's request, the E-5 results (`2026-12-01-e5-tso-submit-identity.md`) were carried into the merged documents as inline update markers plus a dated results section:
+- the identity audit: UD-4, the control-block paragraph, M-4 confidence, M-8, the feasibility table, the E-1/E-5 rows and A-7;
+- the threat model: T-11 and open decision 3;
+- the plan: batch default, NEG-PL-05a/b/c, and the note before NEG runs.
+
+What is now observed: TSO SUBMIT of a card with neither keyword runs as the submitter; the internal reader without it runs as PROD; no password appears in printed output. Still open: partial cards, card reader and RJE, the TSO ACEE and storage keys (E-1), and the spool data set. Branch `exp/OSE-007-E5-tso-submit`; needs independent review before merge.
+
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
