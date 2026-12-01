@@ -609,3 +609,6 @@ Review 71a1ade requested R17-1..3, all addressed on `plan/OSE-017-identity-svc-d
 - no SVC implementation approval while P-4..P-6 are unresolved.
 
 Documents only.
+## OSE-017 proposed card focused review r2 — 2026-12-01
+
+Review `review/OSE-017-r2` of `71a1ade..ac37f2c`: VERIFIED for the proposed card. R17-1..3 are closed: UD-5/T-13 and untrusted START enter the design and tests, E-2 is a separately approved negative test, and unresolved P-4..P-6 block SVC implementation approval. The card was checked across the merge; this status file differs from `main` only in OSE-017 entries. Repo and diff checks RC 0. No SVC design or code was approved, and no guest run, merge or push occurred.

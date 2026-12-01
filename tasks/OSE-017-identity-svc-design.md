@@ -72,6 +72,12 @@ The reviewer checks that the design states, with pinned-source citations and ADR
 - Usage/cost if available:
 ## Independent review and gate result
 
+### Round r2 — 2026-12-01, focused independent security review of the proposed card
+
+Reviewed `71a1ade..ac37f2c` on `review/OSE-017-r2`: **VERIFIED** for the proposed task card. R17-1 is closed: the card now cites merged UD-5/A-10/T-13 and OSE-008, requires an untrusted-START design for the server and launcher under default STC identity, and includes matching negative-test designs. R17-2 is closed: E-1 is read-only, while E-2/NEG-ID-02 is a negative store test with separate human approval and a disposable leased guest. R17-3 is closed: unresolved P-4..P-6 may be recorded in the design, but explicitly block an SVC implementation card or approval until pinned evidence and independent review resolve them. This verification does not approve an SVC design, authorized code, or a guest test.
+
+The range includes a merge of `main`; the focused check was the card diff. `git diff main..ac37f2c -- docs/status.md` contains only the OSE-017 board row and OSE-017 r1/rework sections, with no change to other status entries. Checks: `python scripts/check_repo.py` RC 0; `git diff --check 71a1ade..ac37f2c` RC 0. No host suite (documents only), guest run, negative test, authorized code, profile change, merge, push, or upstream contact.
+
 ### Round r1 — 2026-12-01, independent security review of the proposed card
 
 Reviewed `b23912b..3cec711` on `review/OSE-017-r1`: **changes requested**. This reviews the proposed task scope and gates, not an M-5 design or implementation. The card correctly requires a system-derived ACEE, fail-closed no-ACEE handling, versioned ABI, pinned MVS 3.8j evidence, separate authorized-code approval, and negative-test designs. Three corrections are needed before the card is scheduled:
