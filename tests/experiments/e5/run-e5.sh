@@ -6,7 +6,9 @@
 # One IPL: the setup job (as MVSCE01) writes MVSCE01.E5.CNTL(E5A) and sends job
 # E5PRODB to the internal reader (case b); MVSCE02 logs on to TSO and SUBMITs E5A
 # (case a); clean shutdown. Evidence: artifacts/evidence/ose-007-e5/<UTC>-<pid>/,
-# with every password redacted and only counts kept (analyze.py).
+# with every password redacted and only counts kept (analyze.py). Raw output,
+# console included, lives only in RUN_OUT/raw and is removed on every exit
+# (e5-cleanup.sh, review R07-E5-1).
 set -eu
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 SNAP=${1:?snapshot}; VOL=${2:?new volume}
@@ -20,6 +22,9 @@ RUN_OUT="$ROOT/artifacts/evidence/ose-007-e5/$(date -u +%Y%m%dT%H%M%SZ)-$$"
 [ ! -e "$RUN_OUT" ] || die "$RUN_OUT exists"
 mkdir -p "$RUN_OUT"
 guest_lease_begin
+. "$ROOT/tests/experiments/e5/e5-cleanup.sh"
+e5_raw_guard "$RUN_OUT/raw"    # raw output is removed on every exit (R07-E5-1)
+mkdir -p "$RUN_OUT/raw"
 "$PY" -I "$GUEST_PY" restore --volume "$VOL" --name "$SNAP" --token "$OSE_LEASE_TOKEN" --create
 tools_image
 set -- $(creds); u=$1; p=$2
@@ -52,15 +57,13 @@ if MSYS_NO_PATHCONV=1 docker exec "$NAME" test -f "$ready" 2>/dev/null; then
     MSYS_NO_PATHCONV=1 docker exec "$NAME" touch "$done_f"
 fi
 ipl_rc=$(docker wait "$NAME")
-docker logs "$NAME" > "$RUN_OUT/console.txt" 2>&1 || true
-mkdir -p "$RUN_OUT/raw"
+# the console goes into raw/ too, so it is redacted like every other file
+docker logs "$NAME" > "$RUN_OUT/raw/console.txt" 2>&1 || true
 MSYS_NO_PATHCONV=1 docker run --rm -v "$VOL:/work:ro" -v "$(hostpath "$RUN_OUT/raw"):/out" "$HERC_IMAGE" \
     sh -c 'cp -R "$0/." /out/ && cp /work/sysgen/MVSCE/printers/prt00e.txt /out/prt00e.txt' "$EV"
 E5_PW_USER=$p E5_PW_ADMIN=$GUEST_ADMIN_PASS "$PY" -I "$ROOT/tests/experiments/e5/analyze.py" \
-    "$RUN_OUT/raw" "$RUN_OUT/evidence" > "$RUN_OUT/analysis.txt"
-"$PY" -I -c 'import sys; t=open(sys.argv[1],encoding="latin-1").read()
-for w in sys.argv[2:]: assert w.upper() not in t.upper(), "password in console"' "$RUN_OUT/console.txt" "$p" "$GUEST_ADMIN_PASS" \
-    || { rm -f "$RUN_OUT/console.txt"; die "console held a password: removed"; }
+    "$RUN_OUT/raw" "$RUN_OUT/evidence" > "$RUN_OUT/analysis.txt" \
+    || die "analysis failed: raw output removed, no evidence kept"
 cat "$RUN_OUT/analysis.txt"
 echo "e5: mvs rc=$ipl_rc tso rc=$tso_rc evidence=$RUN_OUT"
 [ "$ipl_rc" -eq 0 ] && [ "$tso_rc" -eq 0 ]

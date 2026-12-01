@@ -453,3 +453,8 @@ At the human's request, the identity audit's control-block row "Cross-memory ser
 ## OSE-007 E-5 independent review — 2026-12-01
 
 Reviewed `61dd82a` on `review/OSE-007-E5`: **changes requested**. The saved spool and hardcopy evidence supports the two tested identities; the probe reads only its own ASCB/ASXB/ACEE and does not read `ASXBPSWD`. R07-E5-1/P2: raw output and console may remain in persistent evidence on a collection or analysis failure. R07-E5-2/P3: the summary includes printed REXX source as probe output. R07-E5-3/P3: two conclusions should be limited to the tested card paths. Six cited evidence hashes match. No guest or negative test ran in review. See the card for details.
+
+## OSE-007 E-5 rework after review — 2026-12-01
+
+The review (292f2ba) requested R07-E5-1..3; all are addressed. Raw guest output, the console included, is now removed on every exit by a trap chained to the lease cleanup, and the analysis never keeps partial output. Eight host-only tests with fake credentials cover success and failure paths; they found and fixed a trap that stopped before lease cleanup under `set -e`. Probe output excludes printed source lines. Two conclusions and their carry-over markers are narrowed to the tested jobs and route. The carry-over commits dc1033d and 7071f34 still need review. No guest run.
+

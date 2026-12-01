@@ -28,10 +28,10 @@ Run 1's TSO driver waited for `IKJ56250I JOB … SUBMITTED`. MVS 3.8j prints the
 ## Conclusions
 
 1. **ZP60034 is active and works for the eligible case:** a job SUBMITted from an interactive TSO session, whose card names neither keyword, runs as the submitter, with no PROD message. OSE-007 M-8 for this case moves from "documented from the exit's source" to **observed**.
-2. **The internal reader without TSO SUBMIT gives PROD/PRDGROUP**, even when the submitting job runs as an ADMIN user (`E5SETUP`'s card names MVSCE01, and RAKF accepted it). No identity propagates from the submitting job, as RAKF's README says (`rakf/README.md:649-652`). OSE-007 UD-4 and A-7 for a card with neither keyword: **observed**.
+2. **The internal reader without TSO SUBMIT gave PROD/PRDGROUP** in the one case tested: job `E5PRODB`, whose card names neither keyword, written to the internal reader by IEBGENER in job `E5SETUP`, whose card names MVSCE01 (RAKF accepted it). In that case the submitting job's identity did not carry over, consistent with RAKF's README (`rakf/README.md:649-652`). Other submitters, other card shapes and other readers (card reader, RJE) were not tested. OSE-007 UD-4 and A-7, for this route and card: **observed**.
 3. **Conflict resolved for this build (OSE-008 X-6):** Sysgen's setup note says "a job SUBMITted from TSO has no RAKF user" (`sysgen/documentation/MVSLOVERS_SMP_PLAN.md:907-909`). That does not hold on this guest for the eligible case. The note may describe an earlier state of the build, or a job whose card already had a keyword.
 4. **T-11 (password exposure), printed output only:** the exit-inserted `PASSWORD=` value does not appear in the printed job output, the console log or the hardcopy log. The value is blanked in the JCL listing. Not examined: the job's JCL image in the JES2 spool data set itself, and any other place the exit's card may be kept.
-5. **Partly E-1:** for ordinary batch jobs, the ACEE is anchored at `ASXBSENV` and allocated in subpool 255 (`ACEESP`). The storage key itself was not read. The TSO session's own ACEE was not probed.
+5. **Partly E-1:** in the two probed jobs (`MVSCE02A` and `E5PRODB`, each in both runs), `ASXBSENV` pointed to an ACEE whose `ACEESP` was 255. Other jobs, the storage key and the TSO session's own ACEE were not examined.
 
 ## Not covered
 
@@ -51,3 +51,11 @@ Run 1's TSO driver waited for `IKJ56250I JOB … SUBMITTED`. MVS 3.8j prints the
 Harness at run 2 (sha256): `run-e5.sh` `2bff943c…37cff8be`, `setup.jcl` `899d4970…043c7540`, `e5-tso.py` `b32e71f1…9f389b41`, `analyze.py` `f2362d3c…77404a70`. Run 1 used the same files except `e5-tso.py`, before the pattern fix.
 
 The disposable volumes `ose-e5-20261201` and `ose-e5-20261201-2` are kept for inspection. Remove them with `docker volume rm` once this note is reviewed.
+
+## Revision — 2026-12-01 (review of `61dd82a`, R07-E5-1..3)
+
+- **R07-E5-1.** In the harness, raw guest output, the console included, now lives only in `RUN_OUT/raw`. `e5-cleanup.sh` installs an EXIT trap that removes it on every exit, then hands over to the OSE-009 lease cleanup. `analyze.py` builds into `OUT.partial`, renames it only when complete, and deletes the raw input on success and on failure. The separate console check is gone, because the console is redacted like every other file. `test_e5_redaction.py` covers success and three analysis failures (including the reviewer's pre-existing output directory), plus the trap on error, `exit 7` and normal exit; it uses fake credentials only. It found that under `set -e` the trap stopped before the lease cleanup; that is fixed.
+- **R07-E5-2.** `analyze.py` now counts as probe output only lines that start with `E5OUT ` (after an optional form feed). The REXX source printed in the setup job's listing is no longer counted. The two saved `summary.json` files predate the fix and list those source lines first under `MVSCE02A`. The identities above rest on the printed output itself: `prt00e.txt:414-419` (`MVSCE02A`) and `:291-296` (`E5PRODB`) in run 2, with the same lines in run 1. The saved evidence was not changed.
+- **R07-E5-3.** Conclusions 2 and 5 are narrowed to the jobs and card paths tested.
+- The disposable volumes still hold the guest-side output and the guest's own `users.conf`. Delete them once the review is done.
+

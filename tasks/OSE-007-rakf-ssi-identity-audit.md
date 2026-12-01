@@ -308,5 +308,21 @@ What is now observed: TSO SUBMIT of a card with neither keyword runs as the subm
 
 Also at the human's request: the control-block row "Cross-memory services | absent" and M-7's evidence are qualified (OSE-008 R08-1): the macros are not in maclib370, and OS-level absence is a hypothesis.
 
+### E-5 rework after review — 2026-12-01 (coordinator)
+
+The review record (`292f2ba`) was merged into `exp/OSE-007-E5-tso-submit` (`5dc7082`); both sides of the appended status and ledger entries were kept. That review covered `b4e90f1..61dd82a`. The later carry-over commits `dc1033d` and `7071f34` were not in its range and need review too.
+- **R07-E5-1.** Raw output, the console included, lives only in `RUN_OUT/raw`. The EXIT trap in `tests/experiments/e5/e5-cleanup.sh` removes it on every exit and then chains to `guest_lease_end`. `analyze.py` writes to `OUT.partial`, renames it only on success, and deletes raw on every exit. The separate console check is gone. `tests/experiments/e5/test_e5_redaction.py`, with fake credentials only, has 8 tests:
+  - success: redaction and counts, and raw removed;
+  - probe filtering;
+  - failure with an existing output directory (the reviewer's reproduction);
+  - failure with missing credentials;
+  - failure with a leftover partial directory;
+  - the trap after `false`, after `exit 7`, and after a normal exit.
+
+  The tests found that the trap's `(exit "$rc")` aborted under `set -e` before the lease cleanup; fixed with `set +e` in the trap.
+- **R07-E5-2.** Probe output is now only lines that start with `E5OUT `. The two saved summaries predate this fix, and the note now cites the printed output lines directly. The evidence itself is unchanged.
+- **R07-E5-3.** The note's conclusions 2 and 5, and the matching carry-over markers (UD-4 bullet, M-4 confidence, E-1 row, results table), are narrowed to the tested jobs, card and route.
+- **Checks.** See the commit. No guest ran in this rework.
+
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
