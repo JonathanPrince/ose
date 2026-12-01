@@ -1,15 +1,15 @@
 # OSE-008 — Address-space/TCB mechanisms and C runtime audit
-Status: BACKLOG
+Status: CLAIMED (2026-12-01)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-004 (needs the toolchain facts)
-Owner:
+Owner: coordinator
 Risk: high
 Model tier: high
 Reviewer tier: high
 Budget: local-only
 Branch: task/OSE-008-execution-model-audit
 Guest resources: none for the audit. The experiments are designed here and run in M2.
-Baseline commit:
+Baseline commit: b4e90f1
 
 ## Goal and non-goals
 Goal: list the mechanisms that **actually exist on MVS 3.8j** for creating and supervising units of work (ATTACH and subtasks, started tasks and address spaces via START/MGCR, ESTAE/ESTAI/STAE, WAIT/POST/ECB, ENQ, storage keys and subpools, any cross-memory facility). Assess how reentrant and isolatable the CC/370 and LIBC/370 runtime is. Turn each candidate into a runnable experiment design for M2 (spec §3.1).
