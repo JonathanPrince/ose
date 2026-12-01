@@ -441,3 +441,7 @@ The human approved E-5 while the OSE-008 review was running. Two runs on new dis
 - No guest password appears in any exported output (counts only).
 
 This resolves OSE-008 X-6 for this build: Sysgen's note does not hold here. Partial cards and `ASXBPSWD` were not tested. Run 1's TSO driver had a wrong message pattern and run 2 repeated the experiment cleanly. Note: `docs/research/2026-12-01-e5-tso-submit-identity.md`. Volumes kept for inspection. Needs independent review before merge.
+
+## OSE-007 E-5 independent review — 2026-12-01
+
+Reviewed `61dd82a` on `review/OSE-007-E5`: **changes requested**. The saved spool and hardcopy evidence supports the two tested identities; the probe reads only its own ASCB/ASXB/ACEE and does not read `ASXBPSWD`. R07-E5-1/P2: raw output and console may remain in persistent evidence on a collection or analysis failure. R07-E5-2/P3: the summary includes printed REXX source as probe output. R07-E5-3/P3: two conclusions should be limited to the tested card paths. Six cited evidence hashes match. No guest or negative test ran in review. See the card for details.

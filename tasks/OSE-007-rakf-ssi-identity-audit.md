@@ -66,6 +66,18 @@ Evidence that default MVS/CE lets an ordinary user gain authorization or read ot
 - Usage/cost if available:
 ## Independent review and gate result
 
+### E-5 focused independent review — 2026-12-01
+
+Reviewed `b4e90f1..61dd82a` on `review/OSE-007-E5`: **changes requested**. The two saved runs support the stated identities for the tested card shape, and the probe reads its own PSAAOLD/ASCB/ASXB/ACEE fields without reading `ASXBPSWD`. The six cited evidence hashes match the local files. The following findings concern evidence handling and precision, not the observed job identities.
+
+- **R07-E5-1/P2 — raw credential-bearing evidence survives an error.** `tests/experiments/e5/run-e5.sh:56-63` copies guest output into `RUN_OUT/raw` and writes `console.txt` before running the redactor. `tests/experiments/e5/analyze.py:72` deletes `raw` only after every read, redaction and write succeeds. A failed copy, decode, write or analysis leaves unredacted files under persistent `artifacts/evidence`; an analysis failure also bypasses the console credential check. Use a cleanup trap that removes raw files on every exit and verify/redact console output before retaining it. Then test the failure path with synthetic credentials and output.
+- **R07-E5-2/P3 — the probe summary includes printed source code.** `tests/experiments/e5/analyze.py:57-59` collects every `E5OUT` substring in `prt00e.txt`, including the JCL listing's REXX `say` statements. `summary.json` for run 2 has those statements under `MVSCE02A`, before the actual output. Restrict the summary to the probe's output section or label source lines separately. The actual output at `prt00e.txt:414-419` and `:291-296` supports the note's two identity results.
+- **R07-E5-3/P3 — two conclusions generalize beyond these runs.** `docs/research/2026-12-01-e5-tso-submit-identity.md:31,34` says no identity propagates from an internal-reader submitting job and describes ACEE placement for ordinary batch jobs. These runs establish those facts for the two no-credential cards tested on this guest. Qualify both statements to that scope; keep other reader/card paths and ACEE placement open.
+
+No guest run, negative test, profile change, upstream contact, merge or push was performed in this review. Human security review remains required.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check b4e90f1..61dd82a` RC 0; review diff check RC 0. `tasks/usage.jsonl` parses. Changed-file scan found no literal password value; credential operands are placeholders or prose. A synthetic analysis refusal (pre-existing output directory, fake credentials) returned RC 1 and left its raw file in place, confirming R07-E5-1 without using a guest or real secret. `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox: RC 0, 241 tests OK, 13 skips, 395.116 s (`artifacts/evidence/review-ose-007-e5-host-tests-unsandboxed.txt`, ignored). An initial sandboxed suite attempt failed because its local Git-clone tests could not access temporary repositories; it is not a product test result.
+
 ### Round r1 — 2026-12-01, independent high-tier review
 
 **Changes requested** for `ec829b2` against `fee70f1`. The source-backed UD-1..4 findings, the no-ACEE RACHECK branch, SVC 244 grants/fail-open branches, the original IPL ordering log, and the M-1..8/A-1..9/T-1..12 inventory were checked at the locked pins. No concrete ordinary-user route to an address space without an ACEE was found in the read-only review. This is not a claim that the negative tests or guest experiments ran. Findings:
