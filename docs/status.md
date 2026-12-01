@@ -55,7 +55,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
-| OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed 2026-12-01; human to schedule against OSE-008/010) | high and human | — |
+| OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
@@ -600,3 +600,12 @@ Follow-ups:
 ## OSE-017 proposed card independent review — 2026-12-01
 
 Review `review/OSE-017-r1` of `b23912b..3cec711`: changes requested on the proposed M-5 design card, not on an SVC implementation. R17-1 adds merged UD-5/A-10/T-13 and untrusted START to the security inputs; R17-2 classifies E-2 as a negative write test; R17-3 bars implementation approval while pointer-validation P-4..P-6 remain unresolved. The plan branch predates completed E-5 and merged OSE-008/EXP-007 evidence. Repo and diff checks RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.
+
+## OSE-017 card rework after review r1 — 2026-12-01
+
+Review 71a1ade requested R17-1..3, all addressed on `plan/OSE-017-identity-svc-design`, which is now reconciled with `main`:
+- the design must assume untrusted START of any OSE procedure under the default STC identity (UD-5, T-13), with matching negative tests;
+- E-2 / NEG-ID-02 is a negative test with its own approval;
+- no SVC implementation approval while P-4..P-6 are unresolved.
+
+Documents only.
