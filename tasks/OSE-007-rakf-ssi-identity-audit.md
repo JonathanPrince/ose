@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: IMPLEMENTED (r8 finding R07-11 addressed: ledger notes marked; focused re-review, then human security review; human decision needed on authorized code for a trusted entry)
+Status: VERIFIED (focused independent technical r9; human security review and authorized-code decision remain required)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -260,6 +260,14 @@ Checks: `python scripts/check_repo.py` RC 0; `git diff --check d2bd645..6da5899`
 
   Reviewer findings that quote old wording are review records and are excluded. The other OSE-007 coordinator ledger notes (attempts 1, 2 and 5 to 8) were read in full: they name findings or hypotheses and make no superseded claim.
 - **Checks.** `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; ledger re-parsed as valid JSON; no password values added. A regex check over every tracked `.md`, `.jsonl`, `.txt` and `.py` file, for coordinator lines asserting a PROD or partial-card outcome without a qualifier, flagged only three lines. All three describe the sweeps or the open case, and none asserts an outcome. No guest run.
+
+### Round r9 — 2026-12-01, focused independent high-tier review
+
+**VERIFIED** for `83dc42f` against `5ac8bdb`, at the documents-only scope. R07-11 is closed: the coordinator's attempt-3 and attempt-4 notes in `tasks/usage.jsonl` retain their original text and every non-note field, and each has one superseded qualifier pointing to current UD-4/M-8. All nine previously marked status/card author entries remain marked. A scan of all tracked files found no unqualified current or dated coordinator claim that the `PASSWORD=`-only outcome is settled. Reviewer findings quoting former wording are historical review records and were excluded as requested. The current audit, threat model and security plan keep partial cards unresolved. No other meaning changed in the author diff.
+
+No concrete ordinary-user route to an address space without an ACEE was found in this document review. No guest or negative test ran; no profile change, upstream contact, merge or push. Human security review and the human decision about authorized code remain required.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 5ac8bdb..83dc42f` RC 0; `tasks/usage.jsonl` parses as JSONL, and attempts 3 and 4 retain the original note as a prefix and all non-note fields equal. Changed-file scan: zero added password values; the three credential-assignment text matches are operand names in the superseded qualifiers, not values. `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox: **RC 0, 241 OK, 13 skips**, 454.899 s (`artifacts/evidence/review-ose-007-r9/host-tests.txt`, ignored local evidence).
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
