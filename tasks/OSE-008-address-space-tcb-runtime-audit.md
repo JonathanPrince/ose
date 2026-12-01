@@ -42,6 +42,14 @@ Conflicting sources about 3.8j behavior → record both and ask for human review
 - Usage/cost if available:
 ## Independent review and gate result
 
+### EXP-007 round r2 — 2026-12-01, independent security review
+
+Reviewed `da55681..70cedec` on `review/OSE-008-EXP-007-r2`: **changes requested**. R08-E7-1 is closed: `prompts.new_prompts` uses absolute console positions, so a reused reply ID is answered as a new occurrence; the driver still sends N only. The four E-7 host tests pass. R08-E7-2 is closed as to the tested access: A-10 now calls START of the fixed `IEFBR14` procedure observed and user-chosen UFS/data-set access a hypothesis. The saved run 2 supports that split; no guest test was repeated.
+
+- **R08-E7-3/P2 — the proposed site restriction is stated as established.** `docs/research/2026-11-30-identity-audit.md:306` says a site *can restrict* A-10 through JES2 internal-reader command authority and a non-default STC identity. The EXP-007 note says the active JES2 authority was not read, while the pinned setup's `AUTH=0` statement did not predict run 2's accepted command. No alternative setting or resulting denial was tested. Treat command-authority restriction as a mitigation hypothesis pending verification; a less privileged STC identity limits the consequence but does not itself stop an ordinary user from issuing START.
+
+Checks: E-7 `python -I -m unittest discover -s tests/experiments/e7 -p "test_*.py"` RC 0, 4 OK; E-5 `python -I -m unittest discover -s tests/experiments/e5 -p "test_*.py"` with Git Bash on PATH outside the sandbox RC 0, 8 OK. The first sandboxed E-5 run skipped 3 shell tests; an attempt to enable Git Bash inside the sandbox failed with DLL initialization error, so the suite was rerun outside it. Evidence: ignored `artifacts/evidence/review-ose-008-exp007-r2/{e7,e5}-tests.txt`. `python scripts/check_repo.py` RC 0; `git diff --check da55681..70cedec` RC 0. No guest run, volume mutation, profile change, merge, push, or upstream contact.
+
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
 ### EXP-007 rework after review — 2026-12-01 (coordinator)

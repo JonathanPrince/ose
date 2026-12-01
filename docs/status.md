@@ -488,3 +488,6 @@ Review `review/OSE-008-EXP-007` of `8e03533..d92ff65`: changes requested (R08-E7
 ## OSE-008 EXP-007 rework after review — 2026-12-01
 
 Review da55681 requested R08-E7-1 and R08-E7-2; both are addressed. The operator-reply handler now answers each `IEF166D` occurrence once, identified by its console position rather than its reusable reply ID; four host-only tests cover it, and the E-5 tests still pass. Identity audit A-10 now separates the observed START of a fixed `IEFBR14` procedure under the STC account from the untested hypothesis of access of the user's choosing. No guest run.
+## OSE-008 EXP-007 r2 independent review — 2026-12-01
+
+Review `review/OSE-008-EXP-007-r2` of `da55681..70cedec`: changes requested. R08-E7-1 and the observed/hypothesis split in R08-E7-2 are closed. R08-E7-3 asks that the unverified JES2 site restriction be labelled a mitigation hypothesis; a non-default STC identity limits authority but does not prevent START. E-7: 4 tests OK; E-5 with Git Bash: 8 tests OK. Repo and diff checks RC 0. No guest run, merge, push, profile change, or upstream contact.
