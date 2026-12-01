@@ -46,7 +46,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-004 | CC/370 + MBT hello | MERGED (VERIFIED; host and guest parts) | standard | coordinator |
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
-| OSE-007 | RAKF/SSI identity audit | IMPLEMENTED (r3 R07-6 addressed; focused re-review, then human security review; human decision on authorized trusted entry needed) | high | coordinator |
+| OSE-007 | RAKF/SSI identity audit | IMPLEMENTED (r4 R07-7 addressed; focused re-review, then human security review; human decision on authorized trusted entry needed) | high | coordinator |
 | OSE-008 | Execution model and runtime audit | BACKLOG (M0b; waits for M0a/014) | high | — |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
@@ -370,3 +370,11 @@ NEG-PL-05d covers the three partial cards. Documents only. Next: focused re-revi
 Reviewed `1cb83a5` on `review/OSE-007-r4`: **changes requested**. The R07-6 RAKF branches are accurately read, but R07-7/P2 remains: RAKF source shows what happens after receiving a RACINIT parameter list, while the mapping of partial JES2 JOB cards into that list has no cited primary evidence or guest observation. M-8 must label the partial-card outcomes hypotheses. NEG-PL-05d should state that its keyword-bearing cards make ZP60034 skip insertion, record predictions as such, and keep password values out of evidence. No guest or negative test ran; no new ordinary-user/no-ACEE route was found. Human security review remains required after rework.
 
 `check_repo.py` and the author-range `git diff --check` RC 0. Host suite RC 0: 241 OK, 13 skips, with Git Bash on PATH. The changed-file scan found zero newly added password values; pre-existing references to the published default remain. No profile change, upstream contact, merge or push.
+
+## OSE-007 rework after review r4 — 2026-12-01
+
+r4 (5718584) requested R07-7:
+- M-8's outcomes for partial job cards are now labelled hypotheses. The RAKF branches are proven, but how JES2 passes partial cards to RACINIT is not.
+- NEG-PL-05d now states its own preconditions: the exit skips these cards. Its outcomes are predictions to check, and its no-password rule covers only the collected evidence.
+
+Documents only. Next: focused re-review, then human security review.

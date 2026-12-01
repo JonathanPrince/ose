@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: REVIEW (independent r4 changes requested; human security review remains required)
+Status: IMPLEMENTED (r4 finding R07-7 addressed; focused re-review, then human security review; human decision needed on authorized code for a trusted entry)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -165,6 +165,15 @@ Checks: `python scripts/check_repo.py` RC 0; `git diff --check 3bb6c79..c8c7d15`
 No concrete ordinary-user route to an address space without an ACEE was found in this read-only review. No guest, negative test, profile change, upstream contact, merge or push. Human security review remains required after rework.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check 4655009..1cb83a5` RC 0; `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox, RC 0, **241 OK, 13 skips**, 421.564 s (`artifacts/evidence/review-ose-007-r4/host-tests.txt`, ignored). Scanning all five changed files found three pre-existing references to the published default password and **zero newly added password values**; no new private-key or token marker. The review records have no password value.
+
+### Rework after review r4 — 2026-12-01 (coordinator)
+
+- **R07-7 (partial-card outcomes are inference).** Agreed. No source read documents how JES2 and job initiation pass a partial job card to RACINIT, or whether JES2 rejects one first. Changes:
+  - M-8 now labels the partial-card outcomes as **hypotheses**, conditional on the RACINIT parameter list. Only the full valid pair is the documented case (`README.md:649-655`).
+  - NEG-PL-05d's precondition no longer says "eligible as in 05a". It states the common TSO preconditions (05a (a), (b), (d)) and that the exit skips these cards, because each card carries a credential keyword.
+  - Its outcomes are **predictions to check**, recorded whichever way they fall.
+  - "No password printed" is narrowed to the evidence the test collects. Raw spool exposure stays open under T-11 and NEG-PL-05c.
+- **Checks.** `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; no password values added. No guest run.
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
