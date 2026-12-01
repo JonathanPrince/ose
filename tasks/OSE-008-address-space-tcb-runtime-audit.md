@@ -1,5 +1,5 @@
 # OSE-008 — Address-space/TCB mechanisms and C runtime audit
-Status: IMPLEMENTED (r8 finding R08-15 addressed in EXP-008; focused re-review next; human: EXP-008 approval)
+Status: MERGED (1483b0c; VERIFIED r9 e0e71b2; EXP-007 merged 96b641b; follow-up: UD-5 reference in PM-B/X-5)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-004 (needs the toolchain facts)
 Owner: coordinator

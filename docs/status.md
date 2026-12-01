@@ -47,7 +47,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
 | OSE-007 | RAKF/SSI identity audit | MERGED (ed18270; VERIFIED r9 0d42421; human security review accepted; M-5 chosen; partial-card case open until NEG-PL-05d) | high | coordinator |
-| OSE-008 | Execution model and runtime audit | IMPLEMENTED (r8 R08-15 addressed in EXP-008; focused re-review next; human: EXP-008 approval) | high | coordinator |
+| OSE-008 | Execution model and runtime audit | MERGED (1483b0c; VERIFIED r9; EXP-007 merged 96b641b, UD-5 upstream issue) | high | coordinator |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
@@ -586,3 +586,12 @@ r8 (363c4e9) requested R08-15. EXP-008's two-copy rule is now unambiguous: codes
 ## OSE-008 r9 independent review — 2026-12-01
 
 Review `review/OSE-008-r9` of `363c4e9..39e7994`: VERIFIED. R08-15 is closed: P8-5 and the decisive conditions now require consistency per SDWA copy across calibration faults, permit different BC/EC calibrated values, and condition the cross-copy comparison on calibration. The historical EC-only statement is marked superseded. Repo and diff checks RC 0. Documents only; EXP-008's human gate remains before authorized code or guest work. No merge or push.
+
+## OSE-008 and EXP-007 merged — 2026-12-01
+
+The human approved merging both verified branches. EXP-007 is merged to `main` as 96b641b: the note, identity audit UD-5 with A-10, threat model T-13, and harness `tests/experiments/e7/`. OSE-008 is merged as 1483b0c: the execution-model audit, EXP-001..008 and the card. The merge conflicts were all appended records on both sides; both sides were kept, and one duplicated card section was removed. Not pushed.
+
+Follow-ups:
+- **UD-5 cross-reference.** OSE-008's X-5 and PM-B predate EXP-007. They should cite UD-5, which shows that an ordinary user can START a procedure through a `/*$VS` card on the internal reader. That is a small documents change for a short review.
+- **OSE-017.** The M-5 design card is still on `plan/OSE-017-identity-svc-design`, unreviewed.
+- **Next gate.** OSE-010 (M0b gate): OSE-007 and OSE-008 are both merged now.
