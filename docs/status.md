@@ -462,3 +462,7 @@ Reviewed `5b1cdee` on `review/OSE-008-r2`: **changes requested**. R08-1..6 and t
 ## OSE-008 rework after review r2 — 2026-12-01
 
 r2 (ba9a486) closed R08-1..6 and requested R08-7. EXP-008 no longer assumes a pre-dispatch key change through ATTACH's ECB, or infers storage keys from access success. Phase A settles the prerequisites from documentation; phase B runs only if phase A documents a supported mechanism, reads keys with a gated privileged helper, and records accesses as permitted or refused. The PM-A wording and X-3's count definition are aligned. Documents only.
+
+## OSE-008 independent review r3 — 2026-12-01
+
+Reviewed `b17599c` on `review/OSE-008-r3`: **changes requested**. The unsupported ATTACH/ECB pre-dispatch assumption and `TCBPKF` patch are removed (R08-7 closed). R08-8/P2: the no-MODESET-key-operand claim overlooks `KEYADDR=`, which loads a byte and issues `SPKA` for the current PSW key. R08-9/P2: the proposed `ISK/ISKE` measurement needs `LRA` plus `ISK` per real 2 KB block and a separate way to observe each child's execution key; `ISKE` is not a suitable 2 KB oracle. No authorized code or guest run; see the card.
