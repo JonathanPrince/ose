@@ -46,7 +46,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-004 | CC/370 + MBT hello | MERGED (VERIFIED; host and guest parts) | standard | coordinator |
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
-| OSE-007 | RAKF/SSI identity audit | VERIFIED (r9 0d42421, documents only; human security review and human decision on authorized trusted entry remain) | high | coordinator |
+| OSE-007 | RAKF/SSI identity audit | VERIFIED (r9 0d42421, documents only; human chose M-5 2026-12-01; human security review remains) | high | coordinator |
 | OSE-008 | Execution model and runtime audit | BACKLOG (M0b; waits for M0a/014) | high | — |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
@@ -424,3 +424,7 @@ r8 (5ac8bdb) requested R07-11. The two coordinator ledger notes (attempts 3 and 
 Reviewed `83dc42f` on `review/OSE-007-r9`: **VERIFIED** at the documents-only technical-review scope. R07-11 is closed: coordinator ledger attempts 3 and 4 retain their original notes and metrics with one superseded qualifier each. The whole tracked repository has no remaining unqualified coordinator claim that the partial-card PROD outcome is settled. The current audit, threat model and plan leave it unresolved. No concrete ordinary-user/no-ACEE route found. No guest or negative test ran. Human security review and the authorized-code decision remain required before integration.
 
 `check_repo.py` and the author-range `git diff --check` RC 0; changed-file scan found no added password value. Host suite with Git Bash on PATH, outside the sandbox: RC 0, 241 OK, 13 skips. No profile change, upstream contact, merge or push.
+
+## Human decision: M-5 trusted entry — 2026-12-01
+
+The human chose M-5, an OSE user SVC as the only way in, for unforgeable caller identity (identity audit M-5). This selects the mechanism only. Spec §3.2 still forbids a new SVC or authorized code until reviewed, so design, interface contract and threat model come first, with independent high-tier and human review. M-4 is not pursued. Still open: the authorized resource manager, experiments E-1 and E-5, the NEG-PL baseline (including NEG-PL-05d (i)), SVC number and guest installation, and scheduling against OSE-008 and OSE-010. Follow-up card OSE-017 is proposed. Documents only.

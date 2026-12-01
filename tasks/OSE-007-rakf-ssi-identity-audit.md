@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: VERIFIED (focused independent technical r9; human security review and authorized-code decision remain required)
+Status: VERIFIED (focused independent technical r9; human chose M-5 on 2026-12-01; human security review remains before merge)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -268,6 +268,22 @@ Checks: `python scripts/check_repo.py` RC 0; `git diff --check d2bd645..6da5899`
 No concrete ordinary-user route to an address space without an ACEE was found in this document review. No guest or negative test ran; no profile change, upstream contact, merge or push. Human security review and the human decision about authorized code remain required.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check 5ac8bdb..83dc42f` RC 0; `tasks/usage.jsonl` parses as JSONL, and attempts 3 and 4 retain the original note as a prefix and all non-note fields equal. Changed-file scan: zero added password values; the three credential-assignment text matches are operand names in the superseded qualifiers, not values. `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox: **RC 0, 241 OK, 13 skips**, 454.899 s (`artifacts/evidence/review-ose-007-r9/host-tests.txt`, ignored local evidence).
+
+### Human decision: trusted entry — 2026-12-01
+
+The human chose **M-5 (an OSE user SVC as the only way in)** as the mechanism for an unforgeable caller identity (identity audit M-5 and feasibility verdicts). Recorded by the coordinator. The decision covers the following:
+
+- It selects the mechanism. It does not approve any code. Spec §3.2 still applies: "No new SVC or authorized code until reviewed." Design, interface contract and threat model come first, with independent high-tier review and human approval, before any implementation card.
+- M-4 (authorized broker) is not pursued. Its experiment E-3 is no longer needed for the decision.
+- M-5's stated limits carry forward unchanged:
+  - identity is per address space (no TCB-level ACEE);
+  - any caller that is already authorized, including through SVC 244 (UD-3), can change its own ASXBSENV and so present another identity.
+- Not decided here:
+  - the authorized resource manager;
+  - read-only experiments E-1 and E-5;
+  - the NEG-PL baseline, including NEG-PL-05d (i);
+  - the SVC number, its installation on a guest, and scheduling relative to OSE-008 and OSE-010.
+- Follow-up: card OSE-017 (M-5 design), proposed on its own branch.
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
