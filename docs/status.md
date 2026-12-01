@@ -463,3 +463,12 @@ The review (292f2ba) requested R07-E5-1..3; all are addressed. Raw guest output,
 Reviewed `d909921` on `review/OSE-007-E5-r2`: **VERIFIED**. R07-E5-1..3 are closed. All E-5 update markers in the identity audit, threat model and security plan stay within the two observed job paths and printed evidence; other readers, partial cards, SVC 244, storage keys, the TSO ACEE and JES2 spool data set remain open. The cross-memory qualifiers distinguish absent macros from unproved OS-level absence. Six saved evidence hashes match. Focused host-only suite: 8 OK, RC 0 with Git Bash on PATH. No guest or negative test ran in review. See the card.
 
 After review, the two exited E-5 containers and disposable volumes `ose-e5-20261201` and `ose-e5-20261201-2` were removed under separate leases. The final Docker listing found no matching volume and both leases were released. Redacted host evidence remains.
+
+## OSE-007 E-5 merged — 2026-12-01
+
+The human approved the merge of the verified E-5 work (review 3834ab9). It is merged to `main` as f2f4a22 and covers:
+- the experiment note and harness `tests/experiments/e5/` with its host-only tests;
+- the results carried into the identity audit, threat model and plan;
+- the cross-memory qualification.
+
+The disposable volumes were removed by the reviewer. Not pushed.
