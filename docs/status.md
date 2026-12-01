@@ -335,3 +335,9 @@ r1 (9fd82f3) requested changes. All three are addressed, in documents only:
 - **R07-3.** A-2 cites HTTPD's real `auth_gate` and its `..` rejection, and says that a `LOC=` route with `AUTH=` requires authentication.
 
 Next: a focused re-review, then human security review.
+
+## OSE-007 focused independent review r2 — 2026-12-01
+
+Reviewed `4915585` on `review/OSE-007-r2`: **changes requested**. R07-3 is closed; the corrected ZP60034 build log, HTTPD routing and `finalize.jcl` hypothesis were checked against pinned sources. R07-4/P2: M-8 says any failed TSO SUBMIT exit condition means PROD, but an explicitly credentialed job is a counterexample; narrow the classification and the NEG-PL-05a preconditions. R07-5/P2: P-4's virtual-buffer `ISKE` check conflicts with pinned 2 KB `LRA`/`ISK` practice and the emulator's real 4 KB `ISKE`; P-5/P-6 do not yet establish stable residency through copy. See the card for exact lines and expected changes. No guest or negative test ran; no new ordinary-user/no-ACEE route was found. Human security review remains required after rework.
+
+`check_repo.py` and the author-range `git diff --check` RC 0. Host suite RC 0: 241 OK, 13 skips, with Git Bash on PATH. The changed-file scan found zero newly added password values; existing references to the published default remain. No profile change, upstream contact, merge or push.

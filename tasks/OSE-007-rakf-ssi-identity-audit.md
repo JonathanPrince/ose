@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: IMPLEMENTED (r1 findings R07-1..3 addressed; focused re-review, then human security review; human decision needed on authorized code for a trusted entry)
+Status: REVIEW (independent r2 changes requested; human security review remains required)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -106,6 +106,17 @@ All three findings addressed (documents only). Ready for a focused re-review.
 
   A-3 now cites `AUTH=TOKEN` on `/zosmf/*`.
 - **Checks.** `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; password scan of the changed documents: 0 matches. No guest run.
+
+### Round r2 — 2026-12-01, focused independent high-tier review
+
+**Changes requested** for `4915585` against `9fd82f3`. R07-3 is closed: A-2 now cites HTTPD's actual `auth_gate`, public unmatched routes and explicit `..` rejection, and A-3 identifies the token-gated REST route. The corrected OSE-003 Sysgen evidence path exists and records five RC 0000 steps for ZP60034. UD-4, M-4, A-7, E-5, NEG-PL-05a/b/c and T-11 generally agree on TSO SUBMIT versus a raw reader job. Treating the contradictory `finalize.jcl:139` comment as a hypothesis is appropriate. Two issues remain:
+
+- **R07-4/P2 — M-8 overstates when PROD is assigned.** `docs/research/2026-11-30-identity-audit.md:200-210` says every TSO SUBMIT for which *any* exit condition fails, and every job bypassing the exit, runs as PROD. ZP60034 explicitly skips insertion if the card already names `USER=` or `PASSWORD=` (`sysgen/usermods/ZP60034.jcl:349-359`); a card with valid explicit credentials can therefore run under that named user. Narrow the PROD statement to a job that actually reaches JES2 without usable identity, and make NEG-PL-05a's preconditions state the relevant exit-eligible card and logon conditions. Keep E-5 as runtime confirmation, not evidence that every TSO submission takes the same path.
+- **R07-5/P2 — P-4 checks the wrong address and key granularity.** `docs/research/2026-12-01-threat-model-draft.md:51-55` proposes `ISKE` for every “2 KB block or page” of a virtual caller buffer, then claims no validation-to-copy gap. At the pinned MVS macro, `AMDSADM2.macro:2411-2423` describes 2 KB keys and uses `LRA` to translate a virtual address before `ISK`. Pinned Hercules `control.c:1373-1405,1522-1543` treats `ISK` as a real 2 KB operation and `ISKE` as a real 4 KB operation; `skey.h:122-133` keeps the first half's access key when combining a double-keyed 4 KB block. As written, P-4 can inspect a different real frame or miss the second 2 KB key. P-5's touch-only option also does not hold a page resident through P-4 and the copy, so P-6's no-gap claim is unproven. Specify a verified virtual-to-real translation and 2 KB key check under a proven residency/serialization rule, or mark this protection unresolved and withhold the “enough to reject” conclusion. Anchor P-2's private-area bounds to pinned `CVT.macro:910` (`CVTGDA`) and `IHAGDA.macro:30-31` (`PASTRT`, `PASIZE`) before using them. NEG-MR-02's stricter EFAULT oracle is correct as a target, but the current rule does not establish it.
+
+The rest of the document diff does not change the prior audit's conclusion. No concrete ordinary-user route to an address space without an ACEE was found in this read-only re-review. No guest, negative test, profile change, upstream contact, merge or push.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 9fd82f3..4915585` RC 0; `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox, RC 0, **241 OK, 13 skips**, 436.995 s (`artifacts/evidence/review-ose-007-r2/host-tests.txt`, ignored). A scan of all six changed files found three pre-existing references to the published default password and **zero newly added password values**; no private-key or token marker was added. The review records have no password value.
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
