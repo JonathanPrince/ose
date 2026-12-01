@@ -198,9 +198,16 @@ Question: can a server address space learn, in a way the client cannot forge, wh
 
     The user ID is the ACEE's, and the password is copied, in key 0, from the TSB, where TSO keeps the logon password in clear text (`:211-221`). The exit cannot supply anyone else's password (`:125-126`).
   - **Which identity a job gets.** It depends on the job card that reaches JES2, not on the route by itself (corrected after review R07-4):
-    - **The card names `USER=` or `PASSWORD=`.** The exit inserts nothing; it skips any card with either keyword outside quotes (`ZP60034.jcl:349-359`). The job is verified as the user it names, by whichever route it came. With wrong credentials it does not run as anyone (RACINIT fails; outcome not observed).
+    - **The card names `USER=` or `PASSWORD=` (either one).** The exit inserts nothing; it skips any card with either keyword outside quotes (`ZP60034.jcl:349-359`). What the job gets then follows from RAKF's RACINIT (`rakf/SRCLIB/ICHSFR00.hlasm`; corrected after review R07-6). This assumes job initiation passes the card's operands to RACINIT; it is documented, not observed.
+      - **A valid `USER=` and `PASSWORD=` pair**: the user is found (`:437-447`) and the password hash matches (`:448-485`), so the job runs as that user. This is the only case that runs as a named user.
+      - **`USER=` with a wrong `PASSWORD=`**: RACINIT rejects it as an invalid password (`:477-485`, `RACIINPW`).
+      - **`USER=` without `PASSWORD=`**: rejected: "No password -> invalid" (`:450-451`). The exception, `PASSCHK=NO`, is available only to authorized callers (`:448-449`; UD-4 table).
+      - **An unknown `USER=`**: rejected, "Not in Users table" (`:443-445`).
+
+        In these three rejected cases the job does not run under any identity. The exact message and job outcome are not observed.
+      - **`PASSWORD=` without `USER=`**: no user ID reaches RACINIT, which takes the "no UserID" branch (`:437-439`). A batch job is then given the default PROD/PRDGROUP (`:555-559`, `:596-598`), and the password is ignored. Because the keyword is present, the exit added nothing either, so this card **runs as PROD**, not as the submitter.
     - **The card names neither, and arrives through the TSO SUBMIT command with every exit condition met.** The exit adds the submitter, and the job runs as the submitter.
-    - **The card names neither, and nothing supplies them.** That covers a TSO SUBMIT where an exit condition fails (no ACEE, not RACF-defined, no TSB, blank logon password, or no room for the comma), and the card reader, RJE, or a program writing the internal reader directly. Only these jobs reach JES2 without a usable identity, and **only they run as PROD**.
+    - **The card names neither (or only `PASSWORD=`, above), and nothing supplies them.** That covers a TSO SUBMIT where an exit condition fails (no ACEE, not RACF-defined, no TSB, blank logon password, or no room for the comma), and the card reader, RJE, or a program writing the internal reader directly. Only these jobs reach JES2 without a usable identity, and **only they run as PROD**.
 
     Sysgen's comment that "a job SUBMITted from TSO has no RAKF user" (`sysgen/jcl/finalize.jcl:139`) seems to describe submission by BREXX, not the TSO SUBMIT command. That is a hypothesis; E-5 checks it.
 

@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: REVIEW (independent r3 changes requested; human security review remains required)
+Status: IMPLEMENTED (r3 finding R07-6 addressed; focused re-review, then human security review; human decision needed on authorized code for a trusted entry)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -145,6 +145,16 @@ Both findings addressed (documents only); R07-3 closed by r2. Ready for a focuse
 No concrete ordinary-user route to an address space without an ACEE was found in the read-only review. No guest, negative test, profile change, upstream contact, merge or push. Human security review is still required after rework.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check 3bb6c79..c8c7d15` RC 0; `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox, RC 0, **241 OK, 13 skips**, 485.623 s (`artifacts/evidence/review-ose-007-r3/host-tests.txt`, ignored). Scanning all six changed files found three pre-existing references to the published default password and **zero newly added password values**; no new private-key or token marker. The review records have no password value.
+
+### Rework after review r3 — 2026-12-01 (coordinator)
+
+- **R07-6 (partial credentials).** Confirmed in RAKF's RACINIT (`ICHSFR00.hlasm:437-598`). M-8 now classifies cards that name a keyword by their RAKF outcome:
+  - only a **valid `USER=`/`PASSWORD=` pair** runs as the named user;
+  - `USER=` with a wrong password, `USER=` without a password, and an unknown user are rejected (`:477-485`, `:450-451`, `:443-445`), and the job does not run;
+  - a **`PASSWORD=`-only** card takes the no-userid branch and runs as PROD (`:437-439, 555-598`). The ZP60034 exit skipped it, so it is not the submitter either.
+
+  The no-identity case now includes the `PASSWORD=`-only card. The eligible TSO case is unchanged. The plan adds NEG-PL-05d for the three partial cards. The assumption that job initiation passes the card's operands to RACINIT is labelled documented, not observed.
+- **Checks.** `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; no password values added. No guest run.
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
