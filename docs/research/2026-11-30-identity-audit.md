@@ -284,3 +284,24 @@ The human approved E-5 and asked for its results to be carried into this audit. 
 **Also qualified in this round (human request):** the control-block table's "Cross-memory services | absent" row and M-7's evidence. Both now carry a *[Qualified 2026-12-01 (OSE-008 review R08-1)]* marker: the macros are not in maclib370, and OS-level absence is a hypothesis.
 
 The statements above carry inline *[Updated 2026-12-01 (E-5) …]* markers; their original wording is kept.
+
+## UD-5 — Ordinary users can issue operator commands through the internal reader (observed, 2026-12-01)
+
+OSE-008 experiment EXP-007 (`2026-12-01-exp007-unprivileged-start.md`) met this card's escalation trigger. The coordinator stopped and reported privately. **Human decision, 2026-12-01: record it as an upstream issue.** As with UD-1..UD-4, upstream reporting is the human's, OSE does not fix upstream defaults, and the audit continues with UD-5 as a property of the platform.
+
+- **Observed:** ordinary user MVSCE02 ran a batch job that wrote, through IEBGENER to `SYSOUT=(A,INTRDR)`, the JES2 command card `/*$VS,'S OSEXP7'` ahead of a JOB card. JES2 issued the command (`$HASP120 INTRDR $VS,'S OSEXP7'`), and the procedure started as a started task under RAKF's default STC account (`RAKF0010I … USING DEFAULT STC ACCOUNT`).
+- **Consequence (documented):** STCGROUP holds `FACILITY SVC244 READ` and `DATASET * ALTER` (`sysgen/profiles.conf:6, 38`), so whatever a started procedure runs has that authority.
+- **Not observed:**
+  - commands other than START;
+  - whether a shipped procedure lets the starter choose the program or exec it runs. That would give an ordinary user APF authorization through SVC 244, a full privilege escalation;
+  - TSO SUBMIT with the card first;
+  - the active JES2 internal-reader authority.
+- **Not effective (observed):** SVC 34 from an unauthorized program. JCL command statements (`// S …`) prompt the operator (`IEF166D`) and run only if the operator replies Y.
+- **For OSE:**
+  - OSE must not assume that only operators can issue commands or start address spaces on default MVS/CE.
+  - The inventory of alternate access paths gains **A-10**, in two parts:
+    - **Observed:** an ordinary user can START a procedure that is already in the PROCLIB concatenation, and it runs under the default STC account (STCGROUP). In EXP-007 that was the fixed procedure `OSEXP7`, which runs only `IEFBR14`. It accessed nothing.
+    - **Hypothesis, not tested:** that this reaches UFS or data-set access of the user's choosing. That needs a shipped procedure that accepts a user-selected program, library, exec or access target as a start parameter, or that does something useful to the user unprompted. No such procedure has been identified or tried.
+
+    How a site could restrict it (**hypothesis, not tested**): lower the internal reader's JES2 command authority in the active JES2 parameters, and give started tasks a non-default identity without SVC244 or `DATASET * ALTER`. Neither change was made or tried, and the active JES2 parameters were not read (EXP-007 note, "Not observed").
+  - Threat model T-13 records it. PM-B in the OSE-008 audit should cite it when OSE-008 is next revised.

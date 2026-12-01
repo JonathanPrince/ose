@@ -71,3 +71,9 @@ A caller-supplied pointer is accepted only after these checks. They run in the t
 1. Whether OSE may build new authorized code for its trusted entry: M-5 (user SVC) or M-4 (authorized broker). Without one, no OSE service can identify its caller unforgeably (identity audit, feasibility verdicts).
 2. Whether a resource manager (end of task or end of memory cleanup, which is authorized) is acceptable for T-5 and T-7.
 3. Whether the read-only experiments E-1, E-3 and E-5 may run on a disposable leased guest. *[Updated 2026-12-01 (E-5, observed twice on disposable guests; `2026-12-01-e5-tso-submit-identity.md`): the human approved E-5, which has run. E-1 and E-3 remain]*
+
+## T-13 — Operator commands from ordinary users (added 2026-12-01, UD-5)
+
+| Threat | Evidence | Mitigation hypothesis | Confidence |
+|---|---|---|---|
+| An ordinary user has JES2 issue an MVS operator command through a `/*$VS` card on the internal reader. Observed with START, which ran a procedure as STC/STCGROUP (SVC 244, `DATASET * ALTER`) | Identity audit UD-5; `2026-12-01-exp007-unprivileged-start.md` | Upstream default, out of OSE scope (human decision 2026-12-01). OSE does not rely on operator-only command authority. OSE's own started tasks and procedures never take a program, library or exec from a start parameter. Any OSE launcher (OSE-008 PM-B) must assume a procedure can be started by anyone. A site **might** restrict it by lowering internal-reader command authority and changing the default STC identity (hypothesis, not tested) | observed (START); hypothesis (other commands, code execution) |

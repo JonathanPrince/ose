@@ -472,3 +472,29 @@ The human approved the merge of the verified E-5 work (review 3834ab9). It is me
 - the cross-memory qualification.
 
 The disposable volumes were removed by the reviewer. Not pushed.
+
+## OSE-008 EXP-007 run; escalation UD-5 recorded as an upstream issue — 2026-12-01
+
+The human approved EXP-007. Two runs on disposable volumes; harness `tests/experiments/e7/`; branch `exp/OSE-008-EXP-007-unprivileged-start`.
+- **Case 7e started the test procedure:** an ordinary user's job wrote a JES2 command card (`/*$VS,'S OSEXP7'`) to the internal reader. It ran as a started task under the default STC account, whose group holds SVC 244 and `DATASET * ALTER`.
+- **The other cases did not:** SVC 34 from an unauthorized program, JCL command statements (they prompt the operator, answered N), and the card after the JOB statement.
+- **Handling:** the escalation trigger was met, so the coordinator stopped and reported privately. The human decided to record it as an upstream issue: identity audit UD-5, threat model T-13, note `docs/research/2026-12-01-exp007-unprivileged-start.md`, with an issue summary for the human to send. Nothing was published outside the repository.
+- **Not tested:** other commands, and code execution through a started procedure.
+- **Hygiene:** no password appears in the exported output. The volumes are kept for inspection. Needs independent review before merge.
+## EXP-007 independent review — 2026-12-01
+
+Review `review/OSE-008-EXP-007` of `8e03533..d92ff65`: changes requested (R08-E7-1, reply-ID reuse; R08-E7-2, A-10 overstates observed access). Run 2 confirms START of the fixed test procedure under the default STC account; the two operator prompts were suppressed. Redacted evidence and hashes checked. The disposable volumes `ose-exp007-20261201` and `ose-exp007-20261201-2` were removed under leases after review, with no containers attached; leases were released. See the OSE-008 card for findings. No guest test, merge, push, profile change, or upstream contact.
+
+## OSE-008 EXP-007 rework after review — 2026-12-01
+
+Review da55681 requested R08-E7-1 and R08-E7-2; both are addressed. The operator-reply handler now answers each `IEF166D` occurrence once, identified by its console position rather than its reusable reply ID; four host-only tests cover it, and the E-5 tests still pass. Identity audit A-10 now separates the observed START of a fixed `IEFBR14` procedure under the STC account from the untested hypothesis of access of the user's choosing. No guest run.
+## OSE-008 EXP-007 r2 independent review — 2026-12-01
+
+Review `review/OSE-008-EXP-007-r2` of `da55681..70cedec`: changes requested. R08-E7-1 and the observed/hypothesis split in R08-E7-2 are closed. R08-E7-3 asks that the unverified JES2 site restriction be labelled a mitigation hypothesis; a non-default STC identity limits authority but does not prevent START. E-7: 4 tests OK; E-5 with Git Bash: 8 tests OK. Repo and diff checks RC 0. No guest run, merge, push, profile change, or upstream contact.
+
+## OSE-008 EXP-007 rework after review r2 — 2026-12-01
+
+Review c7e7ee1 requested R08-E7-3: the JES2 internal-reader and STC-identity site restriction in A-10 and T-13 is now labelled an untested hypothesis. Documents only.
+## OSE-008 EXP-007 r3 independent review — 2026-12-01
+
+Review `review/OSE-008-EXP-007-r3` of `c7e7ee1..de80c5b`: VERIFIED. A-10 and T-13 distinguish the observed START from untested user-chosen access and site mitigation; R08-E7-3 is closed. Repo and diff checks RC 0. Documents only; no guest run, merge, push, profile change, or upstream contact.
