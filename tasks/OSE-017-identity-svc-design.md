@@ -64,3 +64,13 @@ The reviewer checks that the design states, with pinned-source citations and ADR
 - Next action:
 - Usage/cost if available:
 ## Independent review and gate result
+
+### Round r1 — 2026-12-01, independent security review of the proposed card
+
+Reviewed `b23912b..3cec711` on `review/OSE-017-r1`: **changes requested**. This reviews the proposed task scope and gates, not an M-5 design or implementation. The card correctly requires a system-derived ACEE, fail-closed no-ACEE handling, versioned ABI, pinned MVS 3.8j evidence, separate authorized-code approval, and negative-test designs. Three corrections are needed before the card is scheduled:
+
+- **R17-1/P2 — the security inputs predate UD-5.** `tasks/OSE-017-identity-svc-design.md:20,23-25,45,48` names upstream defaults only UD-1..UD-4 and threat model T-1..T-12. The now-merged EXP-007 evidence added UD-5/A-10/T-13: an ordinary user started a fixed procedure as STC through a JES2 internal-reader command card. The design must account for untrusted START of any OSE procedure or launcher, its default STC identity, and the consequent server/launcher and negative-test assumptions. Update the card against the merged OSE-007/OSE-008 baseline before implementation work.
+- **R17-2/P2 — E-2 is classified as read-only.** `tasks/OSE-017-identity-svc-design.md:11` calls E-1/E-2 read-only experiments. Identity audit E-2 (`:245`) and security plan NEG-ID-02 (`:50`) require an ordinary user to attempt a store into its ACEE/ASXB, a negative security test. Name E-2 separately and keep the human approval and disposable leased guest gate explicit.
+- **R17-3/P2 — unresolved pointer safety can pass the design gate.** `tasks/OSE-017-identity-svc-design.md:17-18,44,49` permits an explicit open item for P-4..P-6 and then says a separate implementation card follows approval of this design. Threat model P-4..P-6 remain unresolved, and spec §3.2 requires every copy boundary to be validated. An open item may be acceptable for a draft, but the card must state that no SVC implementation approval follows until the pointer/key/residency rule is resolved with pinned evidence and independently reviewed; otherwise the acceptance tests could mark the security design ready while its central boundary is still hypothetical.
+
+The branch is based on `b23912b` and contains only this proposed card and a status row. Its later context (E-5 completed, OSE-008 and EXP-007 merged) must be reconciled before the human integrates the plan. Checks: `python scripts/check_repo.py` RC 0; `git diff --check b23912b..3cec711` RC 0. No host suite (documents only), guest run, negative test, authorized code, profile change, merge, push, or upstream contact.

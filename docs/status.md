@@ -429,3 +429,6 @@ Reviewed `83dc42f` on `review/OSE-007-r9`: **VERIFIED** at the documents-only te
 ## Human decision: M-5 trusted entry — 2026-12-01
 
 The human chose M-5, an OSE user SVC as the only way in, for unforgeable caller identity (identity audit M-5). This selects the mechanism only. Spec §3.2 still forbids a new SVC or authorized code until reviewed, so design, interface contract and threat model come first, with independent high-tier and human review. M-4 is not pursued. Still open: the authorized resource manager, experiments E-1 and E-5, the NEG-PL baseline (including NEG-PL-05d (i)), SVC number and guest installation, and scheduling against OSE-008 and OSE-010. Follow-up card OSE-017 is proposed. Documents only.
+## OSE-017 proposed card independent review — 2026-12-01
+
+Review `review/OSE-017-r1` of `b23912b..3cec711`: changes requested on the proposed M-5 design card, not on an SVC implementation. R17-1 adds merged UD-5/A-10/T-13 and untrusted START to the security inputs; R17-2 classifies E-2 as a negative write test; R17-3 bars implementation approval while pointer-validation P-4..P-6 remain unresolved. The plan branch predates completed E-5 and merged OSE-008/EXP-007 evidence. Repo and diff checks RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.
