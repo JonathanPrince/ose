@@ -364,3 +364,9 @@ r3 (4655009) closed R07-5 and requested R07-6. M-8 now classifies job cards by R
 - a `PASSWORD=`-only card runs as PROD.
 
 NEG-PL-05d covers the three partial cards. Documents only. Next: focused re-review, then human security review.
+
+## OSE-007 focused independent review r4 — 2026-12-01
+
+Reviewed `1cb83a5` on `review/OSE-007-r4`: **changes requested**. The R07-6 RAKF branches are accurately read, but R07-7/P2 remains: RAKF source shows what happens after receiving a RACINIT parameter list, while the mapping of partial JES2 JOB cards into that list has no cited primary evidence or guest observation. M-8 must label the partial-card outcomes hypotheses. NEG-PL-05d should state that its keyword-bearing cards make ZP60034 skip insertion, record predictions as such, and keep password values out of evidence. No guest or negative test ran; no new ordinary-user/no-ACEE route was found. Human security review remains required after rework.
+
+`check_repo.py` and the author-range `git diff --check` RC 0. Host suite RC 0: 241 OK, 13 skips, with Git Bash on PATH. The changed-file scan found zero newly added password values; pre-existing references to the published default remain. No profile change, upstream contact, merge or push.

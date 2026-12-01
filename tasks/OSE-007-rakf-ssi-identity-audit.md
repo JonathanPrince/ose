@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: IMPLEMENTED (r3 finding R07-6 addressed; focused re-review, then human security review; human decision needed on authorized code for a trusted entry)
+Status: REVIEW (independent r4 changes requested; human security review remains required)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -155,6 +155,16 @@ Checks: `python scripts/check_repo.py` RC 0; `git diff --check 3bb6c79..c8c7d15`
 
   The no-identity case now includes the `PASSWORD=`-only card. The eligible TSO case is unchanged. The plan adds NEG-PL-05d for the three partial cards. The assumption that job initiation passes the card's operands to RACINIT is labelled documented, not observed.
 - **Checks.** `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; no password values added. No guest run.
+
+### Round r4 — 2026-12-01, focused independent high-tier review
+
+**Changes requested** for `1cb83a5` against `4655009`. R07-6's code-path distinction is substantially corrected: at the pinned RAKF commit, `ICHSFR00.hlasm:437-451, 477-488, 555-598` branches on absent or unknown userid, missing or wrong password, and the no-userid batch default as described. The valid explicit pair and eligible TSO cases remain distinct. The diff changes only the M-8 classification, NEG-PL-05d and their records; the rest of the audit's meaning is retained. One evidence gap remains:
+
+- **R07-7/P2 — partial JOB-card outcomes are an untested inference.** `docs/research/2026-11-30-identity-audit.md:201-210` calls the assumption that job initiation passes the card's operands to RACINIT “documented, not observed” and concludes that a `PASSWORD=`-only card runs as PROD while `USER=`-only and wrong-password cards are rejected. The pinned RAKF source proves those branches **conditional on the RACINIT parameter list it receives**. Its `README.md:649-655` documents that a named batch user needs `USER=` and `PASSWORD=`, but it does not document how JES2 passes each partial JOB card to RACINIT, or whether JES2 rejects one before that call. Label the partial-card outcomes as hypotheses until primary JES2 evidence or a permitted guest run resolves them. In `tests/security/PLAN.md:38`, NEG-PL-05d should treat those outcomes as predictions to check; its precondition “user A eligible as in 05a” contradicts 05a's no-keyword condition because each 05d card contains a credential keyword. State the common TSO logon preconditions separately and note that the exit skips these cards. Clarify that “no password printed” constrains collected evidence, since T-11 leaves raw spool exposure open.
+
+No concrete ordinary-user route to an address space without an ACEE was found in this read-only review. No guest, negative test, profile change, upstream contact, merge or push. Human security review remains required after rework.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 4655009..1cb83a5` RC 0; `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox, RC 0, **241 OK, 13 skips**, 421.564 s (`artifacts/evidence/review-ose-007-r4/host-tests.txt`, ignored). Scanning all five changed files found three pre-existing references to the published default password and **zero newly added password values**; no new private-key or token marker. The review records have no password value.
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
