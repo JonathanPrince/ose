@@ -449,3 +449,7 @@ At the human's request, E-5's observations were added to the merged OSE-007 docu
 ## OSE-007: cross-memory row qualified — 2026-12-01
 
 At the human's request, the identity audit's control-block row "Cross-memory services | absent" and M-7's evidence now carry a qualification marker, the same correction as OSE-008 R08-1. The macros are not in maclib370; OS-level absence on MVS/CE is a hypothesis; SRBs are the only cross-address-space mechanism found in the macros. Original wording kept. Same branch; documents only.
+
+## OSE-007 E-5 independent review — 2026-12-01
+
+Reviewed `61dd82a` on `review/OSE-007-E5`: **changes requested**. The saved spool and hardcopy evidence supports the two tested identities; the probe reads only its own ASCB/ASXB/ACEE and does not read `ASXBPSWD`. R07-E5-1/P2: raw output and console may remain in persistent evidence on a collection or analysis failure. R07-E5-2/P3: the summary includes printed REXX source as probe output. R07-E5-3/P3: two conclusions should be limited to the tested card paths. Six cited evidence hashes match. No guest or negative test ran in review. See the card for details.
