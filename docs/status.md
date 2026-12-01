@@ -47,7 +47,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
 | OSE-007 | RAKF/SSI identity audit | MERGED (ed18270; VERIFIED r9 0d42421; human security review accepted; M-5 chosen; partial-card case open until NEG-PL-05d) | high | coordinator |
-| OSE-008 | Execution model and runtime audit | IMPLEMENTED (r5 R08-12 addressed in EXP-008; focused re-review next; human: EXP-008 approval) | high | coordinator |
+| OSE-008 | Execution model and runtime audit | IMPLEMENTED (r6 R08-13 addressed in EXP-008; focused re-review next; human: EXP-008 approval) | high | coordinator |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
@@ -499,3 +499,7 @@ Each later refusal needs a permitted control access. Documents only.
 ## OSE-008 r6 independent review — 2026-12-01
 
 Review `review/OSE-008-r6` of `c330353..4716efa`: changes requested. R08-12's independent PSW-key and differential-cause calibration is closed. R08-13: EXP-008 still reads EC-mode `SDWAICD1` even if the BC error PSW is selected; the pinned SDWA also defines BC `SDWAINTA`. Qualify the interruption-code field by mode before a BC refusal is decisive. Repo and diff checks RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.
+
+## OSE-008 rework after review r6 — 2026-12-01
+
+r6 (cd0abcd) closed R08-12 and requested R08-13. EXP-008 now reads the program-interruption code from the selected SDWA copy's own field (`SDWAINTA` for BC, `SDWAICD1` for EC), records both, and requires agreement when both copies are valid. Documents only.

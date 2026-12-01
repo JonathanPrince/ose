@@ -199,7 +199,7 @@ Review r3 (`4626ce7`) closed R08-7 and found R08-8 and R08-9 in EXP-008.
 
 Review r4 (`05c8f44`) closed R08-8 and R08-9 and found R08-10 and R08-11 in EXP-008.
 - **R08-10.** The page fix is now held from the first key reading through the last access. Keys and real addresses are measured again afterwards and must be unchanged. The returned `GETMAIN` range is checked rather than assumed aligned, and every intersecting 2 KB block is measured. A wrong allocation key, an incomplete measurement or a change between readings is a setup failure, not an isolation result.
-- **R08-11.** The new prerequisite P8-5 calibrates, with a fault of known cause, which SDWA error PSW is valid (`SDWACTL1`/`SDWAKEYA` BC-mode or `SDWAEC1`/`SDWAKEY1` EC-mode, `IHASDWA.macro:71-77, 148-162`), and which `SDWAICD1` value (`:188-191`) marks a protection exception. A refusal counts as isolation evidence only with that copy and code.
+- **R08-11.** The new prerequisite P8-5 calibrates, with a fault of known cause, which SDWA error PSW is valid (`SDWACTL1`/`SDWAKEYA` BC-mode or `SDWAEC1`/`SDWAKEY1` EC-mode, `IHASDWA.macro:71-77, 148-162`), and which `SDWAICD1` value (`:188-191`) marks a protection exception *[Superseded 2026-12-01 (R08-13): the code comes from the selected copy's own field, `SDWAINTA` (BC) or `SDWAICD1` (EC); see EXP-008 P8-5.]*. A refusal counts as isolation evidence only with that copy and code.
 
 X-8 U-8 is updated to match.
 
@@ -211,3 +211,7 @@ Review r5 (`c330353`) closed R08-10 and found R08-12 in EXP-008's calibration. P
 - **Ambiguous copies:** a copy is valid only if it shows both confirmed keys. If both copies are valid, they must agree; if neither is, the calibration fails and every refusal is not decisive.
 
 Every later refusal also needs a permitted control access to the same range with the matching key.
+
+## Rework after review r6 — 2026-12-01
+
+Review r6 (`cd0abcd`) closed R08-12 and found R08-13: the calibration used the EC-mode code field `SDWAICD1` even with the BC-mode PSW copy. EXP-008 now reads the interruption code from the selected copy's own field (`SDWAINTA`, `IHASDWA.macro:81-82`, for BC; `SDWAICD1`, `:187-191`, for EC). It records both fields for every fault, and requires the codes to agree when both copies are valid. The r4 rework line above carries a superseded marker.
