@@ -46,7 +46,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-004 | CC/370 + MBT hello | MERGED (VERIFIED; host and guest parts) | standard | coordinator |
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
-| OSE-007 | RAKF/SSI identity audit | IMPLEMENTED (r7 R07-10 addressed: superseded history marked; focused re-review, then human security review; human decision on authorized trusted entry needed) | high | coordinator |
+| OSE-007 | RAKF/SSI identity audit | IMPLEMENTED (r8 R07-11 addressed: ledger notes marked; focused re-review, then human security review; human decision on authorized trusted entry needed) | high | coordinator |
 | OSE-008 | Execution model and runtime audit | BACKLOG (M0b; waits for M0a/014) | high | — |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
@@ -414,3 +414,7 @@ r7 (d2bd645) requested R07-10. Nine dated status and card entries that stated a 
 Reviewed `6da5899` on `review/OSE-007-r8`: **changes requested**. The nine status/card author entries all carry superseded markers, and reviewer findings quoting old wording were excluded. R07-11/P3 remains in the whole-repository scan: coordinator usage notes for attempts 3 and 4 retain the old three-way classification and the `PASSWORD=`-only PROD outcome without correction. Mark those historical notes superseded or append keyed corrections while retaining both attempt records. No new concrete ordinary-user/no-ACEE route found. No guest or negative test ran; human security review remains required after rework.
 
 `check_repo.py` and the author-range `git diff --check` RC 0. The changed-file scan found no added password value. Host suite with Git Bash on PATH, outside the sandbox: RC 0, 241 OK, 13 skips. No profile change, upstream contact, merge or push.
+
+## OSE-007 rework after review r8 — 2026-12-01
+
+r8 (5ac8bdb) requested R07-11. The two coordinator ledger notes (attempts 3 and 4) that stated a superseded identity classification now carry a superseded qualifier, with their metrics unchanged. A search of every tracked file found no other coordinator statement of a partial-card or PROD classification that is neither current and qualified nor marked superseded. Documents only.
