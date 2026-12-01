@@ -47,7 +47,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-005 | UFSD interface audit | MERGED (VERIFIED, source-audit scope; runtime gaps tracked) | standard → high | — |
 | OSE-006 | UFSD cross-space tests | MERGED (fee70f1; VERIFIED d062852; known leak/follow-ups retained) | high focused re-review | coordinator |
 | OSE-007 | RAKF/SSI identity audit | MERGED (ed18270; VERIFIED r9 0d42421; human security review accepted; M-5 chosen; partial-card case open until NEG-PL-05d) | high | coordinator |
-| OSE-008 | Execution model and runtime audit | IMPLEMENTED (r7 R08-14 addressed in EXP-008; focused re-review next; human: EXP-008 approval) | high | coordinator |
+| OSE-008 | Execution model and runtime audit | IMPLEMENTED (r8 R08-15 addressed in EXP-008; focused re-review next; human: EXP-008 approval) | high | coordinator |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
 | OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
@@ -513,3 +513,7 @@ r7 (45cb120) requested R08-14. EXP-008 now compares each SDWA copy's whole 2-byt
 ## OSE-008 r8 independent review — 2026-12-01
 
 Review `review/OSE-008-r8` of `45cb120..2314b27`: changes requested. R08-14's field widths and within-copy comparison are corrected. R08-15: P8-5's conditional cross-copy rule conflicts with later “same code,” “codes differ” and “one consistent code” requirements; an older EC-only revision line remains unmarked. Repo and diff checks RC 0. Documents only; no guest run, authorized code, merge, push, profile change, or upstream contact.
+
+## OSE-008 rework after review r8 — 2026-12-01
+
+r8 (363c4e9) requested R08-15. EXP-008's two-copy rule is now unambiguous: codes must be consistent within each SDWA copy across both calibration faults, and different BC and EC values do not invalidate the two-copy case. The decisive lists follow that rule, and the older EC-only revision line is marked superseded. Documents only.

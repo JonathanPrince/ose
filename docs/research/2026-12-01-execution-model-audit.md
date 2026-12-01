@@ -219,3 +219,7 @@ Review r6 (`cd0abcd`) closed R08-12 and found R08-13: the calibration used the E
 ## Rework after review r7 — 2026-12-01
 
 Review r7 (`45cb120`) found R08-14: the two code fields have different widths. EXP-008 now compares each copy's whole 2-byte field (`SDWAINTA`, `IHASDWA.macro:81-82`; `SDWAINC1`, `:187-191`, whose second byte is `SDWAICD1`) only with its own calibrated value. Across copies, only the low byte of `SDWAINTA` is compared with `SDWAICD1`, and only if the calibration showed they correspond.
+
+## Rework after review r8 — 2026-12-01
+
+Review r8 (`363c4e9`) found R08-15: EXP-008 P8-5 had conflicting rules for two valid SDWA copies whose calibrated codes differ. Now consistency is required per copy, across both calibration faults; an inconsistent copy is not valid. Different BC and EC values do not invalidate the two-copy case. The decisive conditions follow that rule. The EXP-008 r4 revision line that named `SDWAICD1` alone carries a superseded marker.

@@ -1,5 +1,5 @@
 # OSE-008 — Address-space/TCB mechanisms and C runtime audit
-Status: IMPLEMENTED (r7 finding R08-14 addressed in EXP-008; focused re-review next; human: EXP-008 approval)
+Status: IMPLEMENTED (r8 finding R08-15 addressed in EXP-008; focused re-review next; human: EXP-008 approval)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-004 (needs the toolchain facts)
 Owner: coordinator
@@ -109,6 +109,17 @@ Checks: independent top-level declaration sweep `python artifacts/evidence/revie
 Acceptance 1 is partially supported but overstates OS absence; 2 is incomplete; 3 contains unverified isolation and identity claims; 4 has designs with measurement, pass/fail and disposable cleanup, but EXP-006's absence oracle is too strong; 5 lists U-8 without an experiment. No guest or negative test ran, no profile changed, and no upstream contact, merge or push occurred. No password value is recorded here. Human decisions on authorized code and the X-6 conflict remain open.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check b4e90f1..cbdb604` RC 0. Scanner SHA-256 values match the card prefixes/suffixes. Changed-file password scan found zero literal-credential candidates in 248 added lines. `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox: **RC 0, 241 OK, 13 skips**, 531.082 s (`artifacts/evidence/review-ose-008-r1/host-tests.txt`, ignored local evidence).
+
+### Rework after review r8 — 2026-12-01 (coordinator)
+
+- **R08-15.** EXP-008 P8-5 now has a single rule:
+  - each copy's 2-byte code must be the same in both calibration faults, or that copy is not valid;
+  - BC and EC values may differ without invalidating the two-copy case;
+  - with two valid copies, a refusal counts only if both show k1, each code equals its own calibrated value, and any established cross-copy byte check holds.
+
+  The removed phrases are "both pairs must give the same code", "the codes differ: the calibration has failed" and "one consistent code". The decisive and not-decisive lists are aligned. The r4 revision line (EC-only `SDWAICD1`) carries a superseded marker.
+- **Sweep.** Every "same code", "agree", "consistent", "differ" and `SDWAICD1` mention in EXP-008 was checked against the rule.
+- **Checks.** See the commit. No authorized code was written; no guest ran.
 
 ### Rework after review r7 — 2026-12-01 (coordinator)
 
