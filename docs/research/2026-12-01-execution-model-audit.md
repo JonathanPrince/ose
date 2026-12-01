@@ -202,3 +202,12 @@ Review r4 (`05c8f44`) closed R08-8 and R08-9 and found R08-10 and R08-11 in EXP-
 - **R08-11.** The new prerequisite P8-5 calibrates, with a fault of known cause, which SDWA error PSW is valid (`SDWACTL1`/`SDWAKEYA` BC-mode or `SDWAEC1`/`SDWAKEY1` EC-mode, `IHASDWA.macro:71-77, 148-162`), and which `SDWAICD1` value (`:188-191`) marks a protection exception. A refusal counts as isolation evidence only with that copy and code.
 
 X-8 U-8 is updated to match.
+
+## Rework after review r5 — 2026-12-01
+
+Review r5 (`c330353`) closed R08-10 and found R08-12 in EXP-008's calibration. P8-5 now fixes the calibration in three ways:
+- **Key, independently of the SDWA:** the helper sets the PSW key itself with `MODESET KEYADDR=` and confirms it with `IPK`, for two keys.
+- **Cause:** a refused/permitted pair with the same store on a resident, measured, non-low address shows that the refusal comes from key protection.
+- **Ambiguous copies:** a copy is valid only if it shows both confirmed keys. If both copies are valid, they must agree; if neither is, the calibration fails and every refusal is not decisive.
+
+Every later refusal also needs a permitted control access to the same range with the matching key.

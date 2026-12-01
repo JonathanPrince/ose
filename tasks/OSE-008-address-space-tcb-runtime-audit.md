@@ -1,5 +1,5 @@
 # OSE-008 — Address-space/TCB mechanisms and C runtime audit
-Status: IMPLEMENTED (r4 findings R08-10, R08-11 addressed in EXP-008; focused re-review next; human: EXP-008 approval)
+Status: IMPLEMENTED (r5 finding R08-12 addressed in EXP-008; focused re-review next; human: EXP-008 approval)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-004 (needs the toolchain facts)
 Owner: coordinator
@@ -85,6 +85,17 @@ Checks: independent top-level declaration sweep `python artifacts/evidence/revie
 Acceptance 1 is partially supported but overstates OS absence; 2 is incomplete; 3 contains unverified isolation and identity claims; 4 has designs with measurement, pass/fail and disposable cleanup, but EXP-006's absence oracle is too strong; 5 lists U-8 without an experiment. No guest or negative test ran, no profile changed, and no upstream contact, merge or push occurred. No password value is recorded here. Human decisions on authorized code and the X-6 conflict remain open.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check b4e90f1..cbdb604` RC 0. Scanner SHA-256 values match the card prefixes/suffixes. Changed-file password scan found zero literal-credential candidates in 248 added lines. `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox: **RC 0, 241 OK, 13 skips**, 531.082 s (`artifacts/evidence/review-ose-008-r1/host-tests.txt`, ignored local evidence).
+
+### Rework after review r5 — 2026-12-01 (coordinator)
+
+- **R08-12.** EXP-008 P8-5 calibration, in the authorized helper and without using the SDWA:
+  - **Key.** Set with `MODESET KEYADDR=` (`SPKA`, `MODESET.macro:209-248`) and confirmed with `IPK` (`:111-115`), for two keys.
+  - **Cause.** A refused/permitted pair (PSW key kc against the target's measured key kt) on the same fullword-aligned, fixed, `LRA`/`ISK`-measured address, at least 4 KB into private storage.
+  - **SDWA copies.** Exactly one valid copy is used; if both are valid they must agree; if neither is, the calibration has failed and every refusal is not decisive.
+  - **Later refusals.** Each also needs child 2's own permitted control access to the range.
+
+  Steps 3 and 5 and the decisive conditions are updated.
+- **Checks.** See the commit. No authorized code was written; no guest ran.
 
 ### Rework after review r4 — 2026-12-01 (coordinator)
 
