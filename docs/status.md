@@ -214,6 +214,7 @@ Independent OSE190/190 pass; standalone124pass/4 deliberate skips; export61/61 a
 
 Fix `4e094ce`: `scripts/lib/publish-runs.sh` copies Sysgen run evidence only after its seal verifies in the volume (hashes match, exactly the listed files), through staging, then renames it into place; unsealed runs are never copied, a retry succeeds once sealed, a valid published run is never replaced and a pre-fix partial copy is set aside. OSE host 197 OK; real-image check on a synthetic bind mount passes; export 0.2.4 131 pass/4 deliberate skips. No guest run. Focused re-review requested; K14-IO1 open; human M0a/ADR decisions pending. See OSE-014 card and `artifacts/evidence/ose-014/r14-8/`.
 
+
 ## OSE-014 independent technical acceptance — 2026-11-28
 
 Reviewed af84a3c (fix4e094ce) on `review/OSE-014-r7`: **R14-8 closed, all eight review findings resolved, no new findings; independent technical review accepted.** Real Docker exporter now refuses an unsealed run before copying raw data, then succeeds once the source is sealed. All seven publication regressions pass. OSE197/197 pass; fresh standalone0.2.4 has131 passed/4 deliberate OSE-only skips; export62/62 and author13/13 hashes match. Three original cold logs redact identically and all206 prior cold-review hashes remain unchanged.
@@ -224,6 +225,7 @@ Disposable synthetic probe volumes removed, no containers or leases remain. No r
 
 The human accepted M0a, ADR-0007 and ADR-0008, deferred K14-IO1, and authorized publishing the platform to https://github.com/JonathanPrince/mvp-dev under MIT as 1.0.0 (ADR-0008). The ADR-0008 cut-over steps 3–6 are OSE-016; phase A applies until then. M0b work (OSE-006/007/008) may start on the accepted platform. The MVP upstream issue is with the human.
 
+
 ## OSE-014 post-acceptance publication review — 2026-11-29
 
 Independent review of1d1bd3f..c1a79a7 on `review/OSE-014-r8`: **accepted, no actionable findings**. Fresh unedited1.0.0 export from708ff6a matches public mvp-dev v1.0.0 exactly except MANIFEST.json's `exported` timestamp. All63 payload hashes match; tag has exactly64 files including manifest; commit f26b91c and annotated tag fd6e781 verified directly from GitHub. No private content found; metadata uses GitHub noreply, content emails only reserved test fixtures.11 focused export tests and4 generated LICENSE/README credential-refusal probes pass. Human/ADR/publication records and OSE-016 steps3–6 agree; phase A applies until cut-over. Author full-suite evidence inspected, not rerun. No guest run, source change, merge or publication; K14-IO1 remains human-deferred. See OSE-014 card and `artifacts/evidence/review-ose-014-r8/`.
@@ -231,6 +233,7 @@ Independent review of1d1bd3f..c1a79a7 on `review/OSE-014-r8`: **accepted, no act
 ## OSE-016 platform cut-over — 2026-11-30
 
 Human decisions: lock split by use (ADR-0008 clarification); platform side released as mvp-dev 1.0.1 after review. mvp-dev `release/1.0.1` (local, `f9ec8e8`, tag not pushed): repository canonical, `scripts/release/manifest.py`, lock without `mbt`/`ufs370`; 140 tests OK. OSE: `ose.lock.json` (platform pin + `mbt`, `ufs370`), `scripts/platform/vendor.py` with the vendoring check in `check_repo.py`, v1.0.1 vendored (53 files identical, lock and ADR-0008 updated), `scripts/export/` removed; host suite 196 OK. Review requested for both sides; then the maintainer pushes v1.0.1 and OSE re-imports from GitHub.
+
 
 ## OSE-016 independent review — 2026-11-30
 
@@ -244,11 +247,13 @@ Independent full suites: OSE196/196 pass (no skips); platform136 pass/4 delibera
 
 Importer fixes in `scripts/platform/vendor.py`: whole release contract verified (exact tracked inventory, VERSION/tag/manifest agreement, unique safe paths, regular files); every destination preflighted (no links/junctions, no file where a directory is needed, inside OSE) with staged writes; kept manifest trusted only when it matches the pin. 7 refusal regressions (fail on the old importer, pass now); repeat import of v1.0.1: 0 changed; host suite 203 OK. Focused re-review requested.
 
+
 ## OSE-016 focused re-review at a99bf2b — 2026-11-30
 
 On `review/OSE-016-r2`: R16-1/R16-3 closed; all seven original refusal replays now preserve file bytes. **Changes requested:** R16-2 remains open because predictable staging names are opened without exclusive creation: actual synthetic imports delete a pre-existing OSE-owned stage file or overwrite an external hard-link target while reporting success. New P2 R16-4: unconditional Path.is_junction crashes make check on documented Python3.9–3.11 hosts; independently reproduced with pinned Debian Python3.11.2/read-only mount. See OSE-016 card and `artifacts/evidence/review-ose-016-r2/`.
 
 Current67 release hashes/55 vendored paths/lock split match; actual local repeat import gives0 changed/removed with pin unchanged, all47 prior reviewer hashes intact. Platform code/tag unchanged; prior platform acceptance retained. No guest run, source fix, original tag mutation, merge, push or publication. Final-rename nontransactionality is a recorded limit; it does not cover these stage-path writes or Python crash.
+
 
 Additional P2 R16-5 in the same re-review: finalization publishes the new manifest/pin before removals. An actual Windows open-file deletion failure leaves the dropped file behind with version1.1.0 pinned and a clean vendor check, contrary to the recorded failure-detection limit. Publish completion metadata after removals or retain detectable incomplete state; full transaction rollback is not required. Reproduction retained in removal-results.json.
 
@@ -257,6 +262,7 @@ Focused re-review verification: independent Windows host203/203 pass (no skips);
 ## OSE-016 R16-2/4/5 rework — 2026-11-30
 
 Importer: staging files created exclusively with unique names; link/junction detection via `os.lstat` (Python 3.9+; verified on Linux 3.11 in the pinned image and Windows 3.10); completion pin/manifest published only after all renames and removals succeed. 5 new regressions; host suite 208 OK. Focused re-review requested.
+
 
 ## OSE-016 independent technical acceptance — 2026-11-30
 
@@ -272,11 +278,13 @@ mvp-dev v1.0.1 published (https://github.com/JonathanPrince/mvp-dev, tag `v1.0.1
 
 UFSD cross-address-space tests T-UFSD-001..008 run on a disposable guest restored from the OSE-009 baseline and all pass (`make test-guest`; run `20261130T161317Z-6120`, both shutdowns clean, no unexpected UFSD ABEND). Two clients (MVSCE01 and IBMUSER batch jobs) read each other's data with matching sha256, data persists across an IPL, full-disk errors (NOSPACE 44, NOINODES 48) are reported without silent truncation, and UFSD survives `P` and `C` mid-write with whole-chunk data. Findings: `docs/research/2026-11-30-ufsd-guest-tests.md`. Recorded behaviour: of the default users only ADMIN-group members obtained SVC 244 authorization (RAKF also grants STARTED, STCGROUP, UFSROOT; untested); same-file writers silently overwrite each other; client-ABEND sessions are not pruned. Not covered: G-6, U-5.7, G-15 (follow-up proposed). Next: independent standard-tier review.
 
+
 ## OSE-006 independent review — 2026-11-30
 
 Reviewed aec9683 (base fffa4da) on `review/OSE-006-r1`, standard tier: **changes requested**. R06-1/P2: T008 accepts an empty stop-file despite acknowledged writes and ignores torn cancellation read-back; altered-evidence replays still report PASS. R06-2/P2: T007 reports PASS for serialized event traces with overlap=false. R06-3/P3: qualify ADMIN-only wording to the tested identities/configured grants and correct inode limit to60 successful files plus the61st refused attempt. T006 criteria correctly reject read-back corruption/missing errors. See card and `artifacts/evidence/review-ose-006-r1/`.
 
 Independent gmake test-guest RC0: T001–T008 PASS, both phase RC0/clean shutdowns, no actual corruption or taint; repeat volume ose-review-006-r1 restored under lease. Phase1 required one blank console reply to recover an enabled-wait IPL (691s total); phase2 unassisted138s. This is operator-assisted, not unattended first-attempt success. Full host218/218 pass; repo/vendor checks pass,55 platform files unchanged. Session/FD retained after client ABEND and PRUNE0 are observed; initiator explanation remains a hypothesis. Shareable evidence sanitized with raw-host-log provenance preserved privately. Reviewer guest retained stopped, no containers or leases. No source fix, upstream outreach, merge or push. Positive guest evidence retained for criteria rework.
+
 
 ## OSE-006 rework after review r1 — 2026-11-30
 
@@ -286,6 +294,7 @@ All three r1 findings are addressed:
 - The ADMIN and inode-limit wording is corrected.
 
 The rebuilt UFSTEST's CHECKLOOP also counts misplaced chunks. 23 new host regressions cover intact and damaged evidence. Guest run `20261130T175717Z-15258`: T001–T008 PASS, both phases rc 0, clean shutdowns, untainted, no operator assistance. Host suite: 241 tests OK (218 before + 23 new). Next: focused re-review of the criteria change.
+
 
 ## OSE-006 focused independent acceptance — 2026-11-30
 
@@ -420,6 +429,7 @@ Reviewed `83dc42f` on `review/OSE-007-r9`: **VERIFIED** at the documents-only te
 ## Human decision: M-5 trusted entry — 2026-12-01
 
 The human chose M-5, an OSE user SVC as the only way in, for unforgeable caller identity (identity audit M-5). This selects the mechanism only. Spec §3.2 still forbids a new SVC or authorized code until reviewed, so design, interface contract and threat model come first, with independent high-tier and human review. M-4 is not pursued. Still open: the authorized resource manager, experiments E-1 and E-5, the NEG-PL baseline (including NEG-PL-05d (i)), SVC number and guest installation, and scheduling against OSE-008 and OSE-010. Follow-up card OSE-017 is proposed. Documents only.
+
 ## OSE-007 merged — 2026-12-01
 
 The human accepted the security review and instructed the merge. OSE-007 merged to `main` (ed18270). Documents only: identity audit, threat model draft, negative test plan. Open items stay with the human: the authorized resource manager, experiments E-1 and E-5, the NEG-PL baseline (including NEG-PL-05d (i)), and OSE-017 scheduling (branch `plan/OSE-017-identity-svc-design`, not merged). Not pushed. Next: OSE-008.
