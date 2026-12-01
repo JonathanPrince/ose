@@ -1,5 +1,5 @@
 # OSE-006 — UFSD cross-address-space filesystem tests
-Status: VERIFIED (d062852; R06-1..3 closed; UFSD session leak and disclosed follow-ups retained; human merge pending)
+Status: MERGED (VERIFIED at d062852; merged to main fee70f1 2026-11-30 on the human maintainer's instruction; UFSD session leak and disclosed follow-ups retained)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-003, OSE-004, OSE-005 (OSE-009 strongly preferred for snapshot and restore)
 Owner: coordinator
