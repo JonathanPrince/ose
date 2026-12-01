@@ -197,9 +197,10 @@ Question: can a server address space learn, in a way the client cannot forge, wh
     - the card has room for a comma.
 
     The user ID is the ACEE's, and the password is copied, in key 0, from the TSB, where TSO keeps the logon password in clear text (`:211-221`). The exit cannot supply anyone else's password (`:125-126`).
-  - **Which jobs run as PROD.** These do:
-    - jobs that reach JES2 without `USER=` by another route: the card reader, RJE, or a program that writes the internal reader directly;
-    - TSO SUBMITs for which one of the exit's conditions fails.
+  - **Which identity a job gets.** It depends on the job card that reaches JES2, not on the route by itself (corrected after review R07-4):
+    - **The card names `USER=` or `PASSWORD=`.** The exit inserts nothing; it skips any card with either keyword outside quotes (`ZP60034.jcl:349-359`). The job is verified as the user it names, by whichever route it came. With wrong credentials it does not run as anyone (RACINIT fails; outcome not observed).
+    - **The card names neither, and arrives through the TSO SUBMIT command with every exit condition met.** The exit adds the submitter, and the job runs as the submitter.
+    - **The card names neither, and nothing supplies them.** That covers a TSO SUBMIT where an exit condition fails (no ACEE, not RACF-defined, no TSB, blank logon password, or no room for the comma), and the card reader, RJE, or a program writing the internal reader directly. Only these jobs reach JES2 without a usable identity, and **only they run as PROD**.
 
     Sysgen's comment that "a job SUBMITted from TSO has no RAKF user" (`sysgen/jcl/finalize.jcl:139`) seems to describe submission by BREXX, not the TSO SUBMIT command. That is a hypothesis; E-5 checks it.
 
@@ -207,7 +208,7 @@ Question: can a server address space learn, in a way the client cannot forge, wh
 - **Trust assumption.** RACINIT at job start, and the passwords in JCL kept secret.
 - **Subversion.**
   - Passwords in JCL. ZP60034 puts the clear-text logon password into every eligible submitted job's JCL (threat model T-11).
-  - A job that bypasses the exit runs as PROD, not as the user.
+  - A job that reaches JES2 with no `USER=` and no exit-supplied identity runs as PROD, not as its submitter.
 - **Verdict:** feasible for batch only, through the TSO SUBMIT exit or explicit passwords. It is not an IPC mechanism, and it copies the password. Runtime behaviour is confirmed by E-5.
 
 ### Feasibility verdicts (acceptance 6)
@@ -232,7 +233,7 @@ Conclusion: MVS 3.8j with RAKF offers no existing, unprivileged way for a server
 | E-1 | An unauthorized probe, run as MVSCE02 in TSO and in batch, prints ASXBUSER, ASXBSENV, ACEEUSRI, ACEEGRPN and ACEESP. The storage key itself is privileged to read (ISKE), so it is inferred from `ACEESP` = 255, the LSQA subpool | ACEE present, user MVSCE02, subpool 255 |
 | E-2 | Design only (negative test, `tests/security/PLAN.md` NEG-ID-02): MVSCE02 tries to store into its ACEE | S0C4 protection exception |
 | E-3 | ADMIN user: authorize through SVC 244, then LOAD a module from a non-APF library | ABEND 306 means the load is refused; success means M-4 must forbid any load from user libraries |
-| E-5 | Confirm ZP60034 at runtime. (a) MVSCE02 SUBMITs a job without `USER=` from TSO; the job prints its ACEE user. (b) The same job enters through the internal reader without the TSO SUBMIT command. For both, look for RAKF's PROD message (`WTOPROD`, `ICHSFR00.hlasm:1014-1019`), and count (do not print) password occurrences in the job's spooled JCL | (a) runs as MVSCE02 with no PROD message; (b) runs as PROD. The password count in spool decides how visible T-11 is |
+| E-5 | Confirm ZP60034 at runtime, for the eligible case only (it shows that this path works, not that every TSO submission takes it). (a) MVSCE02 SUBMITs a job without `USER=` from TSO; the job prints its ACEE user. (b) The same job enters through the internal reader without the TSO SUBMIT command. For both, look for RAKF's PROD message (`WTOPROD`, `ICHSFR00.hlasm:1014-1019`), and count (do not print) password occurrences in the job's spooled JCL | (a) runs as MVSCE02 with no PROD message; (b) runs as PROD. The password count in spool decides how visible T-11 is |
 
 ## Inventory of alternate paths to UFS data (acceptance 3)
 

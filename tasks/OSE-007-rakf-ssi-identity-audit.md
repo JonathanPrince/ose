@@ -1,5 +1,5 @@
 # OSE-007 — RAKF and SSI identity feasibility audit
-Status: REVIEW (independent r2 changes requested; human security review remains required)
+Status: IMPLEMENTED (r2 findings R07-4..5 addressed; focused re-review, then human security review; human decision needed on authorized code for a trusted entry)
 Milestone: M0b (after reusable platform gate)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval); OSE-002, OSE-005
 Owner: coordinator
@@ -117,6 +117,24 @@ All three findings addressed (documents only). Ready for a focused re-review.
 The rest of the document diff does not change the prior audit's conclusion. No concrete ordinary-user route to an address space without an ACEE was found in this read-only re-review. No guest, negative test, profile change, upstream contact, merge or push.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check 9fd82f3..4915585` RC 0; `python -m unittest discover -s tests/host` with Git Bash on PATH, outside the sandbox, RC 0, **241 OK, 13 skips**, 436.995 s (`artifacts/evidence/review-ose-007-r2/host-tests.txt`, ignored). A scan of all six changed files found three pre-existing references to the published default password and **zero newly added password values**; no private-key or token marker was added. The review records have no password value.
+
+### Rework after review r2 — 2026-12-01 (coordinator)
+
+Both findings addressed (documents only); R07-3 closed by r2. Ready for a focused re-review.
+
+- **R07-4 (M-8 PROD statement).** Confirmed: ZP60034 skips any card that names `USER=` or `PASSWORD=` (`ZP60034.jcl:349-359`). M-8 now derives the job's identity from the card that reaches JES2:
+  - explicit credentials run as the named user;
+  - an eligible TSO SUBMIT runs as the submitter;
+  - only a card with no identity, and no exit-supplied one, runs as PROD.
+
+  The subversion bullet is narrowed to match. E-5 is limited to confirming the eligible path. NEG-PL-05a now lists the exit-eligibility preconditions: TSO logon with a password, ACEE and RAKF-defined, no `USER`/`PASSWORD` keyword, room for a comma, and the TSO SUBMIT command.
+- **R07-5 (P-4 key granularity, residency).** Confirmed against `AMDSADM2.macro:2411-2423` (`LRA` then `ISK`) and the reviewer's Hercules citations. Changes to the rule:
+  - P-4 now describes keys on 2 KB real blocks, with `LRA` then `ISK` per 2 KB block, and never `ISKE`.
+  - P-5 says touching does not keep a page resident. `PGFIX` held through the copy is the candidate, with its open questions listed.
+  - P-6's "no time-of-check to time-of-use gap" is conditional on P-5.
+  - **P-4 to P-6 are marked unresolved**, and the claim that the rule is enough to reject every foreign or key-0 pointer is withheld until an ADR and a guest test. NEG-MR-02 stays as the target oracle.
+  - P-2 is now anchored to `CVTGDA` (`CVT.macro:910`) and GDA `PASTRT`/`PASIZE` (`IHAGDA.macro:30-31`): private area only, with page 0 rejected explicitly until checked.
+- **Checks.** `python scripts/check_repo.py` rc 0 OK; `git diff --check` clean; `python -m unittest discover -s tests/host` rc 0, 241 tests OK; password scan of the changed documents: 0 new values. No guest run.
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
