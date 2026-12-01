@@ -454,3 +454,7 @@ Review r1 (46567ab) requested R08-1..6, all addressed:
 - the C99 claim is removed.
 
 A sweep of all OSE-008 text made further corrections, including a superseded marker on the earlier status entry. The merged OSE-007 control-block table has the same macro-versus-OS overstatement; a follow-up there is the human's decision. Documents only.
+
+## OSE-008 independent review r2 — 2026-12-01
+
+Reviewed `5b1cdee` on `review/OSE-008-r2`: **changes requested**. R08-1..6 and the four-category wording sweep are closed. The 62 non-const source occurrences were reconciled against pinned libc370 declarations, including inactive branches; G-1..G-10 represent them. R08-7/P2 remains: EXP-008 assumes ATTACH plus an ECB lets the driver alter a child's TCBPKF before dispatch, and treats fetch/store success as a measurement of the allocated block's storage key. Neither follows from the cited macros. The experiment needs a sound synchronization and key measurement design before human approval of authorized code. No guest or negative test ran in review. See the card.
