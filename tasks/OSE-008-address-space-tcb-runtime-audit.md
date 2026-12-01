@@ -52,6 +52,11 @@ Checks: E-7 `python -I -m unittest discover -s tests/experiments/e7 -p "test_*.p
 
 ### Scheduling amendment — 2026-11-27
 Human direction: prioritize the reusable MVP development platform. This task remains BACKLOG until M0a acceptance recorded in OSE-014. Existing technical acceptance criteria and security requirements are unchanged; reuse the accepted platform when work starts.
+### EXP-007 rework after review r2 — 2026-12-01 (coordinator)
+
+- **R08-E7-3.** The JES2 and STC site restriction is now labelled "hypothesis, not tested" in identity audit A-10 and threat model T-13, with the reason (not tried; active JES2 parameters not read). The note records the revision. A sweep of the EXP-007 note, UD-5, T-13 and the status entries found no other untested mitigation stated as fact; the issue summary's "Suggested checks" are already framed as suggestions.
+- **Checks.** See the commit. No guest run.
+
 ### EXP-007 rework after review — 2026-12-01 (coordinator)
 
 - **R08-E7-1.** `tests/experiments/e7/prompts.py` identifies each `IEF166D` by its console index. `e7-driver.py` answers each occurrence once, always with N. `test_e7_prompts.py` has 4 tests (a reused reply ID, the window start, non-prompt lines, each occurrence once); they pass, and the 8 E-5 tests still pass.

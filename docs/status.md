@@ -491,3 +491,7 @@ Review da55681 requested R08-E7-1 and R08-E7-2; both are addressed. The operator
 ## OSE-008 EXP-007 r2 independent review — 2026-12-01
 
 Review `review/OSE-008-EXP-007-r2` of `da55681..70cedec`: changes requested. R08-E7-1 and the observed/hypothesis split in R08-E7-2 are closed. R08-E7-3 asks that the unverified JES2 site restriction be labelled a mitigation hypothesis; a non-default STC identity limits authority but does not prevent START. E-7: 4 tests OK; E-5 with Git Bash: 8 tests OK. Repo and diff checks RC 0. No guest run, merge, push, profile change, or upstream contact.
+
+## OSE-008 EXP-007 rework after review r2 — 2026-12-01
+
+Review c7e7ee1 requested R08-E7-3: the JES2 internal-reader and STC-identity site restriction in A-10 and T-13 is now labelled an untested hypothesis. Documents only.

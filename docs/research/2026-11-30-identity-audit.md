@@ -303,5 +303,5 @@ OSE-008 experiment EXP-007 (`2026-12-01-exp007-unprivileged-start.md`) met this 
     - **Observed:** an ordinary user can START a procedure that is already in the PROCLIB concatenation, and it runs under the default STC account (STCGROUP). In EXP-007 that was the fixed procedure `OSEXP7`, which runs only `IEFBR14`. It accessed nothing.
     - **Hypothesis, not tested:** that this reaches UFS or data-set access of the user's choosing. That needs a shipped procedure that accepts a user-selected program, library, exec or access target as a start parameter, or that does something useful to the user unprompted. No such procedure has been identified or tried.
 
-    A site can restrict it through JES2 internal-reader command authority and a non-default STC identity.
+    How a site could restrict it (**hypothesis, not tested**): lower the internal reader's JES2 command authority in the active JES2 parameters, and give started tasks a non-default identity without SVC244 or `DATASET * ALTER`. Neither change was made or tried, and the active JES2 parameters were not read (EXP-007 note, "Not observed").
   - Threat model T-13 records it. PM-B in the OSE-008 audit should cite it when OSE-008 is next revised.
