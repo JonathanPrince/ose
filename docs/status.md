@@ -58,7 +58,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
-| OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | REVIEW (r2 changes requested: target MVS 3.8j library provenance; authorized-code human gate pending) | standard → high and human | coordinator |
+| OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | IMPLEMENTED (r2 rework: LOAD bound to the BLDL directory entry, proved on the guest by an entry swap; re-review pending, then human authorized-code review) | standard → high and human | coordinator |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | BACKLOG (after OSE-101..104 verified) | standard | — |
 
@@ -752,3 +752,11 @@ Re-review, then human review. Nothing merged or pushed.
 
 Focused `abcf0f1..4dde78e` and authorized-code review on `review/OSE-103-r2`: **changes requested**. R103-2 is closed by the human's argv-only scope decision. R103-1 remains open: the preflight JPA check and independent guest's preloaded HELLO refusal close the tested collision, but the post-LOAD CDE has no library provenance field and the pinned MVS macro does not establish target search precedence for the separate `LOAD EPLOC=,DCB=`. Establish that on MVS 3.8j or bind and prove the directory-entry load. Guest run `20261202T164814Z-1705` on leased `ose-review-103-r2` passed all 43 checks, RC 0, clean shutdown; rebuilt hashes match author. Host suite RC 0, 265 OK; repository and diff checks RC 0. No new SVC/profile/privileged service, merge or push. The card answers the six security questions and records exact evidence hashes. Human authorized-code gate remains pending technical closure.
 The author and reviewer disposable volumes were removed under separate leases and verified absent.
+
+## OSE-103 r2 rework — 2026-12-02
+
+- **R103-1:** the shell now loads by the directory entry BLDL returned (`LOAD DE=,DCB=`), not by name. The encoding is the pinned MVS 3.8j LOAD macro's.
+- **Guest proof:** the test hook `_swap HELLO OSEJSCB` gave HELLO's entry OSEJSCB's TTR and user data. `hello 63` then ran OSEJSCB's code (RC 0, no HELLO output); the next `hello 64` ran HELLO, and no copy stayed loaded.
+- **Guest run `20261202T184026Z-974`** on `ose-g103-d`: 44/44 required checks, clean shutdown. Run 7 (`20261202T182348Z-81`) did not test anything: the harness missed `IEA101A` and timed out at IPL; cause not identified. Host suite: 266 OK, none skipped, 309 s.
+
+Re-review, then human authorized-code review. Nothing merged or pushed.

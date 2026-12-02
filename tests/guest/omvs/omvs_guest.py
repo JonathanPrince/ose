@@ -19,12 +19,14 @@ guest_run) in the MVSCE/ directory of a leased, disposable DASD volume. One IPL:
             LOGOFF remedy that the _clearfail message tells the user to use)
   session B TSO as MVSCE02 (no SVC244 grant): probe; OMVS refuses file
             access; OMVST _auth gains nothing; no ABEND
-  session E OSE-103, TSO as MVSCE01: OMVST _status (TCBJLB, LINK count);
+  session E OSE-103, TSO as MVSCE01: OMVST _status (TCBJLB, modules run);
             hello, /bin/hello 7 (exit status shown), other spellings of the
             path, arguments naming other modules; REFUSED words never reach
             LINK; br14 (IEFBR14, only in the link list) fails S806; abendt
             ABENDs U0042 and the shell goes on; osejscb reads JSCBAUTH while
-            it runs; probe at READY; the production OMVS has hello only
+            it runs; a copy already loaded is refused; LOAD follows the
+            directory entry (_swap); probe at READY; the production OMVS has
+            hello only
   4b        OSE-103: batch job OSEX103U as MVSCE02 tries to replace OMVS and
             HELLO in the OSE library; RAKF must refuse both (S913)
   session F TSO as MVSCE01: OMVS hello still works (nothing was replaced)
@@ -430,6 +432,34 @@ def session_ext(s: Tso, dsn, checks, data):
     checks["x_loaded_copy_refused"] = (j1 is not None and j1[1] in (1, 2) and not ran61 and st is not None
                                        and st["refused"] == 1 and st["runs"] == 7 and unload_ok
                                        and st2 is not None and st2["runs"] == 8 and st2["rc"] == 62)
+
+    # review R103-1 round r2: the LOAD is bound to the BLDL directory entry
+    # (DE=), not to the name. _swap gives the next HELLO entry OSEJSCB's TTR
+    # and user data; if LOAD fetches by the entry, OSEJSCB's code runs under
+    # the name HELLO and HELLO's does not. The swap is one-shot: the next
+    # hello is HELLO again, and no copy stays loaded.
+    scr = shell_cmd(s, "_swap HELLO OSEJSCB", "x-swap", r"OMVST SWAP HELLO OSEJSCB RC=")
+    swap_ok = "OMVST SWAP HELLO OSEJSCB RC=0" in scr
+    scr = shell_cmd(s, "hello 63", "x-hello-swapped", r"OSEJSCB-ADDR|HELLO RC=63|hello: ")
+    data["x_hello_swapped"] = [l.strip() for l in scr.split("\n")
+                               if "OSEJSCB" in l or "HELLO" in l or l.strip().startswith("hello:")][-4:]
+    tail = scr[scr.rfind("OMVST SWAP HELLO OSEJSCB"):] if "OMVST SWAP HELLO OSEJSCB" in scr else scr
+    ran_other = oc.last_probe(tail) is not None and "OSEJSCB-ADDR" in tail
+    ran_hello63 = "HELLO RC=63" in scr
+    st3 = status(s, "x-status-swapped")
+    data["x_status_swapped"] = st3
+    scr = shell_cmd(s, "hello 64", "x-hello-after-swap", r"OSE-004 HELLO RC=64")
+    hello64 = "OSE-004 HELLO RC=64" in scr
+    st4 = status(s, "x-status-after-swap")
+    data["x_status_after_swap"] = st4
+    scr = shell_cmd(s, "_jpa HELLO", "x-jpa-after-swap", r"OMVST JPA HELLO FOUND=")
+    j2 = oc.last_jpa(scr)
+    data["x_jpa_after_swap"] = j2
+    checks["x_load_bound_to_entry"] = (swap_ok and ran_other and not ran_hello63
+                                       and st3 is not None and st3["runs"] == 9 and st3["rc"] == 0
+                                       and st3["refused"] == 0
+                                       and hello64 and st4 is not None and st4["runs"] == 10
+                                       and st4["rc"] == 64 and j2 is not None and j2[1] == 0)
 
     # 6: JSCBAUTH while a command runs (the command reads it) and at READY after
     scr = shell_cmd(s, "osejscb", "x-osejscb", r"OSEJSCB-ADDR")

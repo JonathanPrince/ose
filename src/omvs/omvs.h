@@ -62,7 +62,10 @@ int  ext_run(const char *member, void *dcb, const char *args, EXTRES *res); /* r
 /* test hooks and diagnostics: the job pack area CDE of member (where: 1 this
 ** task, 2 job step task), and LOAD of member from dcb, kept loaded */
 void *ext_jpa_find(const char *member, int *where);
-void *ext_load(const char *member, void *dcb, unsigned *load_code);
+void *ext_load(const char *member, void *dcb, unsigned *load_code); /* by name: test hooks only */
+#ifdef OMVS_TEST_HOOKS
+int  ext_test_swap(const char *a, const char *b); /* _swap: next A runs with B's directory entry data */
+#endif
 
 /* ---- omvsline.c (no MVS dependency) */
 enum { LINE_EMPTY, LINE_EXIT, LINE_BADEXIT, LINE_HOOK, LINE_OTHER };

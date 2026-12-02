@@ -1,5 +1,5 @@
 # OSE-103 — External commands: path-to-module registry and LINK (single-user lab)
-Status: REVIEW (r2 changes requested 2026-12-02; single-user lab only; authorized-code human gate pending)
+Status: IMPLEMENTED (r2 rework 2026-12-02; single-user lab only; independent high-tier re-review, then human authorized-code review)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-101
 Owner: coordinator
@@ -119,6 +119,33 @@ Review record `abcf0f1` fast-forwarded into the task branch; the rework is in th
 Run 6 took 775 s against 409 s for run 4. The extra time is in session A, the OSE-101 scenario: 8 min against 2 min by the console's TSU start and end times. Session A runs no external command, no step timed out, and every check passed. **Cause not identified;** host load is a guess, not a finding.
 
 Next action: focused independent high-tier re-review of `abcf0f1..` the rework commit, recorded on `review/OSE-103-r2`, then the human authorized-code review. The disposable volume `ose-g103-b` is kept for it.
+
+### Rework after review r2 — 2026-12-02
+
+Review record `90ee612` fast-forwarded into the task branch; the rework is in the commit after it.
+
+- **R103-1 (which library supplied the bytes): the LOAD is bound to the BLDL directory entry.** Of the reviewer's two options, this one: `src/omvs/omvsexec.c` `ext_run()` no longer loads by name.
+  - `ext_bldl()` reads the member's full 76-byte directory entry (with the load module's user data) from the OSE library's DCB and requires Z = 0 (private library).
+  - `ext_load_de()` issues `LOAD DE=,DCB=` with that entry and that DCB: R0 = minus the entry's address, R1 = the DCB with X'80000000' (return-code option), SVC 8. This is the encoding the pinned MVS 3.8j macro generates (maclib370 `maclib/LOAD.macro`, the `&DE=` operand, `LNR 0,0`, `X'80000000'`). The generated code was checked in the `cc370 -S` output.
+  - The rest is unchanged: refuse if a copy of that name is on a job pack queue; the CDE check after LOAD; `try()` around the call; DELETE.
+  - LOAD by name (`ext_load`, libc370 `__loadx`) is kept only for the `_preload` test hook. Host test `test_run_order_in_omvsexec` now also checks that the command path contains neither `ext_load(` nor `__loadx`, and calls `ext_load_de(` once.
+- **What proves that LOAD follows the entry:** not a manual (no target-era supervisor manual is pinned), but a guest test. The new OMVST hook `_swap A B` makes the next command for A run with A's directory entry carrying B's TTR, concatenation number, Z, C and user data. The name stays A. The hook exists only in the test build, and the host test checks that.
+  - **Guest:** after `_swap HELLO OSEJSCB`, the command `hello 63` printed `OSEJSCB JSCBAUTH=0 TESTAUTH=4 …` and `OSEJSCB-ADDR …`, and no HELLO output. `_status` showed RUNS=9, RC=0 (HELLO would have returned 63) and REFUSED=0. The next `hello 64` ran HELLO (RC 64, RUNS=10), and `_jpa HELLO` found no copy loaded. New required check `x_load_bound_to_entry`.
+  - So the bytes that run are the ones the entry points at, in the library BLDL searched. BLDL found the member in the OSE library (Z = 0) through the same DCB.
+- **Claim, kept narrow:** this does not cover the library changing between BLDL and LOAD (a member replaced, or the data set compressed, by its owner, the ADMIN lab user). It also does not cover another task of the same job step loading that name between the JPA check and the CDE check. Neither happens in the single-user lab; both stay recorded as lab limits.
+
+| What | Command | Date (UTC) | RC | Result / evidence |
+|---|---|---|---|---|
+| Build | `sh tests/guest/omvs/build.sh` | 2026-12-02 | 0 | OMVS and OMVST with `-Wall`: no warnings. sha256 OMVS `5336361b…08fe582f`, OMVST `292cec4b…b5d78671`, OSELOAD.xmit `6f7691b7…0a536b4b`; HELLO, ABENDT and OSEJSCB unchanged. Full values in `artifacts/evidence/ose-101/build/sha256.txt` |
+| Generated code | `cc370 -O1 -S src/omvs/omvsexec.c` in the pinned toolchain image | 2026-12-02 | 0 | `ext_load_de`: `N 3,=F'16777215'`, `LCR 3,3`, `O 2,=F'-2147483648'`, `LR 0,3`, `LR 1,2`, `SVC 8` |
+| Host tests (changed) | `python -m unittest tests.host.test_omvsreg tests.host.test_omvs_guest` | 2026-12-02 | 0 | 25 OK |
+| Guest run 7 | `OSE_TASK=OSE-103 DASD_VOLUME=ose-g103-c sh tests/guest/omvs/run.sh` | 2026-12-02 18:24 | 1 | **Not a test result:** MVS wrote `IEA101A` to `mvslog.txt` at 18:24:06, but the harness did not see it within 900 s; the IPL went on at 18:39 after the timeout. No session ran and every check is MISSING. Cause not identified. `ose-101/guest/runs/20261202T182348Z-81/` |
+| Guest run 8 | `OSE_TASK=OSE-103 DASD_VOLUME=ose-g103-d sh tests/guest/omvs/run.sh`, fresh restore of `h009-base-20261127t165549z-1614` under the script's lease | 2026-12-02 18:40 | 0 | **All 44 required checks True** (OSE-101's 29 and OSE-103's 15), clean shutdown, 448 s. `…/runs/20261202T184026Z-974/`: `summary.txt` sha256 `09e0180fbdd286ec63f6afbedd7940e0eb1bd553018fbd1fa46b86556a8fde81`, `run/result.json` sha256 `e0fdf85d4e8add6f813afa826d807f977465fc4719395e1a4851a7f63c212b23` |
+| Host suite | `python -m unittest discover -s tests/host` | 2026-12-02 | 0 | 266 OK, none skipped, 309 s |
+| Repository checks | `python scripts/check_repo.py`; `git diff --check` | 2026-12-02 | 0 | OK |
+| Redaction | files of runs 7 and 8 containing the MVSCE01 or MVSCE02 password | 2026-12-02 | — | 0 and 0 |
+
+Next action: focused independent high-tier re-review of `90ee612..` the rework commit, recorded on `review/OSE-103-r3`, then the human authorized-code review. The disposable volume `ose-g103-d` is kept for it; `ose-g103-c` (run 7) can be removed.
 
 ## Independent review and gate result
 ### Round r2 — 2026-12-02, independent high-tier focused and authorized-code review
