@@ -48,6 +48,7 @@ oc = _load("omvscheck", HERE / "omvscheck.py")
 hello = _load("hello_guest", ROOT / "tests" / "guest" / "hello" / "hello_guest.py")
 
 READY = r"^\s*READY\s*$"
+PROMPT = r"^\s*\$\s*$"          # TSO shows TPUT lines from column 2
 MORE = r"\*\*\*\s*$"
 
 
@@ -146,7 +147,7 @@ def session_admin(s: Tso, dsn, checks, data):
     checks["baseline_clear"] = p is not None and p[0] == 0
 
     # 1: start, prompt, exit; JSCBAUTH clear afterwards
-    scr = call(s, dsn, "OMVS", "omvs-start", r"^\$\s*$")
+    scr = call(s, dsn, "OMVS", "omvs-start", PROMPT)
     banner = "SINGLE-USER LAB ONLY" in scr and "file access available" in scr
     scr = shell_cmd(s, "exit", "omvs-exit", READY)
     checks["start_prompt_exit"] = banner and oc.exit_codes(scr)[-1:] == [0]
@@ -156,12 +157,12 @@ def session_admin(s: Tso, dsn, checks, data):
 
     good = 0
     for i in range(3):
-        call(s, dsn, "OMVS", f"repeat-{i}-start", r"^\$\s*$")
+        call(s, dsn, "OMVS", f"repeat-{i}-start", PROMPT)
         scr = shell_cmd(s, "exit", f"repeat-{i}-exit", READY)
         good += oc.exit_codes(scr)[-1:] == [0] and not re.search(r"ABEND|IKJ56641I|IEA\d+", scr)
     checks["repeat_starts"] = good == 3
 
-    call(s, dsn, "OMVS", "cmds-start", r"^\$\s*$")
+    call(s, dsn, "OMVS", "cmds-start", PROMPT)
     scr = shell_cmd(s, "frobnicate", "cmd-unknown", r"frobnicate: command not found")
     checks["unknown_command"] = True
     scr = shell_cmd(s, "exit abc", "cmd-badexit", r"exit: operand must be a number")
@@ -172,7 +173,7 @@ def session_admin(s: Tso, dsn, checks, data):
     checks["exit_code_7"] = oc.exit_codes(scr)[-1:] == [7]
 
     # test build: echo, state, authorization held then cleared
-    call(s, dsn, "OMVST", "hooks-start", r"^\$\s*$")
+    call(s, dsn, "OMVST", "hooks-start", PROMPT)
     scr = shell_cmd(s, "_echo Mixed Case  text", "hook-echo", r"OMVST ECHO len=")
     data["echo"] = oc.ECHO.findall(scr)
     scr = shell_cmd(s, "_auth", "hook-auth", r"OMVST AUTH-ENDED")
@@ -183,7 +184,7 @@ def session_admin(s: Tso, dsn, checks, data):
     scr = shell_cmd(s, "exit", "hooks-exit", READY)
 
     # 2/2a: attention
-    call(s, dsn, "OMVST", "attn-start", r"^\$\s*$")
+    call(s, dsn, "OMVST", "attn-start", PROMPT)
     time.sleep(1)
     s.t.do("PA(1)")
     scr = s.wait(r"omvs: attention", "attn-message", timeout=45, fail=False) or ""
@@ -195,7 +196,7 @@ def session_admin(s: Tso, dsn, checks, data):
     checks["attention_clear"] = p is not None and p[0] == 0
 
     # 2/2a: ABEND inside the shell's recovery
-    call(s, dsn, "OMVST", "abend-start", r"^\$\s*$")
+    call(s, dsn, "OMVST", "abend-start", PROMPT)
     scr = shell_cmd(s, "_abend", "abend", READY, timeout=60)
     m = oc.RECOVERED.search(scr)
     data["abend_recovered"] = m.groups() if m else None
@@ -206,7 +207,7 @@ def session_admin(s: Tso, dsn, checks, data):
     checks["abend_recovered_clear"] = p is not None and p[0] == 0
 
     # 2a: ABEND that bypasses the shell's recovery (measured, either result recorded)
-    call(s, dsn, "OMVST", "abendx-start", r"^\$\s*$")
+    call(s, dsn, "OMVST", "abendx-start", PROMPT)
     scr = shell_cmd(s, "_abendx", "abendx", READY, timeout=90)
     st = oc.states(scr)
     data["abendx_states"] = st
@@ -216,7 +217,7 @@ def session_admin(s: Tso, dsn, checks, data):
     p = probe(s, dsn, "after-unrecovered-abend")
     data["probe_after_unrecovered_abend"] = p          # the open lab risk: recorded, not required
     # whatever was left, the next shell start must clear it
-    call(s, dsn, "OMVS", "clear-start", r"^\$\s*$")
+    call(s, dsn, "OMVS", "clear-start", PROMPT)
     shell_cmd(s, "exit", "clear-exit", READY)
     p = probe(s, dsn, "after-next-start")
     data["probe_after_next_start"] = p
@@ -226,11 +227,11 @@ def session_admin(s: Tso, dsn, checks, data):
 def session_user(s: Tso, dsn, checks, data):
     p = probe(s, dsn, "u-baseline")
     data["u_probe_baseline"] = p
-    scr = call(s, dsn, "OMVS", "u-omvs-start", r"^\$\s*$")
+    scr = call(s, dsn, "OMVS", "u-omvs-start", PROMPT)
     checks["mvsce02_refused_message"] = "file access refused" in scr and "no SVC 244 grant" in scr
     scr = shell_cmd(s, "exit", "u-omvs-exit", READY)
     no_abend = not re.search(r"ABEND|IKJ56641I", scr)
-    call(s, dsn, "OMVST", "u-hooks-start", r"^\$\s*$")
+    call(s, dsn, "OMVST", "u-hooks-start", PROMPT)
     scr = shell_cmd(s, "_auth", "u-hook-auth", r"OMVST AUTH-ENDED")
     st = oc.states(scr)
     data["u_auth_states"] = st

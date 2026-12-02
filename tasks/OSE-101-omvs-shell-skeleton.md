@@ -1,5 +1,5 @@
 # OSE-101 — OMVS shell skeleton: start, prompt, exit (single-user lab)
-Status: CLAIMED (2026-12-02; single-user lab only)
+Status: IMPLEMENTED (2026-12-02; single-user lab only; independent high-tier and human review required)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-010 (human M0b acceptance); ADR 0009
 Owner: coordinator
@@ -38,11 +38,96 @@ Non-goals (all M1 cards): multi-user use or claims, new SVCs or other authorized
 - The shell would need to stay authorized while running user code → record it; it is the exposure ADR 0009 accepts for the lab, and it needs explicit human confirmation before the first guest run.
 
 ## Handoff
-- Changed files / commits:
-- Commands run, RC, evidence paths:
-- Tests not run and why:
-- Decisions / ADRs:
-- Known defects / blockers:
-- Next action:
-- Usage/cost if available:
+- **Changed files / commits** (baseline `b9d75d7`):
+  - `src/omvs/`:
+    - `omvs.c` is the shell;
+    - `omvsterm.c` is the terminal adapter (TPUT/TGET as SVC 93, STAX attention exit as SVC 96);
+    - `omvsauth.c` handles the SVC 244 lifetime and the JSCBAUTH read;
+    - `omvsline.c` classifies lines;
+    - `osejscb.c` is the read-only probe;
+    - `omvs.h` is the shared header.
+  - `tests/guest/omvs/`: `build.sh`, `deploy.jcl`, `omvs_guest.py` (driver), `omvscheck.py` (checks and verdict), `run.sh`.
+  - `tests/host/test_omvs_guest.py`: 10 tests.
+  - This card, `docs/status.md`, `tasks/usage.jsonl`.
+- **Design, with sources** (each file's header cites its pinned lines):
+  - **TPUT/TGET** are issued as SVC 93 with the registers the macros build (maclib370 `e85286a7`):
+    - TGET option byte X'80' (EDIT,WAIT), TPUT X'00';
+    - the input length comes back in R1, as MVP EZASMI uses it.
+  - **STAX** gets the 20-byte list of `STAX.macro` `.LROUT`. The exit reads the user parameter at +8 of its list (MVP AUPGM:931; IKJTAXE `TAXEUSER`) and only sets a flag. The shell acts on it after TGET.
+  - **The exit routine sits inside `attn_on()`**, addressed by an `=A()` literal, the way libc370 places try()'s `RETRY` (`@@@try.c:57, 141-142`). The listing is in `artifacts/evidence/ose-101/build/omvsterm.lst`.
+  - **Authorization:**
+    - RAKF SVC 244 is called directly (R0 = 0; R1 = 1 to set, 0 to clear; rakf `941b07dc` RAK0001.jcl).
+    - `auth_end()` clears whenever the bit is set and runs on every way out of `main()`: exit, attention, and the recovery path (libc370 `try()` ESTAE).
+    - The skeleton holds authorization only at start, to check whether the user has the grant, and in the test hooks. OSE-102 adds the UFSD use.
+    - **Accident limit only; the ADMIN user can set the bit at will (ADR 0009).**
+  - **Invocation is `CALL '<hlq>.OSE.LOAD(OMVS)'`**, not the bare command name `OMVS`. Installing the name needs a link-list or logon-procedure change, which is a human decision (escalation trigger: no RAKF, profile or upstream change was made). The name itself was cleared by OSE-011.
+  - **Two builds:**
+    - `OMVS` has no test hooks: `_jscb` is "command not found", as observed.
+    - `OMVST` (`-DOMVS_TEST_HOOKS`) has `_jscb`, `_auth`, `_abend`, `_abendx` and `_echo`, and is for guest tests only.
+- **Commands run, RC, evidence paths:**
+
+| What | Command | Date (UTC) | RC | Result / evidence |
+|---|---|---|---|---|
+| Build | `sh tests/guest/omvs/build.sh` | 2026-12-02 | 0 | No compiler or assembler warnings after renaming three externals that collided at 8 characters (`TERM@ATT`). sha256: OMVS `9f36b117…bb563d15`, OMVST `ddeb1da1…67f991cc6`, OSEJSCB `95a5e8ba…67091605f`, OSELOAD.xmit `cb58e083…f0a99cd` (3 members). `artifacts/evidence/ose-101/build/` |
+| Guest run 1 | `DASD_VOLUME=ose-g101-a sh tests/guest/omvs/run.sh` | 2026-12-02 05:36 | 1 | The harness's prompt pattern did not allow TSO's leading blank (`^\$` against ` $`). Deploy, baseline probe and both banners worked, including MVSCE02's refusal text. `…/runs/20261202T053630Z-17502/` |
+| Guest run 2, after the pattern fix only (no source change) | same | 2026-12-02 05:44 | 0 | All 21 required checks True; clean shutdown; 226 s. `…/runs/20261202T054436Z-20021/`: `summary.txt` sha256 `edd83909…bf67b0afb`, `run/result.json` sha256 `c951310b…ae870f75` |
+| Host suite | `python -m unittest discover -s tests/host` | 2026-12-02 | 0 | 251 tests OK (241 before + 10 new), 419 s |
+| Repository checks | `python scripts/check_repo.py`; `git diff --check` | 2026-12-02 | 0 | OK |
+| Redaction | count of either guest password in both run directories | 2026-12-02 | — | 0 and 0 (counts only) |
+
+- **Acceptance results** (run 2; screens `a-*.txt` for MVSCE01 and `b-*.txt` for MVSCE02, `result.json`):
+  1. **Start, prompt, exit, repeated starts: PASS.**
+     - The banner and "SINGLE-USER LAB ONLY" appear, then the prompt, then `exit` returns to READY with "omvs: exit 0".
+     - Five more starts behaved the same (three plain, one with commands, one at the end).
+     - `exit 7`, an unknown command and `exit abc` give the expected messages.
+     - **Limit:** "no task, ENQ or storage left behind" is shown only by every later start working and by no ABEND or IEA/IEF error on the screens or the console during the sessions. Storage and ENQs were **not measured directly**.
+  2. **Attention and forced error: PASS.**
+     - PA1 at the prompt: TGET returned **rc 8** (observed), then "omvs: attention (TGET rc=8) - leaving the shell", exit 130, READY.
+     - `_abend` (U3901 inside `try()`): "omvs: recovered from ABEND S000 U3901 - authorization cleared", exit 134, READY.
+  - **2a. JSCBAUTH bit, read by `OSEJSCB` at READY:**
+
+| Case | In the shell | At READY after |
+|---|---|---|
+| before any shell (baseline) | — | 0 (TESTAUTH 4) |
+| after `exit` | — | 0 |
+| `_auth` | 1 while held, 0 after | — |
+| after attention | END line 0 | 0 |
+| after recovered ABEND U3901 | 1 before the ABEND, 0 at END | 0 |
+| during an external command | n/a: no external commands until OSE-103 | — |
+| after an ABEND with no shell recovery (`_abendx`) | 1 just before; TSO showed `OMVST ENDED DUE TO ERROR+` | **0** |
+| next `OMVS` start and exit after that | — | 0 |
+
+  - **The unrecovered case was observed once.**
+    - The bit was clear at the next READY, but what cleared it is **not identified**. It could be the TMP's handling of the abended command, or RTM; that is a hypothesis.
+    - The abend code was not displayed (only the `+` second-level marker), so U3902 is inferred from the code, not observed.
+    - This does **not** close identity audit UD-3 in general: an ABEND of the TMP itself and other paths are untested. The card's open lab risk is reduced to "observed cleared in one TMP path, mechanism unknown".
+    - Whatever the cause, the shell's own start-and-exit clears any bit it finds set (`auth_end()` runs when the bit is set).
+  3. **MVSCE02: PASS.**
+     - "omvs: file access refused: this user has no SVC 244 grant." plus the ADMIN note; no ABEND.
+     - `_auth` in OMVST: begin rc=1, JSCBAUTH 0 and TESTAUTH 4 throughout. The probe after it reads 0.
+     - The refused SVC 244 RACHECK wrote **no** console message (0 lines naming SVC244).
+  4. **Repository checks and host suite: PASS** (above).
+- **Other observations:**
+  - **TGET EDIT keeps case and inner blanks:** `_echo Mixed Case  text` came back with length 22 and unchanged (observed).
+  - **Encoding:** the `[` and `]` that cc370 compiled into the `_echo` format string were displayed as `Ý` and `¨` on the 3270, so the compiler's code points for brackets differ from the terminal code page.
+    - This is observed on the screen. Which code pages are involved is a hypothesis (for example IBM-1047 against CP037).
+    - It matters for spec §3.3 and the OSE-102/104 byte handling. The harness's `_echo` regex therefore did not match (`data.echo` is empty). It is not a required check, and the harness was left as it ran.
+- **Tests not run and why:**
+  - JSCBAUTH "while an external command runs": there are no external commands until OSE-103, which must repeat this row.
+  - Direct storage or ENQ measurement: no tool for it in the harness; see the limit under acceptance 1.
+  - A full-screen terminal and TGET ASIS: not in scope (OSE-011 A-5 keeps line mode first).
+- **Decisions / ADRs:** none new.
+  - Invoking through `CALL` rather than the bare command name is recorded above for the human.
+  - No escalation trigger fired:
+    - no new authorized code or SVC (the shell only calls the existing RAKF SVC 244, as libc370 `__autask` does);
+    - no profile, RAKF or upstream change;
+    - the shell never stays authorized while running user code.
+- **Known defects / blockers:**
+  - The `_echo` bracket mismatch above, in the test build only.
+  - The unrecovered-ABEND mechanism is not identified.
+- **Next action:**
+  - Independent high-tier and human review of `b9d75d7..HEAD` (authorized execution context).
+  - The reviewer may rerun `DASD_VOLUME=<new disposable> sh tests/guest/omvs/run.sh` under a lease.
+  - The disposable volume `ose-g101-a` is kept until the review; remove it under a lease afterwards.
+- **Usage/cost if available:** not measured.
 ## Independent review and gate result

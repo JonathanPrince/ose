@@ -56,7 +56,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
-| OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | CLAIMED (2026-12-02) | standard | — |
+| OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | IMPLEMENTED (2026-12-02; review pending) | standard | — |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
@@ -649,3 +649,16 @@ After the review, `ose-g010-a` was removed under an OSE-010-REVIEW lease: `docke
 ## OSE-010 merged — 2026-12-02
 
 `task/OSE-010-m0-gate` (with reviews r1 and r2) merged to `main` as `4a062d4`. M0 is complete; ADRs 0009–0011 Accepted; OSE-101 READY. Not pushed.
+
+## OSE-101 implemented — 2026-12-02
+
+The OMVS shell skeleton is on `task/OSE-101-omvs-shell-skeleton`. It is single-user lab only, and invoked with `CALL '<hlq>.OSE.LOAD(OMVS)'`.
+
+Guest run `20261202T054436Z-20021` on disposable volume `ose-g101-a`, under a lease: all 21 required checks passed and the shutdown was clean.
+- **Attention:** TGET rc 8 observed; the shell exits with 130.
+- **Recovered ABEND:** authorization is cleared and the shell exits with 134.
+- **MVSCE02:** refused, gains no authority, no ABEND.
+- **JSCBAUTH at READY:** 0 after every case, including one unrecovered ABEND. What cleared it there is not identified.
+- **Code page:** `[` and `]` from cc370 show as `Ý` and `¨` on the 3270. This matters for spec §3.3.
+
+The host suite gives 251 OK. Independent high-tier and human review is needed. Nothing is merged or pushed.
