@@ -78,3 +78,19 @@ Branch `task/OSE-104-basic-commands`, main merged in at `93fe13a`.
 - Next action: independent review (the shell sets authorization around new code), then the human. The disposable volume `ose-g104-b` is kept for it; `ose-g104-a` can be removed.
 - Usage/cost: not measured (local only).
 ## Independent review and gate result
+
+### Round r1 — 2026-12-02
+
+**Changes requested.** Reviewed `2510846..d8160c3` on `review/OSE-104-r1`.
+
+- **R104-1 (P2), `src/omvs/omvs.c:384`: the shell can return to READY without proving that its active UFSD session was closed.** `fs_close()` silently does nothing when `auth_begin()` fails and ignores the result of `try(do_term, 0)`. It does not check `ose_fs_active()` afterwards. The caller then runs `finish()` and returns normally. Although the normal `ose_fs_term()` path clears `g_ufs`, either failure path can leave the session active; the later `atexit` call occurs after `finish()` has cleared authorization. This contradicts the unconditional handoff claim at line 49 and leaves the already documented UFSD session-exhaustion risk open. Fail closed instead of returning to READY unless an active session was terminated and is proven inactive, and add regressions for authorization-acquisition failure and an ABEND during termination.
+
+The requested focus checks otherwise passed:
+
+- `run_builtin()` obtains authorization immediately before each file built-in, executes it inside `try()`, and clears/checks authorization immediately afterwards. Non-file built-ins do not enter the window, and a denied grant never calls the file layer.
+- The environment ABI matches pinned libc370 `fcde4e88`: `omvsexec.c` puts PARM in word 1 and the environment pointer with the X'80' list terminator in word 2; `__start()` retains the two words and one-based `arrayget(..., 2)` returns the block. The shell constructs the block from validated names, `ose_envwalk()` bounds and pre-validates the whole block before callbacks, and the command imports copies into its own libc environment.
+- A fresh production build reproduced OMVS sha256 `f048a753b8d114d503c56502eed0ab35f1d0afc2f296ee046ccd79f66f9c32cd`. Independent ASCII and EBCDIC scans found none of `_mkfile`, `_mkbin`, `_sha`, `_putfail`, `_rc`, `/bin/envt`, `OMVST MKBIN`, `OMVST H=`, `_swap`, `_preload`, `_abend`, `_auth` or `_clearfail` in OMVS.
+- Independent leased guest run `20261202T215445Z-644` on fresh volume `ose-review-104-r1` passed all 58 required checks (all 14 OSE-104 checks), RC 0, clean shutdown, 625 s; 242 exported files verified. `summary.txt` sha256 `8f7ffef9eced0d6c1c514ce47d37573d2f7fb21cf4ba00143524a8e9b83eb605`; `run/result.json` sha256 `0e4b5ca44e5d306ee705f972c03d2ed581dd6122f39f83dfa75983924614f785`.
+- `python -I -m unittest discover -s tests/host`: 297 OK, RC 0, 360.6 s. `python scripts/check_repo.py` and `git diff --check 2510846..d8160c3`: RC 0. No password value was added in the range.
+
+The first guest command stopped during the build before guest mutation because Docker Desktop could not traverse the review worktree's source-cache junction. Replacing only that ignored review artifact with a physical copy made the independent retry pass. Both `ose-g104-b` and `ose-review-104-r1` are stopped and retained for focused re-review. No merge or push; human review of the authorization-bearing code remains required after R104-1 closes.

@@ -814,3 +814,7 @@ Built-ins on `task/OSE-104-basic-commands`: `echo`, `pwd`, `cd`, `ls`, `cat`, `c
 - **Guest run `20261202T205730Z-1773`** on `ose-g104-b`: 58/58 required checks, clean shutdown; `cp` of 70,000 bytes with every byte value: same sha256 both sides. Run 1 failed on harness errors only (fixed). Host suite: 297 OK, none skipped, 323 s.
 
 For the human: confirm `export`/`unset` as the way the shell sets variables. Independent review next. Nothing merged or pushed.
+
+## OSE-104 independent review r1 — 2026-12-02
+
+Reviewed `2510846..d8160c3` on `review/OSE-104-r1`: **changes requested, R104-1/P2**. The built-in authorization window and environment ABI match the implementation claims, the production OMVS contains no test markers, and an independent fresh leased guest run (`20261202T215445Z-644`) passed all 58 required checks with a clean shutdown. Full host suite: 297 OK; repository/range checks passed. `fs_close()` nevertheless ignores failure to obtain authorization and an ABEND from `ose_fs_term()`, does not prove `ose_fs_active()==0`, and then permits normal return to READY. Make active-session termination fail closed and cover both failure paths. Author and reviewer volumes are stopped and retained for re-review. No merge or push; human review remains required after technical closure.
