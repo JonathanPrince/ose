@@ -1,5 +1,5 @@
 # OSE-103 — External commands: path-to-module registry and LINK (single-user lab)
-Status: IMPLEMENTED (r2 rework 2026-12-02; single-user lab only; independent high-tier re-review, then human authorized-code review)
+Status: VERIFIED (r3 independent high-tier review 2026-12-02; single-user lab only; human authorized-code review pending)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-101
 Owner: coordinator
@@ -148,6 +148,18 @@ Review record `90ee612` fast-forwarded into the task branch; the rework is in th
 Next action: focused independent high-tier re-review of `90ee612..` the rework commit, recorded on `review/OSE-103-r3`, then the human authorized-code review. The disposable volume `ose-g103-d` is kept for it; `ose-g103-c` (run 7) can be removed.
 
 ## Independent review and gate result
+### Round r3 — 2026-12-02, independent high-tier focused re-review
+
+Reviewed `90ee612..88f516f` on `review/OSE-103-r3`: **VERIFIED; R103-1 is closed for the stated single-user lab boundary.** No new finding.
+
+`ext_bldl()` requests `sizeof(DE76)` (76 bytes), copies the full entry and proceeds only when `Z == DE_PRIVATE` (0). `ext_load_de()` matches the pinned MVS 3.8j `LOAD.macro`: the 24-bit directory-entry address is negated into R0; the 24-bit DCB address is ORed with `X'80000000'` in R1 for the return-code option; SVC 8 is issued and nonzero R15 is treated as failure. Independent `cc370 -O1 -S` output contains `N`, `LCR`, `O ... -2147483648`, `LR 0`, `LR 1`, `SVC 8` in that order. The production command path calls `ext_load_de`, never `ext_load`/`__loadx` by name.
+
+The `_swap` state, entry substitution and command are all inside `OMVS_TEST_HOOKS`; the build compiles OMVS without that define and OMVST with it. An independent byte scan found no `_swap`, `OMVST SWAP`, `g_swap_for`, `g_swap_from` or `ext_test_swap` text in OMVS, while `_swap` and `OMVST SWAP` are present in OMVST.
+
+Independent `OSE_TASK=OSE-103 DASD_VOLUME=ose-review-103-r3 sh tests/guest/omvs/run.sh` RC 0 under its lease, fresh restore, run `20261202T192755Z-2063`: all 44 required checks True and clean shutdown in 447 s. `x_load_bound_to_entry` passed: after swapping HELLO's directory data to OSEJSCB's, `hello 63` ran OSEJSCB (RC 0, no HELLO output); the next `hello 64` ran HELLO and `_jpa HELLO` found no retained copy. This is adequate target evidence that the fetch follows the supplied entry. The claim remains correctly limited against an ADMIN changing/compressing the library between BLDL and LOAD and another task racing a same-name load.
+
+Rebuilt hashes match the author: OMVS `5336361bb5aa29b82e124c2b8308a9fa3442069a7f40609580b2b07e08fe582f`, OMVST `292cec4bf8ff890c76015d5941370c6444e489ac8760608e0b65d432b5d78671`, OSELOAD.xmit `6f7691b727eaef30529f76cb9c0d8979a83f43ad85b41cd4f36367130a536b4b`. Evidence `artifacts/evidence/ose-101/guest/runs/20261202T192755Z-2063/`; `summary.txt` SHA-256 `8a2b8a173ac5513aa54092c418d0dca8003118ec52fbb4c3775b8e5e4d7a78fe`, `run/result.json` SHA-256 `7434c8e9c696b1010715436c3dd36af35514414fa22919ef89d3c6cb719e7699`. Focused host tests RC 0, 25 OK. Full host suite RC 0, 266 OK in 336.097 s; output `artifacts/evidence/review-ose-103-r3-host.txt`, SHA-256 `fa3c04f85f0751e5192eabfa36d0b8ff7f4eed3b326693a68a65b026aa55e8cd`. `python scripts/check_repo.py`, `git diff --check 90ee612..88f516f` and changed-file password-value scan passed. The first run command stopped before guest mutation because the isolated worktree lacked its ignored toolchain copy; after installing the existing pinned local artifacts, the single guest attempt above passed. No profile change, merge or push. Human authorized-code review remains required.
+
 ### Round r2 — 2026-12-02, independent high-tier focused and authorized-code review
 
 Reviewed `abcf0f1..4dde78e` on `review/OSE-103-r2`: **changes requested**. R103-2 is closed by the human's explicit argv-only goal amendment and the named OSE-104 environment acceptance item. R103-1 is narrowed but remains open. The new preflight detects a same-name CDE in this task or the job-step task; the independent guest deliberately preloaded HELLO and confirmed refusal, then unloaded it and ran HELLO. The `LOAD` return EPA and a `CDJPA` CDE with matching `CDENTPT` establish that the returned entry is a JPA copy, but `IHACDE` contains no source-library identity. The BLDL and LOAD are separate calls by name. The pinned `LOAD.macro` establishes the `EPLOC` and DCB operands, but does not state the target's search precedence. Target MVS 3.8j provenance has therefore not been independently established by the pinned references or the current collision test.

@@ -58,7 +58,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
-| OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | IMPLEMENTED (r2 rework: LOAD bound to the BLDL directory entry, proved on the guest by an entry swap; re-review pending, then human authorized-code review) | standard → high and human | coordinator |
+| OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | VERIFIED (r3; human authorized-code review pending) | standard → high and human | coordinator |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | BACKLOG (after OSE-101..104 verified) | standard | — |
 
@@ -760,3 +760,7 @@ The author and reviewer disposable volumes were removed under separate leases an
 - **Guest run `20261202T184026Z-974`** on `ose-g103-d`: 44/44 required checks, clean shutdown. Run 7 (`20261202T182348Z-81`) did not test anything: the harness missed `IEA101A` and timed out at IPL; cause not identified. Host suite: 266 OK, none skipped, 309 s.
 
 Re-review, then human authorized-code review. Nothing merged or pushed.
+
+## OSE-103 independent review r3 — 2026-12-02
+
+Focused `90ee612..88f516f` on `review/OSE-103-r3`: **VERIFIED; R103-1 closed for the stated single-user lab boundary.** `ext_load_de` matches the pinned `LOAD.macro`; BLDL requests the full 76-byte entry and requires private-library Z=0. The swap implementation is guarded by `OMVS_TEST_HOOKS`, and the rebuilt production OMVS contains no swap command or message. Independent fresh leased guest run `20261202T192755Z-2063` passed all 44 checks, including `x_load_bound_to_entry`, and shut down cleanly in 447 s; rebuilt hashes match the author. Full host suite: 266 OK; focused host tests: 25 OK; repository/range checks and changed-file password-value scan passed. The ADMIN library-change and concurrent same-name-load limits remain explicit. No profile change, merge or push. Human authorized-code review remains pending; exact hashes are in the card.
