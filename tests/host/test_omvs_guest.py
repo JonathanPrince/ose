@@ -155,5 +155,77 @@ class TestExternalCommands(unittest.TestCase):
         self.assertTrue(set(og.REFUSED).isdisjoint({"hello", "/bin/hello", "osejscb", "abendt", "br14"}))
 
 
+class _FakeT:
+    def __init__(self, screens):
+        self.screens, self.i = screens, 0
+
+    def do(self, action):
+        if action == "Enter()" and self.i < len(self.screens) - 1:
+            self.i += 1
+        return True, ""
+
+    def screen(self):
+        return self.screens[self.i]
+
+
+class _FakeS:
+    def __init__(self, screens):
+        self.t = _FakeT(screens)
+        self.sent, self.snaps = [], []
+
+    def send(self, text):
+        self.sent.append(text)
+        if self.t.i < len(self.t.screens) - 1:
+            self.t.i += 1
+
+    def snap(self, label):
+        self.snaps.append(label)
+
+
+class TestBuiltinSteps(unittest.TestCase):
+    """OSE-104: reading a command's output from the 3270 screen."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("omvs_guest", ROOT / "tests" / "guest" / "omvs" / "omvs_guest.py")
+        self.og = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.og)
+        self.og.time.sleep = lambda *_: None
+
+    def test_output_between_command_and_prompt(self):
+        old = "ls\n old\n $\n"                               # an earlier ls on the same screen
+        scr = old + "ls\n f1\n b1\n $\n" + "\n" * 5
+        s = _FakeS([old, scr])
+        self.assertEqual(self.og.cmd_lines(s, "ls", "x"), ["f1", "b1"])
+        self.assertEqual(s.sent, ["ls"])
+
+    def test_more_screens_are_joined(self):
+        p1 = "cat f1\n line 1\n line 2\n ***\n"
+        p2 = " line 3\n $\n"
+        s = _FakeS(["$\n", p1, p2])
+        self.assertEqual(self.og.cmd_lines(s, "cat f1", "x"), ["line 1", "line 2", "line 3"])
+
+    def test_command_shown_again_after_more(self):
+        """Guest run 20261202T204430Z-492: after a *** page TSO showed the typed
+        line again as ' cat nofile'; it is not output."""
+        full = "\n".join(["x"] * 20) + "\ncat nofile\n ***\n"
+        again = " cat nofile\n cat: nofile: No such file or directory\n $\n"
+        s = _FakeS(["$\n", full, again])
+        self.assertEqual(self.og.cmd_lines(s, "cat nofile", "x"), ["cat: nofile: No such file or directory"])
+
+    def test_double_quotes_escaped_for_s3270(self):
+        s = _FakeS(["$\n", 'echo "c"\n c\n $\n'])
+        self.assertEqual(self.og.cmd_lines(s, 'echo "c"', "x"), ["c"])
+        self.assertEqual(s.sent, ['echo \\"c\\"'])
+
+    def test_no_output_and_rc(self):
+        s = _FakeS(["$\n", "cd /tmp\n $\n", "cd /tmp\n $\n_rc\n OMVST RC=0\n $\n"])
+        self.assertEqual(self.og.run_rc(s, "cd /tmp", "x"), ([], 0))
+
+    def test_required_covers_ose104(self):
+        items = {v for k, v in oc.REQUIRED.items() if k.startswith("c_")}
+        for acc in ("104-1", "104-2", "104-4"):
+            self.assertIn(acc, items)
+
+
 if __name__ == "__main__":
     unittest.main()

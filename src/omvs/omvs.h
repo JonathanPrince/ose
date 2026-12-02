@@ -58,13 +58,49 @@ typedef struct {
 } EXTRES;
 void *ext_library_dcb(void);                /* TCBJLB: the CALLed library, or 0   */
 int  ext_in_library(const char *member, void *dcb); /* BLDL: 1 in that library, 0 not, -1 error */
-int  ext_run(const char *member, void *dcb, const char *args, EXTRES *res); /* returns res->refused */
+/* env: an OSE environment block (src/cmds/oseenv.h) passed as word 2 of the
+** R1 list, or 0 for a one-word list (OSE-104 acceptance 4) */
+int  ext_run(const char *member, void *dcb, const char *args, const void *env, EXTRES *res); /* returns res->refused */
 /* test hooks and diagnostics: the job pack area CDE of member (where: 1 this
 ** task, 2 job step task), and LOAD of member from dcb, kept loaded */
 void *ext_jpa_find(const char *member, int *where);
 void *ext_load(const char *member, void *dcb, unsigned *load_code); /* by name: test hooks only */
 #ifdef OMVS_TEST_HOOKS
 int  ext_test_swap(const char *a, const char *b); /* _swap: next A runs with B's directory entry data */
+#endif
+
+/* ---- omvsargs.c (no MVS dependency): words of a built-in's line, OSE-104 */
+#define SH_ARGS_MAX 32
+#define SH_SPLIT_QUOTE   (-1)               /* a quote is not closed       */
+#define SH_SPLIT_TOOMANY (-2)               /* more than max words         */
+int  sh_split(char *line, char **argv, int max); /* in place; argc or SH_SPLIT_* */
+
+/* ---- omvsenv.c (no MVS dependency): the shell's variables, OSE-104 */
+#define SH_ENV_MAX       32                 /* variables                   */
+#define SH_ENV_VALUE_MAX 200                /* characters of a value       */
+#define SH_ENV_EINVAL    (-1)               /* not a valid name            */
+#define SH_ENV_ETOOLONG  (-2)               /* value too long              */
+#define SH_ENV_EFULL     (-3)               /* SH_ENV_MAX reached          */
+int  sh_env_valid(const char *name);
+int  sh_env_set(const char *name, const char *value);   /* 0 or SH_ENV_E*  */
+const char *sh_env_get(const char *name);               /* value or 0      */
+int  sh_env_unset(const char *name);                    /* 0 or SH_ENV_EINVAL */
+int  sh_env_count(void);
+const char *sh_env_entry(int i, const char **value);    /* name or 0       */
+void sh_env_reset(void);
+int  sh_env_block(void *buf, unsigned size);   /* OSE block (oseenv.h): its length, or -1 */
+
+/* ---- omvscmd.c: the built-in commands, OSE-104 */
+int  cmd_out(const char *text);             /* one terminal line; 0 or TPUT RC */
+const void *cmd_find(const char *name);     /* the built-in, or 0          */
+int  cmd_files(const void *b);              /* 1: runs in the SVC 244 window */
+const char *cmd_name(const void *b);
+int  cmd_call(const void *b, int argc, char **argv); /* its exit status */
+#ifdef OMVS_TEST_HOOKS
+void cmd_test_putfail(void);                /* _putfail: the next cmd_out fails */
+int  th_mkfile(int argc, char **argv);      /* tests/guest/omvs/omvsth.c   */
+int  th_mkbin(int argc, char **argv);
+int  th_sha(int argc, char **argv);
 #endif
 
 /* ---- omvsline.c (no MVS dependency) */
