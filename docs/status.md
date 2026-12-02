@@ -56,7 +56,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
-| OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | IMPLEMENTED (r2 rework done; high-tier re-review and human review pending) | standard | — |
+| OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | REVIEW (independent r3 VERIFIED for single-user lab; human authorized-code and narrowed acceptance-1 decisions pending) | standard → high review | — |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
@@ -702,3 +702,11 @@ Reading the TSB's STAX count was tried and dropped: the TSB is fetch-protected (
 Final guest run `20261202T104953Z-33073` on disposable volume `ose-g101-c`, under a lease: all 29 required checks passed and the shutdown was clean.
 
 Host suite: 256 OK. Re-review and human review are next. Nothing is merged or pushed.
+
+## OSE-101 independent review r3 — 2026-12-02
+
+Focused `fa9b286..f25909c` on `review/OSE-101-r3`: **VERIFIED at the independent technical tier for the single-user lab scope; no new actionable findings.** R101-2 is closed for the executable STAX target: the exit now points to resident CVTBRET, and a deliberately queued exit followed by U3904 and PA1 at READY passed. R101-5 is closed at the amended measurement scope: the resource verdict compares task count, FREEK and TOTALK against the pre-shell baseline. R101-6 is closed: a simulated STAX installation failure refuses startup. The card records pinned-source checks, criteria replay, and the authorized-code review.
+
+Human review remains for the ADMIN/SVC 244 authorized context and acceptance-1 wording. The residual STAX parameter-list lifetime question is explicit: a passed PA1 after U3904 does not prove that every real failed-cancel/ABEND timing avoids dereferencing the parameter list in the CALLed module. No security or multi-user approval is claimed.
+
+`python scripts/check_repo.py` and `git diff --check fa9b286..f25909c` RC 0; host suite RC 0, 256 OK and 13 skipped. First independent guest attempt on fresh leased `ose-review-101-r3` failed at IPL startup without reaching OMVS checks; the sequential fresh-restore retry passed all 29 required checks, clean shutdown, 278 s. Evidence run `20261202T122934Z-38113`, `summary.txt` SHA-256 `9b5cef0c…5926c86f3`. The failed run `20261202T120601Z-35708` is retained. Author volume `ose-g101-c` and reviewer volume were removed under separate leases and verified absent. No profile change, merge or push.
