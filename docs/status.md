@@ -56,7 +56,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
-| OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | IMPLEMENTED (r1 rework done; high-tier re-review and human review pending) | standard | — |
+| OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | REVIEW (r2 changes requested; high-tier and human review) | standard | — |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
@@ -683,3 +683,9 @@ Guest run `20261202T074729Z-25192` on the new disposable volume `ose-g101-b`, un
 - **LOGOFF remedy:** a new logon reads 0.
 
 Host suite: 255 OK. Re-review and human review are next. Nothing is merged or pushed.
+
+## OSE-101 independent review r2 — 2026-12-02
+
+Focused `84786c3..5f3e611` and authorized-code fix `edbf502..d8fa025` on `review/OSE-101-r2`: **changes requested**. R101-1's SVC 244 clear postcondition and R101-4's OSE-103 test transfer are closed. R101-2 remains: `_staxfail` cancels the real exit before faking a nonzero RC, while the actual failed-cancel path ABENDs without showing that a queued exit is gone. R101-5/P2: the resource verdict omits the pre-shell FREEK baseline and its largest-free-block measure cannot prove no retained storage. R101-6/P2: failed STAX installation prints a warning and continues into the prompt. See the card for source citations and the local criteria replay.
+
+Independent guest run `20261202T101152Z-27867` on fresh leased `ose-review-101-r2`: all 27 checks True, clean shutdown, 264 s; TASKS 4 and FREEK 7924 KiB at every probe, rebuilt payload hashes matching the author, `summary.txt` SHA-256 `46f1eb46…807ac28cf`. Host suite RC 0: 255 OK, 13 skipped. `check_repo.py` and both range diff checks RC 0. No profile change, real RACHECK-denial or STAX-cancel-failure injection, merge or push. After review, `ose-g101-b` and `ose-review-101-r2` were removed under separate leases and verified absent. Human authorized-context review remains required after rework.
