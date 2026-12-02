@@ -12,7 +12,9 @@ Guest resources: lease required (disposable images)
 Baseline commit:
 
 ## Goal and non-goals
-Goal: the built-in commands `echo, pwd, cd`, and the external commands `ls, cat, cp, mkdir, rm` installed through the OSE-103 registry, on the OSE-102 file layer, with POSIX-like exit codes and messages.
+Goal: the built-in commands `echo, pwd, cd, ls, cat, cp, mkdir, rm`, on the OSE-102 file layer, with POSIX-like exit codes and messages. *[Revised 2026-12-02 (human decision): `ls, cat, cp, mkdir, rm` are built-ins, not external commands through the OSE-103 registry.]*
+
+**Access rule (human decision 2026-12-02):** what these commands may do to a file or directory is governed by filesystem permissions on the object itself, not by whether a command runs inside or outside the shell. **Today's limit:** UFSD 1.5.2 enforces no per-object permissions, only a per-mount write check (OSE-005 G-3, rated M3). So in this single-user lab the built-ins act with the shell's authorization (SVC 244 around the file calls, ADR 0009), and the ADMIN lab user can reach every object. Per-object enforcement belongs to the trusted entry (ADR 0011, OSE-017), not to this card. The built-ins must not add an access check of their own that pretends to be that enforcement.
 
 Non-goals (all M1 cards): multi-user use or claims, new SVCs or other authorized code (spec §3.2), fork, network access, upstream patches. Every artefact is labelled "single-user lab only" (ADR 0009).
 
@@ -28,7 +30,7 @@ Non-goals (all M1 cards): multi-user use or claims, new SVCs or other authorized
 3. Repository checks and the host suite pass.
 4. The shell passes its environment to external commands: a variable the shell sets is visible to an external command through `getenv`, and a command cannot change the shell's environment. *[Added 2026-12-02: moved from OSE-103's goal (review R103-2), human decision. A LINKed or called libc370 C module reads its environment from the `SYSENV` DD (libc370 `docs/startup.md:56-60`), so this needs a mechanism; it is not there yet.]*
 
-**Open design question (recorded 2026-12-02, for the human before this card starts):** `ls`, `cat`, `cp`, `mkdir` and `rm` are planned as external commands on the OSE-102 layer, and libufs requires an authorized caller (OSE-005 U-1.4). OSE-103 acceptance 6 requires that every external command runs with JSCBAUTH clear. As written, these commands could not reach UFSD. Options to decide: make them built-ins, which run in the shell's authorized window as OSE-101 allows; or give them a reviewed way to reach files through the shell. A command that needs authorization of its own is an OSE-103 escalation trigger.
+**Design question, resolved 2026-12-02 (human):** as external commands, `ls`, `cat`, `cp`, `mkdir` and `rm` could not have reached UFSD: libufs needs an authorized caller (OSE-005 U-1.4), and OSE-103 acceptance 6 runs every external command with JSCBAUTH clear. **Decision:** they are built-ins, and access is a matter of filesystem permissions on the objects (see the access rule under Goal). Acceptance 4 still needs an external command, a test-only one that prints `getenv` results. The `src/cmds/` directory in the allowed files may stay unused.
 
 ## Escalation triggers
 - Anything that needs new authorized code, an SVC, an exit, or a change to RAKF profiles or upstream code → stop; human decision.
