@@ -56,7 +56,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
-| OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | REVIEW (independent r3 VERIFIED for single-user lab; human authorized-code and narrowed acceptance-1 decisions pending) | standard → high review | — |
+| OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | VERIFIED (r3; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
@@ -88,6 +88,8 @@ Resolved 2026-11-26:
 - MVP package jobstreams carry `USER=IBMUSER,PASSWORD=SYS1`. Whether the default stays usable after sysgen is unchecked (sysgen-pins P-8). Owner: OSE-007.
 - **Windows `core.autocrlf=true` silently corrupts MVP text packages** in a working tree (sysgen-pins P-9). Clones must use `core.autocrlf=false` and be validated before use (MANIFEST steps 2–3). Owner: OSE-003.
 - The toolchain macros (maclib370) come from TK5, not MVS/CE. Whether libc370 built against them runs correctly on MVS/CE needs a guest run (OSE-004 T-1).
+- **OMVS STAX parameter list may outlive the module (OSE-101, TAXESTAX).** TSO's TAXE keeps the address of OMVS's static 20-byte STAX list (`IKJTAXE.macro:52`). If a real STAX cancel failed, a later attention could in principle make TSO read freed storage. The exit routine is resident CVTBRET, so no freed code can run; one queued-exit test after U3904 was harmless; a real cancel failure was never induced. **Accepted by the human 2026-12-02 as an open single-user lab risk.** Revisit before any multi-user claim or if the STAX list gains buffers or a user parameter. Owner: coordinator (OSE-101 card, "Human decision").
+- **JSCBAUTH after an ABEND the shell does not catch** (OSE-101 acceptance 2a): it read 0 at READY in every run, but the mechanism that clears it is unidentified. Open lab risk.
 
 ## Next actions
 1. Integrate VERIFIED OSE-009 (6f13967 and independent review), including the reviewed lease protocol; then prepare OSE-014 for claim.
@@ -710,3 +712,7 @@ Focused `fa9b286..f25909c` on `review/OSE-101-r3`: **VERIFIED at the independent
 Human review remains for the ADMIN/SVC 244 authorized context and acceptance-1 wording. The residual STAX parameter-list lifetime question is explicit: a passed PA1 after U3904 does not prove that every real failed-cancel/ABEND timing avoids dereferencing the parameter list in the CALLed module. No security or multi-user approval is claimed.
 
 `python scripts/check_repo.py` and `git diff --check fa9b286..f25909c` RC 0; host suite RC 0, 256 OK and 13 skipped. First independent guest attempt on fresh leased `ose-review-101-r3` failed at IPL startup without reaching OMVS checks; the sequential fresh-restore retry passed all 29 required checks, clean shutdown, 278 s. Evidence run `20261202T122934Z-38113`, `summary.txt` SHA-256 `9b5cef0c…5926c86f3`. The failed run `20261202T120601Z-35708` is retained. Author volume `ose-g101-c` and reviewer volume were removed under separate leases and verified absent. No profile change, merge or push.
+
+## OSE-101 human decision — 2026-12-02
+
+The human accepted the r3 result: the SVC 244 authorized context for the single-user lab, the TAXESTAX parameter-list residual as an open lab risk (now under Risks), and the narrowed wording of acceptance 1. Instruction: merge to `main` and push, then start OSE-102 and OSE-103.

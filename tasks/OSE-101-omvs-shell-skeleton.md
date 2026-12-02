@@ -1,5 +1,5 @@
 # OSE-101 — OMVS shell skeleton: start, prompt, exit (single-user lab)
-Status: IMPLEMENTED (r2 rework 2026-12-02; single-user lab only; independent high-tier re-review and human review required)
+Status: VERIFIED (r3 2026-12-02; human accepted the authorized context and the TAXESTAX residual as an open lab risk; single-user lab only)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-010 (human M0b acceptance); ADR 0009
 Owner: coordinator
@@ -26,7 +26,7 @@ Non-goals (all M1 cards): multi-user use or claims, new SVCs or other authorized
 `src/omvs/` (new), its build files, `tests/host/` for host-testable parts, `tests/guest/omvs/`, this card, `docs/status.md`, `tasks/usage.jsonl`.
 
 ## Acceptance tests (commands and expected outcomes)
-1. Guest test as an ADMIN-class lab user: `OMVS` starts, the prompt appears, `exit` returns to READY, and repeated starts leave no task behind and do not reduce free storage, as a probe measures them in the guest: the job step's TCB count, and the largest block and the total of subpool 0 obtainable in 4 KiB steps, each compared with the session's first probe (taken before any shell ran), and checked against the job and console logs. Other subpools, LSQA, free pieces under 4 KiB and ENQs are not measured; those gaps are recorded as lab limits. *[Revised 2026-12-02 (OSE-101 review R101-3; human decision). Narrowed to the measure 2026-12-02 (review R101-5); human to confirm.]*
+1. Guest test as an ADMIN-class lab user: `OMVS` starts, the prompt appears, `exit` returns to READY, and repeated starts leave no task behind and do not reduce free storage, as a probe measures them in the guest: the job step's TCB count, and the largest block and the total of subpool 0 obtainable in 4 KiB steps, each compared with the session's first probe (taken before any shell ran), and checked against the job and console logs. Other subpools, LSQA, free pieces under 4 KiB and ENQs are not measured; those gaps are recorded as lab limits. *[Revised 2026-12-02 (OSE-101 review R101-3; human decision). Narrowed to the measure 2026-12-02 (review R101-5); human confirmed 2026-12-02.]*
 2. Attention and a forced program error inside the shell end it cleanly, with a message and READY.
 2a. The actual `JSCBAUTH` bit (JSCB+236 X'01', read by a probe or test hook) is recorded at READY after `exit`, after attention, after a recovered error, and after an ABEND that bypasses the shell's recovery. Expected: clear in every case except possibly the last; the last case's result is recorded either way and, if set, stays an open lab risk for the human. *[Revised 2026-12-01 (OSE-010 review R10-3)]* The "while an external command runs" case moved to OSE-103 acceptance 6. *[Revised 2026-12-02 (OSE-101 review R101-4; human approval)]*
 3. As MVSCE02, who has no SVC 244 grant, `OMVS` refuses file access with a clear message; it does not ABEND and gains no authority.
@@ -264,3 +264,16 @@ Checks and evidence:
 - Independent first guest command `DASD_VOLUME=ose-review-101-r3 sh tests/guest/omvs/run.sh` from `f25909c`: RC 1, run `20261202T120601Z-35708`; IPL produced no `IEA101A` in 900 s, so no OMVS checks ran. Controlled shutdown lacked its required messages; the harness exported the failed result and released its lease. `summary.txt` SHA-256 `0ab07c8614cdeda88b3013f6236225d0d58556b036994e323c85f3d4393c5eae`. This is a startup failure, not an OSE-101 acceptance pass.
 - Sequential retry of the same command after the host suite ended: RC 0, fresh restore of `h009-base-20261127t165549z-1614` on the same disposable volume under a new lease. Run `20261202T122934Z-38113`: all 29 required checks True, deploy step RCs 0000/0004/0000/0000/0000, clean shutdown, 278 s. TASKS=4, FREEK=7924, TOTALK=7924 at every recorded probe. Rebuilt OMVS, OMVST, OSEJSCB and XMIT hashes matched the author's handoff. Evidence `artifacts/evidence/ose-101/guest/runs/20261202T122934Z-38113/`; `summary.txt` SHA-256 `9b5cef0cdcb9cf33e17d4f700ee283c9b6fb15339720d7c404d30ea5926c86f3`.
 - After review, `ose-g101-c` and `ose-review-101-r3` were each removed under a separate OSE-101-REVIEW lease. Neither had an attached container; both leases were released, and volume/lease checks verified absence. No merge or push.
+
+### Human decision — 2026-12-02
+
+The human reviewed the r3 result and decided:
+
+1. **Authorized execution context: accepted for the single-user lab.** The shell's use of the existing RAKF SVC 244 (ADMIN grant, ADR 0009) is accepted as reviewed in r3. This is not a security or multi-user approval.
+2. **TAXESTAX residual: accepted for now as an open lab risk.** When OMVS sets its attention exit, TSO's TAXE keeps the address of the 20-byte STAX parameter list (pinned `IKJTAXE.macro:52`, `TAXESTAX`), which is static storage of the CALLed module and is freed when OMVS ends. If a real STAX cancel failed, a later attention could in principle make TSO read that freed list. The exit routine itself is CVTBRET, so no freed code can run, and with no buffers the list is not known to be read after STAX returns. One test (`_staxfail`: exit really left queued, U3904, PA1 at READY) was harmless; that does not prove every timing safe. A real cancel failure was never induced.
+   - **Revisit before:** any multi-user claim, any change that gives the STAX list buffers or a user parameter, or OSE-103 running external commands under the shell's TSO session if attention handling changes there.
+   - **Ways to close it later:** a pinned-source proof that ABEND or task end purges the TAXE, or a list kept in storage that lasts as long as the TSO session. Neither is verified to be possible on MVS 3.8j.
+   - Also recorded on the board under Risks.
+3. **Acceptance 1 narrowed wording: confirmed** (TCB count, largest and total subpool 0 in 4 KiB steps against the pre-shell baseline; other subpools, LSQA, fragments under 4 KiB and ENQs are lab limits).
+
+The human then instructed merge to `main` and push.
