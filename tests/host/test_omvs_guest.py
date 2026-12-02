@@ -117,5 +117,34 @@ class TestDeployTemplate(unittest.TestCase):
             self.assertLessEqual(len(line), 72, line)
 
 
+class TestExternalCommands(unittest.TestCase):
+    """OSE-103 parts of the harness."""
+
+    def test_last_status(self):
+        scr = ("OMVST STATUS LINKS=1 RC=0 ABEND=000000 LINKCODE=000 JLB=9D4F10\n$\n"
+               "OMVST STATUS LINKS=5 RC=-1 ABEND=000000 LINKCODE=806 JLB=9D4F10\n$\n")
+        self.assertEqual(oc.last_status(scr), {"links": 5, "rc": -1, "abend": "000000", "link_code": "806",
+                                               "jlb": "9D4F10"})
+        self.assertIsNone(oc.last_status("OSEJSCB JSCBAUTH=0\n"))
+        self.assertIsNone(oc.last_status(None))
+
+    def test_required_covers_ose103(self):
+        items = {v for k, v in oc.REQUIRED.items() if k.startswith("x_")}
+        for acc in ("103-1", "103-2", "103-3", "103-4a", "103-4b", "103-6"):
+            self.assertTrue(any(acc in i for i in items), acc)
+
+    def test_update_job_deck(self):
+        spec = importlib.util.spec_from_file_location("omvs_guest", ROOT / "tests" / "guest" / "omvs" / "omvs_guest.py")
+        og = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(og)
+        text = og.guestjob.fill(og.UPDATE_JOB, {"USER": "MVSCE02", "PASS": "x", "DSN": "MVSCE01.OSE.LOAD"})
+        self.assertIn("DSN=MVSCE01.OSE.LOAD(OMVS),DISP=SHR", text)
+        self.assertIn("DSN=MVSCE01.OSE.LOAD(HELLO),DISP=SHR", text)
+        self.assertTrue(all(len(l) <= 72 for l in text.splitlines()))
+        # none of the refused words is a registered spelling (the resolver's own
+        # cases are in tests/host/test_omvsreg.py)
+        self.assertTrue(set(og.REFUSED).isdisjoint({"hello", "/bin/hello", "osejscb", "abendt", "br14"}))
+
+
 if __name__ == "__main__":
     unittest.main()

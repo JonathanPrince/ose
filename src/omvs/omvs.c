@@ -2,8 +2,10 @@
 **
 ** CALLed from TSO. Shows a prompt, reads lines with TGET, runs the built-in
 ** `exit [n]`, and returns to READY cleanly, also after attention or an
-** ABEND inside the shell. No external commands yet (OSE-103) and no file
-** access yet (OSE-102): at start it only checks whether this user can obtain
+** ABEND inside the shell. Any other command word is an external command
+** (OSE-103): only a module named in the compiled-in registry (omvsreg.c),
+** LINKed only from the library OMVS was CALLed from (omvsexec.c), never
+** while JSCBAUTH is set. No file access yet (OSE-102/104): at start it only checks whether this user can obtain
 ** SVC 244 authorization, which libufs needs (ADR 0009 decision 2), and says
 ** so. It is not a multi-user or a secure system, and says that too.
 **
@@ -31,6 +33,8 @@
 **   _abendx    leave the shell, obtain authorization, then ABEND U3902 with
 **              no shell recovery active; the state after it is measured
 **   _echo text print the line exactly as TGET returned it (length, text)
+**   _status    LINKs issued so far, the last module's RC, ABEND and LINK
+**              completion code, and TCBJLB (OSE-103)
 **   _clearfail leave the shell holding authorization with the SVC 244 clear
 **              skipped, as if RAKF refused it; finish() must catch it (U3903)
 **   _staxfail  leave the shell with the STAX cancel skipped and reported as
@@ -55,6 +59,12 @@ typedef struct {
     int exit_code;
     int raw_abend;
 } SHELLCTX;
+
+/* Last external command (OSE-103), for the test build's _status hook. */
+static int      g_links;            /* LINKs issued since the shell started */
+static int      g_last_rc;          /* module return code, -1 if LINK failed */
+static int      g_last_abend;       /* try() code of the module, 0 if none */
+static unsigned g_last_link_code;   /* LINK's completion code (0x806 ...) */
 
 static void say(const char *text)
 {
@@ -106,6 +116,11 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
         sayn("OMVST ABEND BEGIN rc=%d", auth_begin(), 0, 0);
         hook_state("ABEND-HELD");
         __asm__("ABEND\t3901" : : : "0", "1", "14", "15", "memory");
+    } else if (strcmp(arg, "_status") == 0) {
+        sprintf(msg, "OMVST STATUS LINKS=%d RC=%d ABEND=%06X LINKCODE=%03X JLB=%06X",
+                g_links, g_last_rc, (unsigned)g_last_abend & 0xFFFFFFU, g_last_link_code & 0xFFFU,
+                (unsigned)ext_library_dcb());
+        term_put(msg);
     } else if (strncmp(arg, "_echo", 5) == 0) {
         sprintf(msg, "OMVST ECHO len=%d [%s]", len, arg);
         term_put(msg);
@@ -144,11 +159,72 @@ static void finish(void)
         fatal_end(auth_set, stax_rc);
 }
 
+/* An external command (OSE-103): only a registered module, only from the
+** OSE library, never authorized. */
+static void run_external(const char *line)
+{
+    char word[OMVS_LINE_MAX + 1];
+    char msg[OMVS_LINE_MAX + 120];
+    const char *args = reg_split(line, word);
+    const char *member = reg_resolve(word, 0);
+    void *dcb;
+    int rc, trc;
+    unsigned code;
+
+    if (!member) {
+        sprintf(msg, "omvs: %.200s: command not found", word);
+        say(msg);
+        return;
+    }
+    if (strlen(args) > EXT_PARM_MAX) {
+        sprintf(msg, "omvs: %.200s: arguments longer than %d characters", word, EXT_PARM_MAX);
+        say(msg);
+        return;
+    }
+    /* never run a command authorized (acceptance 6); the shell holds no
+    ** authorization here, and a clear that fails ends the shell (R101-1) */
+    if (auth_end())
+        fatal_end(1, attn_off());
+    dcb = ext_library_dcb();
+    if (!dcb) {
+        sprintf(msg, "omvs: %.200s: no OSE load library (CALL OMVS from its library)", word);
+        say(msg);
+        return;
+    }
+    rc = ext_in_library(member, dcb);
+    if (rc != 1) {
+        sprintf(msg, "omvs: %.200s: module %s is not in the OSE library%s", word, member,
+                rc < 0 ? " (BLDL failed)" : "");
+        say(msg);
+        return;
+    }
+    g_links++;
+    trc = ext_run(member, dcb, args, &rc, &code);
+    g_last_rc = rc;
+    g_last_abend = trc;
+    g_last_link_code = code;
+    if (auth_jscb())                        /* a module must not leave it set */
+        fatal_end(1, attn_off());
+    if (trc != 0) {
+        if ((trc >> 12) & 0xFFF)
+            sprintf(msg, "omvs: %.200s: ended by ABEND S%03X", word, (trc >> 12) & 0xFFF);
+        else
+            sprintf(msg, "omvs: %.200s: ended by ABEND U%04d", word, trc & 0xFFF);
+        say(msg);
+    } else if (rc == -1 && code != 0) {
+        sprintf(msg, "omvs: %.200s: module %s could not be loaded from the OSE library (S%03X)",
+                word, member, code & 0xFFF);
+        say(msg);
+    } else if (rc != 0) {
+        sprintf(msg, "omvs: %.200s: exit status %d", word, rc);
+        say(msg);
+    }
+}
+
 static int shell(SHELLCTX *ctx)
 {
     char line[OMVS_LINE_MAX + 1];
     const char *arg;
-    char msg[OMVS_LINE_MAX + 80];
     int len, rc, code, errors = 0;
 
     for (;;) {
@@ -186,8 +262,7 @@ static int shell(SHELLCTX *ctx)
             break;
 #endif
         default:
-            sprintf(msg, "omvs: %.200s: command not found", arg);
-            say(msg);
+            run_external(arg);
             break;
         }
     }

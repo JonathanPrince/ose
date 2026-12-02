@@ -1,20 +1,22 @@
 #!/bin/sh
-# OSE-101: OMVS shell skeleton guest acceptance 1-3 (single-user lab only).
+# OSE-101 and OSE-103: OMVS shell guest acceptance (single-user lab only).
 # Usage: sh tests/guest/omvs/run.sh
 # Env:   DASD_VOLUME    a disposable guest volume (default ose-g101-a); it is
 #                       REPLACED from BASE_SNAPSHOT before the run
 #        BASE_SNAPSHOT  OSE-009 baseline (default h009-base-20261127t165549z-1614)
+#        OSE_TASK       lease owner (default OSE-101; OSE-103 runs set OSE-103)
 # Steps: build (tests/guest/omvs/build.sh), lease the volume, restore the
 # baseline into it, one IPL driven by omvs_guest.py (deploy as MVSCE01, TSO
 # session as MVSCE01, a second MVSCE01 logon after LOGOFF, TSO session as
-# MVSCE02, clean shutdown).
+# MVSCE02, OSE-103 external commands as MVSCE01, a batch update attempt as
+# MVSCE02, a last MVSCE01 session, clean shutdown).
 # Evidence: artifacts/evidence/ose-101/guest/runs/<UTC>-<pid>/{run,summary.txt},
 # every password redacted. Exit 0 only if every required check passed.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 DASD_VOLUME=${DASD_VOLUME:-ose-g101-a}
 BASE_SNAPSHOT=${BASE_SNAPSHOT:-h009-base-20261127t165549z-1614}
-OSE_TASK=OSE-101
+OSE_TASK=${OSE_TASK:-OSE-101}
 export DASD_VOLUME OSE_TASK
 . "$ROOT/scripts/lib/common.sh"
 OUT="$ROOT/artifacts/evidence/ose-101/guest/runs/$(date -u +%Y%m%dT%H%M%SZ)-$$"

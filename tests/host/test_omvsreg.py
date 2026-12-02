@@ -1,0 +1,62 @@
+"""OSE-103 host tests: the OMVS path-to-module registry (src/omvs/omvsreg.c),
+compiled with the host C compiler twice, as OMVS and as the OMVST test build,
+and driven by tests/host/c-omvs/test_omvsreg.c. omvsreg.c has no MVS
+dependency; omvs.h only declares the MVS parts."""
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+CC = os.environ.get("OSE_HOST_CC") or shutil.which("gcc") or shutil.which("cc")
+
+
+@unittest.skipUnless(CC, "no host C compiler (gcc); set OSE_HOST_CC")
+class Registry(unittest.TestCase):
+    def build_and_run(self, defines):
+        with tempfile.TemporaryDirectory() as t:
+            exe = Path(t) / "test_omvsreg.exe"
+            cmd = [CC, "-std=gnu99", "-Wall", "-Werror", *defines, "-I", str(ROOT / "src" / "omvs"),
+                   "-o", str(exe), str(ROOT / "tests" / "host" / "c-omvs" / "test_omvsreg.c"),
+                   str(ROOT / "src" / "omvs" / "omvsreg.c")]
+            b = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(b.returncode, 0, f"compile failed:\n{b.stdout}\n{b.stderr}")
+            r = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+            m = re.search(r"SUMMARY (\d+) (\d+)", r.stdout)
+            self.assertIsNotNone(m, r.stdout)
+            self.assertEqual(int(m.group(2)), 0, r.stdout)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            return int(m.group(1))
+
+    def test_omvs_registry(self):
+        self.assertGreaterEqual(self.build_and_run([]), 50)
+
+    def test_omvst_registry(self):
+        self.assertGreater(self.build_and_run(["-DOMVS_TEST_HOOKS"]), 50)
+
+
+class Source(unittest.TestCase):
+    def test_registry_is_const_and_only_hello_in_omvs(self):
+        src = (ROOT / "src" / "omvs" / "omvsreg.c").read_text(encoding="utf-8")
+        self.assertIn("static const REGENT registry[]", src)
+        table = src[src.index("registry[] = {"):src.index("{0, 0}")]
+        prod = table.split("#ifdef OMVS_TEST_HOOKS")[0]
+        self.assertEqual(re.findall(r'\{"(/[^"]+)", "([A-Z0-9@#$]+)"\}', prod), [("/bin/hello", "HELLO")])
+
+    def test_link_only_with_a_dcb(self):
+        """The shell refuses external commands when it has no library DCB, so LINK
+        is never issued without one (a DCB of 0 would search the link list)."""
+        src = (ROOT / "src" / "omvs" / "omvs.c").read_text(encoding="utf-8")
+        body = src[src.index("static void run_external"):src.index("static int shell(")]
+        self.assertLess(body.index("if (!dcb)"), body.index("ext_run("))
+        self.assertLess(body.index("auth_end()"), body.index("ext_run("))
+        # BLDL in the OSE library must pass before LINK (run 2: a DCB alone does not confine LINK)
+        self.assertLess(body.index("ext_in_library("), body.index("ext_run("))
+        self.assertIn("if (rc != 1)", body)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -31,6 +31,21 @@ void thook_badcancel(void);           /* _staxfail: skip the cancel, RC 99 */
 void ahook_noclear(void);            /* _clearfail: skip the SVC 244 clear   */
 #endif
 
+/* ---- omvsreg.c (no MVS dependency): the path-to-module registry, OSE-103 */
+#define REG_PATH_MAX 255
+const char *reg_resolve(const char *word, char *path_out); /* member, or 0: not registered */
+const char *reg_split(const char *line, char *word);      /* first word into word; returns the rest */
+int  reg_count(void);
+const char *reg_entry(int i, const char **member);
+
+/* ---- omvsexec.c: LINK a registered module from the OSE library, OSE-103 */
+#define EXT_PARM_MAX 100                    /* as a batch PARM                    */
+void *ext_library_dcb(void);                /* TCBJLB: the CALLed library, or 0   */
+int  ext_in_library(const char *member, void *dcb); /* BLDL: 1 in that library, 0 not, -1 error */
+/* try() code (0, or the ABEND code of the module); *rc the module's return
+** code, or -1 if LINK failed, with LINK's completion code in *link_code */
+int  ext_run(const char *member, void *dcb, const char *args, int *rc, unsigned *link_code);
+
 /* ---- omvsline.c (no MVS dependency) */
 enum { LINE_EMPTY, LINE_EXIT, LINE_BADEXIT, LINE_HOOK, LINE_OTHER };
 int  line_classify(const char *line, int *exit_code, const char **arg);

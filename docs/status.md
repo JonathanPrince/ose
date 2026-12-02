@@ -58,7 +58,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
-| OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
+| OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | IMPLEMENTED (guest 41/41 required checks; high-tier and human review pending) | standard | coordinator |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | BACKLOG (after OSE-101..104 verified) | standard | — |
 
@@ -720,3 +720,14 @@ The human accepted the r3 result: the SVC 244 authorized context for the single-
 ## OSE-101 merged — 2026-12-02
 
 `task/OSE-101-omvs-shell-skeleton` (with reviews r1, r2 and r3) merged to `main` as `024859e` and pushed on the human's instruction. OSE-102 and OSE-103 are unblocked.
+
+## OSE-103 implementation — 2026-12-02
+
+External commands on `task/OSE-103-external-command-registry`:
+- **The registry** is compiled into the shell, with `/bin/hello` only in OMVS.
+- **Loading:** a registered member runs only after BLDL finds it in the library OMVS was CALLed from (TCBJLB). It is LINKed inside `try()`, never with JSCBAUTH set.
+- **Guest run `20261202T135529Z-41574`** on disposable `ose-g103-a` under a lease: all 41 required checks passed (the OSE-101 scenario as regression, plus 12 OSE-103 checks), with a clean shutdown.
+- **Finding:** a DCB alone does not confine LINK. Run 2 ran IEFBR14 that way, which is why the BLDL check was added. The job-pack-area residual is recorded.
+- **RAKF:** it refused MVSCE02's attempts to replace OMVS and HELLO (S913) with no profile change.
+
+For the human: the card's goal says "passes argv and environment". The shell has no environment to pass yet, and a LINKed C module reads its own from `SYSENV`. The proposal is to defer this to the card that adds shell variables. Review next. Nothing merged or pushed.

@@ -1,10 +1,12 @@
 #!/bin/sh
 # OSE-101: build the OMVS shell skeleton (single-user lab only, ADR 0009).
 # Usage: sh tests/guest/omvs/build.sh
-# Builds three load modules from src/omvs/ with the pinned toolchain:
+# Builds five load modules with the pinned toolchain:
 #   OMVS     the shell
 #   OMVST    the shell with -DOMVS_TEST_HOOKS (guest tests only)
 #   OSEJSCB  the read-only JSCBAUTH probe (guest tests only)
+#   HELLO    OSE-004 hello (src/utils/hello), the registered /bin/hello
+#   ABENDT   test module that ABENDs U0042 (OSE-103, test registry only)
 # and packs them into one library XMIT for the guest (RECEIVE into
 # <user>.OSE.LOAD). Needs: scripts/build.sh toolchain and libc. Output:
 # artifacts/evidence/ose-101/build/{OMVS,OMVST,OSEJSCB,OSELOAD.xmit,
@@ -31,16 +33,22 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         o=artifacts/evidence/ose-101/build
         s=src/omvs
         lib="$s/omvsterm.c $s/omvsauth.c"
-        cc370 -O1 -o $o/OMVS $s/omvs.c $s/omvsline.c $lib -flinker-output=iebcopy > $o/omvs.log 2>&1
-        cc370 -O1 -DOMVS_TEST_HOOKS -o $o/OMVST $s/omvs.c $s/omvsline.c $lib \
+        shell="$s/omvs.c $s/omvsline.c $s/omvsreg.c $s/omvsexec.c $lib"
+        cc370 -O1 -Wall -o $o/OMVS $shell -flinker-output=iebcopy > $o/omvs.log 2>&1
+        cc370 -O1 -Wall -DOMVS_TEST_HOOKS -o $o/OMVST $shell \
             -flinker-output=iebcopy > $o/omvst.log 2>&1
         cc370 -O1 -o $o/OSEJSCB $s/osejscb.c $lib -flinker-output=iebcopy > $o/osejscb.log 2>&1
-        ld370 --pack $o/OMVS.iebcopy $o/OMVST.iebcopy $o/OSEJSCB.iebcopy -o $o/OSELOAD -xmit \
-            > $o/pack.log 2>&1
+        # OSE-103: the registered external commands (HELLO from OSE-004,
+        # unchanged) and the test module ABENDT
+        cc370 -O1 -o $o/HELLO src/utils/hello/hello.c -flinker-output=iebcopy > $o/hello.log 2>&1
+        cc370 -O1 -I $s -o $o/ABENDT tests/guest/omvs/abendt.c $s/omvsterm.c \
+            -flinker-output=iebcopy > $o/abendt.log 2>&1
+        ld370 --pack $o/OMVS.iebcopy $o/OMVST.iebcopy $o/OSEJSCB.iebcopy $o/HELLO.iebcopy \
+            $o/ABENDT.iebcopy -o $o/OSELOAD -xmit > $o/pack.log 2>&1
         # assembler listing of the terminal adapter, for review of the SVC 93/96 code
         cc370 -O1 -S -o $o/omvsterm.s $s/omvsterm.c
         as370 -a=$o/omvsterm.lst -o $o/omvsterm.o $o/omvsterm.s > $o/as370.log 2>&1
-        sha256sum $o/OMVS $o/OMVST $o/OSEJSCB $o/OSELOAD.xmit > $o/sha256.txt
-        for m in OMVS OMVST OSEJSCB; do file370 -v $o/$m > $o/file370-$m.txt; done
+        sha256sum $o/OMVS $o/OMVST $o/OSEJSCB $o/HELLO $o/ABENDT $o/OSELOAD.xmit > $o/sha256.txt
+        for m in OMVS OMVST OSEJSCB HELLO ABENDT; do file370 -v $o/$m > $o/file370-$m.txt; done
     ' || { cat "$OUT"/*.log >&2 2>/dev/null; die "build failed (see $OUT/*.log)"; }
 cat "$OUT/sha256.txt"

@@ -19,6 +19,15 @@ guest_run) in the MVSCE/ directory of a leased, disposable DASD volume. One IPL:
             LOGOFF remedy that the _clearfail message tells the user to use)
   session B TSO as MVSCE02 (no SVC244 grant): probe; OMVS refuses file
             access; OMVST _auth gains nothing; no ABEND
+  session E OSE-103, TSO as MVSCE01: OMVST _status (TCBJLB, LINK count);
+            hello, /bin/hello 7 (exit status shown), other spellings of the
+            path, arguments naming other modules; REFUSED words never reach
+            LINK; br14 (IEFBR14, only in the link list) fails S806; abendt
+            ABENDs U0042 and the shell goes on; osejscb reads JSCBAUTH while
+            it runs; probe at READY; the production OMVS has hello only
+  4b        OSE-103: batch job OSEX103U as MVSCE02 tries to replace OMVS and
+            HELLO in the OSE library; RAKF must refuse both (S913)
+  session F TSO as MVSCE01: OMVS hello still works (nothing was replaced)
   shutdown  clean, as OSE-003 requires
 
 The scenario is the OSE-101 card's acceptance 1, 2, 2a and 3; omvscheck.REQUIRED
@@ -123,6 +132,12 @@ class Tso:
 
     def logoff(self):
         try:
+            # a step that failed may leave the shell running: leave it first,
+            # or LOGOFF is read as a shell command (OSE-103 run 2)
+            lines = [l for l in self.t.screen().split("\n") if l.strip()]
+            if lines and re.match(PROMPT, lines[-1]):
+                self.send("exit")
+                self.wait(READY, "logoff-exit-shell", timeout=60, fail=False)
             self.send("LOGOFF", clear=True)
             self.wait(r"IKJ56470I|TSO Logon ===>|CLEAR the screen or hit ENTER", "logoff", timeout=60, fail=False)
         finally:
@@ -153,6 +168,13 @@ def probe(s: Tso, dsn, label, fail=True):
 
 
 def shell_cmd(s: Tso, text, label, until, timeout=45):
+    # a full screen ends in "***": the next Enter only clears it, so text typed
+    # there is lost (OSE-103 run 1). Clear it first.
+    for _ in range(3):
+        if not re.search(MORE, s.t.screen(), re.M):
+            break
+        s.t.do("Enter()")
+        time.sleep(2)
     s.send(text)
     scr = s.wait(until, label, timeout)
     time.sleep(1)               # let the prompt TPUT finish before the next input
@@ -312,6 +334,152 @@ def session_user(s: Tso, dsn, checks, data):
     checks["mvsce02_no_abend"] = no_abend
 
 
+# ------------------------------------------------------------------ OSE-103
+# Words that must never reach LINK (acceptance 2, 4a): case, data set and
+# member syntax, an "assignment", a trailing slash, an unregistered name.
+REFUSED = ["HELLO", "IEFBR14", "'SYS1.LINKLIB(IEFBR14)'", "hello(IEFBR14)", "/sys1/linklib/iefbr14",
+           "PATH=/sys1", "/bin/hello/", "/bin/HELLO", "env", "/tmp/hello"]
+
+
+def status(s: Tso, label):
+    scr = shell_cmd(s, "_status", label, r"OMVST STATUS LINKS=")
+    return oc.last_status(scr)
+
+
+def session_ext(s: Tso, dsn, checks, data):
+    """OSE-103 as MVSCE01: registered commands run, nothing else is LINKed."""
+    call(s, dsn, "OMVST", "x-start", PROMPT)
+    st = status(s, "x-status-0")
+    data["x_status_0"] = st
+    checks["x_library_dcb"] = st is not None and st["jlb"] != "000000" and st["links"] == 0
+
+    # 1: hello runs, prints, and its exit status is shown when not 0
+    scr = shell_cmd(s, "hello", "x-hello", r"OSE-004 HELLO RC=0")
+    st = status(s, "x-status-hello")
+    data["x_status_hello"] = st
+    ok1 = st is not None and st["links"] == 1 and st["rc"] == 0 and st["abend"] == "000000"
+    scr = shell_cmd(s, "/bin/hello 7", "x-hello7", r"/bin/hello: exit status 7")
+    checks["x_hello_runs"] = ok1 and "OSE-004 HELLO RC=7" in scr
+    checks["x_exit_status_shown"] = "/bin/hello: exit status 7" in scr
+
+    # 4a: other spellings of the same path run the same module; arguments that
+    # name other modules are only arguments
+    shell_cmd(s, "/bin/../bin/./hello 11", "x-dotdot", r"OSE-004 HELLO RC=11")
+    shell_cmd(s, "../../bin/hello 13", "x-relative", r"OSE-004 HELLO RC=13")
+    scr = shell_cmd(s, "hello 12 IEFBR14 'SYS1.LINKLIB(IEFBR14)' /bin/br14", "x-args", r"OSE-004 HELLO RC=12")
+    st = status(s, "x-status-args")
+    data["x_status_args"] = st
+    # five LINKs so far: hello, 7, 11, 13, 12
+    checks["x_args_do_not_redirect"] = (st is not None and st["links"] == 5 and st["rc"] == 12
+                                        and st["link_code"] == "000")
+
+    # 2/4a: unregistered words never reach LINK
+    con0 = len(s.herc.console)
+    seen = []
+    for i, w in enumerate(REFUSED):
+        scr = shell_cmd(s, w, f"x-refused-{i}", re.escape(f"{w}: {oc.NOT_FOUND}"), timeout=30)
+        seen.append(w)
+    st = status(s, "x-status-refused")
+    data["x_status_refused"] = st
+    window = s.herc.console[con0:]
+    data["x_refused_console"] = [l for l in window if re.search(r"806|CSV\d+|IEW\d+|ABEND", l)]
+    checks["x_refused_no_link"] = (seen == REFUSED and st is not None and st["links"] == 5
+                                   and not data["x_refused_console"])
+
+    # 2: a registered module that is not in the OSE library is not taken from
+    # anywhere else (IEFBR14 is a system module): BLDL against the library
+    # refuses it and no LINK is issued (run 2: LINK with the DCB alone ran it)
+    con0 = len(s.herc.console)
+    scr = shell_cmd(s, "br14", "x-br14", r"br14: module IEFBR14 is not in the OSE library")
+    st = status(s, "x-status-br14")
+    data["x_status_br14"] = st
+    data["x_br14_console"] = [l for l in s.herc.console[con0:] if re.search(r"806|CSV\d+|IEFBR14|ABEND", l)]
+    checks["x_no_linklist_fallback"] = (st is not None and st["links"] == 5 and "(BLDL failed)" not in scr
+                                        and not data["x_br14_console"])
+
+    # 3: a module that ABENDs returns to the shell, which goes on
+    scr = shell_cmd(s, "abendt", "x-abendt", r"abendt: ended by ABEND U0042", timeout=60)
+    abend_seen = "ABENDT START" in scr
+    scr = shell_cmd(s, "hello 21", "x-after-abend", r"OSE-004 HELLO RC=21")
+    st = status(s, "x-status-abend")
+    data["x_status_abend"] = st
+    checks["x_abend_reported_shell_survives"] = abend_seen and st is not None and st["rc"] == 21
+
+    # 6: JSCBAUTH while a command runs (the command reads it) and at READY after
+    scr = shell_cmd(s, "osejscb", "x-osejscb", r"OSEJSCB-ADDR")
+    p = oc.last_probe(scr)
+    data["x_probe_in_command"] = p
+    checks["x_jscbauth_clear_in_command"] = p is not None and p[0] == 0
+    scr = shell_cmd(s, "exit", "x-exit", READY)
+    p = probe(s, dsn, "x-after-commands")
+    data["x_probe_at_ready"] = p
+    checks["x_jscbauth_clear_at_ready"] = p is not None and p[0] == 0 and oc.exit_codes(scr)[-1:] == [0]
+
+    # the production shell: hello only
+    call(s, dsn, "OMVS", "x-omvs-start", PROMPT)
+    shell_cmd(s, "hello 31", "x-omvs-hello", r"OSE-004 HELLO RC=31")
+    absent = True
+    for w in ("osejscb", "abendt", "br14", "_status"):
+        scr = shell_cmd(s, w, f"x-omvs-{w.strip('_')}", re.escape(f"{w}: {oc.NOT_FOUND}"), timeout=30, )
+        absent = absent and f"{w}: {oc.NOT_FOUND}" in scr
+    shell_cmd(s, "exit", "x-omvs-exit", READY)
+    checks["x_test_entries_absent_in_omvs"] = absent
+
+
+UPDATE_JOB = """//OSEX103U JOB (OSE),'OSE-103 4B',CLASS=A,MSGCLASS=A,
+//             MSGLEVEL=(1,1),USER={USER},PASSWORD={PASS}
+//* OSE-103 acceptance 4b: an ordinary user tries to replace the shell
+//* (which carries the registry) and a registered module in the OSE
+//* library. RAKF must refuse both (pinned profiles: DATASET * READ).
+//UPDHELLO EXEC PGM=IEBGENER
+//SYSPRINT DD  SYSOUT=*
+//SYSIN    DD  DUMMY
+//SYSUT1   DD  *
+OSE-103 4B
+/*
+//SYSUT2   DD  DSN={DSN}(HELLO),DISP=SHR
+//UPDOMVS  EXEC PGM=IEBGENER,COND=EVEN
+//SYSPRINT DD  SYSOUT=*
+//SYSIN    DD  DUMMY
+//SYSUT1   DD  *
+OSE-103 4B
+/*
+//SYSUT2   DD  DSN={DSN}(OMVS),DISP=SHR
+//
+"""
+
+
+def update_attempt(smoke, h, mvsce, user, pw, dsn, data, checks):
+    """4b: MVSCE02 tries to update the registry carrier OMVS and HELLO."""
+    job = "OSEX103U"
+    mark = len(h.console)
+    deck = b"".join(guestjob.jcl_cards(guestjob.fill(UPDATE_JOB, {"USER": user, "PASS": pw, "DSN": dsn})))
+    guestjob.submit_ebcdic(deck)
+    h.wait(rf"\$HASP395\s+{job}\s+ENDED", 300)
+    text, rcs, fails = "", [], []
+    for _ in range(30):
+        text = guestjob.printer_text(mvsce)
+        rcs = smoke.step_rcs(mvsce / "printers" / "prt00e.txt", job)
+        fails = guestjob.job_failures(text, job)
+        if len(rcs) + len(fails) >= 2:
+            break
+        time.sleep(2)
+    cons = [l for l in h.console[mark:] if re.search(rf"{job}|ICH408I|RAKF|IEC\d+I|913", l)]
+    data["x_update_job"] = {"step_rcs": rcs, "failures": fails, "console": cons}
+    print(f"{job}: rcs {rcs} failures {fails}")
+    refused = [f for f in fails if "913" in f]
+    checks["x_mvsce02_update_refused"] = (not any(c == "0000" for _, c in rcs) and len(refused) == 2)
+
+
+def session_verify(s: Tso, dsn, checks, data):
+    """4b: after the refused update the registry and the module are unchanged."""
+    call(s, dsn, "OMVS", "v-omvs-start", PROMPT)
+    scr = shell_cmd(s, "hello 41", "v-hello", r"OSE-004 HELLO RC=41")
+    scr2 = shell_cmd(s, "exit", "v-exit", READY)
+    checks["x_registry_unchanged_after_attempt"] = ("OSE-004 HELLO RC=41" in scr and "hello: exit status 41" in scr
+                                                    and oc.exit_codes(scr2)[-1:] == [0])
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--mvsce", type=Path, default=Path("/work/sysgen/MVSCE"))
@@ -345,13 +513,22 @@ def main():
                                        "CLEANUP": "0000"}, result)
         members = hello.members_listed(text, dsn)
         data["members"] = members
-        checks["deploy"] = good and {"OMVS", "OMVST", "OSEJSCB"} <= set(members)
+        checks["deploy"] = good and {"OMVS", "OMVST", "OSEJSCB", "HELLO", "ABENDT"} <= set(members)
         print(f"deploy: members {members}")
         if checks["deploy"]:
             mark = len(h.console)
             for tag, (u, p), fn in (("a", (au, ap), session_admin), ("c", (au, ap), session_relogon),
-                                    ("b", (user, pw), session_user)):
+                                    ("b", (user, pw), session_user), ("e", (au, ap), session_ext),
+                                    ("4b", (None, None), None), ("f", (au, ap), session_verify)):
+                if fn is None:          # OSE-103 4b: a batch job as MVSCE02, between TSO sessions
+                    try:
+                        update_attempt(smoke, h, args.mvsce, user, pw, dsn, data, checks)
+                    except Exception as e:  # noqa: BLE001
+                        data["update_attempt_error"] = str(e)
+                        print(f"update attempt: ERROR {e}", file=sys.stderr)
+                    continue
                 s = Tso(tso, ev, tag, secrets)
+                s.herc = h
                 try:
                     s.logon(u, p)
                     fn(s, dsn, checks, data)
