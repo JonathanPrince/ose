@@ -18,6 +18,10 @@
 ** not cancelled) so that TSO reports a failure instead of a clean end. The
 ** start-up grant check gets the same treatment.
 **
+** If the attention exit cannot be set, the shell does not start (review
+** R101-6): without it, attention would not reach finish(). The test build
+** simulates that failure when CALLed with the parameter _nostax.
+**
 ** Built twice (tests/guest/omvs/build.sh): OMVS, and OMVST with
 ** -DOMVS_TEST_HOOKS, which adds the `_` hooks used by the guest tests:
 **   _jscb      print JSCBAUTH, TESTAUTH and whether the shell holds it
@@ -29,8 +33,9 @@
 **   _echo text print the line exactly as TGET returned it (length, text)
 **   _clearfail leave the shell holding authorization with the SVC 244 clear
 **              skipped, as if RAKF refused it; finish() must catch it (U3903)
-**   _staxfail  leave the shell with the STAX cancel reported as failed (it
-**              is really cancelled); finish() must catch it (U3904)
+**   _staxfail  leave the shell with the STAX cancel skipped and reported as
+**              failed (RC 99), the exit still queued; finish() must catch
+**              it (U3904); the test then presses PA1 at READY
 ** The OMVS build treats `_` lines as unknown commands.
 */
 #include <stdio.h>
@@ -43,6 +48,7 @@
 #define PROMPT  "$"
 #define EXIT_ATTN 130
 #define EXIT_ABEND 134
+#define EXIT_NOSTAX 1
 #define MAX_READ_ERRORS 3
 
 typedef struct {
@@ -192,16 +198,26 @@ int main(int argc, char **argv)
     SHELLCTX ctx;
     int rc, attn_rc, granted;
 
-    (void)argc;
-    (void)argv;
     ctx.exit_code = 0;
     ctx.raw_abend = 0;
 
     say(BANNER1);
     say(BANNER2);
-    attn_rc = attn_on();
-    if (attn_rc != 0)
-        sayn("omvs: warning: attention exit not set (STAX rc=%d)", attn_rc, 0, 0);
+#ifdef OMVS_TEST_HOOKS
+    if (argc > 1 && (strcmp(argv[1], "_nostax") == 0 || strcmp(argv[1], "_NOSTAX") == 0))
+        attn_rc = 99;
+    else
+#else
+    (void)argc;
+    (void)argv;
+#endif
+        attn_rc = attn_on();
+    if (attn_rc != 0) {
+        sayn("omvs: attention exit could not be set (STAX rc=%d) - not starting", attn_rc, 0, 0);
+        finish();
+        sayn("omvs: exit %d", EXIT_NOSTAX, 0, 0);
+        return EXIT_NOSTAX;
+    }
 
     /* Can this user obtain the authorization libufs needs? Released at once,
     ** and proven released before the prompt. */

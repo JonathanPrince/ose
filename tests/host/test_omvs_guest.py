@@ -28,20 +28,29 @@ class TestParsing(unittest.TestCase):
 
     def test_resources_line(self):
         scr = ("OSEJSCB JSCBAUTH=0 TESTAUTH=4\n"
-               "OSEJSCB JSCBAUTH=0 TESTAUTH=4 TASKS=3 FREEK=5120 JSCB=9D3F2C JSTCB=9D9E70\n")
+               " OSEJSCB JSCBAUTH=0 TESTAUTH=4 TASKS=3 FREEK=5120 TOTALK=6000\n"
+               " OSEJSCB-ADDR JSCB=9D3F2C JSTCB=9D9E70\n")
         self.assertEqual(oc.last_resources(scr), {"bit": 0, "testauth": 4, "tasks": 3, "freek": 5120,
-                                                  "jscb": "9D3F2C", "jstcb": "9D9E70"})
+                                                  "totalk": 6000, "jscb": "9D3F2C", "jstcb": "9D9E70"})
         self.assertEqual(oc.last_probe(scr), (0, 4))
         self.assertIsNone(oc.last_resources("OSEJSCB JSCBAUTH=0 TESTAUTH=4\n"))
+        for line in scr.splitlines():
+            self.assertLess(len(line), 80)
 
     def test_resources_stable(self):
-        p = lambda t, f: {"bit": 0, "testauth": 4, "tasks": t, "freek": f, "jscb": "A", "jstcb": "B"}
-        self.assertTrue(oc.resources_stable({"x": p(3, 100), "y": p(3, 100)}, "x", "y"))
-        self.assertTrue(oc.resources_stable({"x": p(3, 100), "y": p(3, 104)}, "x", "y"))
-        self.assertFalse(oc.resources_stable({"x": p(3, 100), "y": p(3, 96)}, "x", "y"))
-        self.assertFalse(oc.resources_stable({"x": p(3, 100), "y": p(4, 100)}, "x", "y"))
-        self.assertFalse(oc.resources_stable({"x": p(-1, 100), "y": p(-1, 100)}, "x", "y"))
-        self.assertFalse(oc.resources_stable({"x": p(3, 100), "y": None}, "x", "y"))
+        def p(t=3, f=100, tk=200):
+            return {"bit": 0, "testauth": 4, "tasks": t, "freek": f, "jscb": "A", "jstcb": "B",
+                    "totalk": tk}
+        ok = oc.resources_stable
+        self.assertTrue(ok({"b": p(), "y": p()}, "b"))
+        self.assertTrue(ok({"b": p(), "y": p(f=104, tk=204)}, "b"))
+        # R101-5: a drop from the baseline fails even if later probes agree
+        self.assertFalse(ok({"b": p(), "x": p(f=96), "y": p(f=96)}, "b"))
+        self.assertFalse(ok({"b": p(), "y": p(tk=196)}, "b"))            # total drops, largest same
+        self.assertFalse(ok({"b": p(), "y": p(t=4)}, "b"))
+        self.assertFalse(ok({"b": p(t=-1), "y": p(t=-1)}, "b"))
+        self.assertFalse(ok({"b": p(), "y": None}, "b"))
+        self.assertFalse(ok({"y": p()}, "b"))
 
     def test_fatal_end(self):
         clear = ("omvs: SECURITY: JSCBAUTH is still set after the SVC 244 clear.\n"
@@ -62,6 +71,10 @@ class TestParsing(unittest.TestCase):
         scr = "OMVST JSCB JSCBAUTH=0 TESTAUTH=4 HELD=0 JSCB=9D3F2C\n"
         self.assertEqual(oc.states(scr), {"JSCB": (0, 4, 0)})
         self.assertEqual(oc.STATE_JSCB.findall(scr), ["9D3F2C"])
+
+    def test_nostax_message(self):
+        m = oc.NOSTAX.search("omvs: attention exit could not be set (STAX rc=99) - not starting")
+        self.assertEqual(m.group(1), "99")
 
     def test_redact(self):
         self.assertEqual(oc.redact("LOGON U/secret1 x secret2", ["secret1", "", "secret2"]),
@@ -91,7 +104,7 @@ class TestVerdict(unittest.TestCase):
         self.assertIn("next_start_clears", oc.REQUIRED)
 
     def test_every_card_item_covered(self):
-        self.assertEqual({"1", "2", "2a", "3", "R101-1", "R101-2"} <= set(oc.REQUIRED.values()), True)
+        self.assertEqual({"1", "2", "2a", "3", "R101-1", "R101-2", "R101-6"} <= set(oc.REQUIRED.values()), True)
 
 
 class TestDeployTemplate(unittest.TestCase):

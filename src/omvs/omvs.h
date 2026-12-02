@@ -15,7 +15,7 @@ int  term_put(const char *text);            /* TPUT EDIT,WAIT; returns TPUT RC  
 int  term_get(char *buf, int max, int *len); /* TGET EDIT,WAIT; returns TGET RC     */
 int  attn_on(void);                    /* STAX: establish the attention exit */
 int  attn_off(void);                   /* STAX: cancel it; 0 = cancelled     */
-int  attn_seen(void);                  /* 1 if an attention arrived; clears  */
+int  attn_seen(void);                  /* 1 if the last TGET got RC 8 (attention) */
 
 /* ---- omvsauth.c */
 int  auth_jscb(void);                       /* JSCBAUTH bit: 1 set, 0 clear       */
@@ -27,7 +27,7 @@ unsigned jstcb_addr(void);                  /* TCBJSTCB, 24-bit                 
 int  auth_held(void);                       /* this shell set it and has not cleared */
 
 #ifdef OMVS_TEST_HOOKS
-void thook_badcancel(void);           /* _staxfail: cancel, then report RC 99 */
+void thook_badcancel(void);           /* _staxfail: skip the cancel, RC 99 */
 void ahook_noclear(void);            /* _clearfail: skip the SVC 244 clear   */
 #endif
 

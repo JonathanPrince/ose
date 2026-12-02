@@ -11,8 +11,10 @@ guest_run) in the MVSCE/ directory of a leased, disposable DASD volume. One IPL:
             exit 7; unknown command; bad exit operand; hooks absent in OMVS;
             OMVST _echo, _jscb, _auth; attention (PA1); _abend (recovered);
             _abendx (unrecovered, measured); next OMVS start clears it;
-            _staxfail and _clearfail (the failure ends of R101-2 and R101-1)
-            (OSEJSCB probe after every case)
+            _staxfail (exit left queued; PA1 at READY afterwards) and
+            _clearfail (the failure ends of R101-2 and R101-1); OMVST
+            CALLed with _nostax must refuse to start (R101-6)
+            (OSEJSCB probe after every case: bit, tasks, storage)
   session C TSO as MVSCE01 again, after session A's LOGOFF: probe (the
             LOGOFF remedy that the _clearfail message tells the user to use)
   session B TSO as MVSCE02 (no SVC244 grant): probe; OMVS refuses file
@@ -138,8 +140,13 @@ RESOURCES = {}       # probe label -> oc.last_resources(), saved into result.jso
 def probe(s: Tso, dsn, label, fail=True):
     """CALL OSEJSCB and return (bit, testauth) or None; keeps the full line."""
     s.send(f"CALL '{dsn}(OSEJSCB)'", clear=True)
-    scr = s.wait(r"OSEJSCB JSCBAUTH=\d[\s\S]*^\s*READY\s*$", f"probe-{label}", 60, fail=fail)
+    scr = s.wait(r"OSEJSCB JSCBAUTH=\d[\s\S]*OSEJSCB-ADDR[\s\S]*^\s*READY\s*$", f"probe-{label}", 60, fail=False)
     if scr is None:
+        if "ENDED DUE TO ERROR+" in s.t.screen():
+            s.send("?")             # TSO's second-level message: the ABEND code
+            s.wait(READY, f"probe-{label}-why", 30, fail=False)
+        if fail:
+            raise TimeoutError(f"{s.tag} probe-{label}: no OSEJSCB line")
         scr = s.wait(READY, f"probe-{label}-ready", 30, fail=False) or ""
     RESOURCES[label] = oc.last_resources(scr)
     return oc.last_probe(scr)
@@ -188,6 +195,7 @@ def session_admin(s: Tso, dsn, checks, data):
     call(s, dsn, "OMVST", "hooks-start", PROMPT)
     scr = shell_cmd(s, "_echo Mixed Case  text", "hook-echo", r"OMVST ECHO len=")
     data["echo"] = oc.ECHO.findall(scr)
+    shell_cmd(s, "_jscb", "hook-jscb", r"OMVST JSCB JSCBAUTH")
     scr = shell_cmd(s, "_auth", "hook-auth", r"OMVST AUTH-ENDED")
     st = oc.states(scr)
     data["auth_states"] = st
@@ -236,8 +244,9 @@ def session_admin(s: Tso, dsn, checks, data):
     data["probe_after_next_start"] = p
     checks["next_start_clears"] = p is not None and p[0] == 0
 
-    # R101-2: a failed STAX cancel must not end normally (the test build
-    # cancels for real, then reports RC 99)
+    # R101-2: a failed STAX cancel must not end normally. The test build skips
+    # the cancel, so the exit (CVTBRET) is still queued when U3904 ends the
+    # task; PA1 at READY must then do no harm, and the session must still work.
     call(s, dsn, "OMVST", "staxfail-start", PROMPT)
     scr = shell_cmd(s, "_staxfail", "staxfail", READY, timeout=90)
     data["staxfail_states"] = oc.states(scr)
@@ -246,6 +255,22 @@ def session_admin(s: Tso, dsn, checks, data):
     p = probe(s, dsn, "after-staxfail")
     data["probe_after_staxfail"] = p
     checks["staxfail_clear"] = p is not None and p[0] == 0
+    time.sleep(1)
+    s.t.do("PA(1)")
+    time.sleep(5)
+    pa1 = s.snap("staxfail-pa1-at-ready")
+    p = probe(s, dsn, "after-staxfail-pa1", fail=False)
+    data["probe_after_staxfail_pa1"] = p
+    checks["staxfail_pa1_safe"] = (p is not None and p[0] == 0
+                                   and not re.search(r"ABEND|IEA\d+|ENDED DUE TO ERROR", pa1))
+
+    # R101-6: no attention exit, no shell
+    s.send(f"CALL '{dsn}(OMVST)' '_nostax'", clear=True)
+    scr = s.wait(READY, "nostax", timeout=60)
+    m = oc.NOSTAX.search(scr)
+    data["nostax"] = m.group(1) if m else None
+    checks["nostax_refused"] = (bool(m) and oc.exit_codes(scr)[-1:] == [1]
+                                and not re.search(PROMPT, scr, re.M))
 
     # R101-1: a clear that leaves JSCBAUTH set must not end normally. The
     # session may stay authorized afterwards; session C checks the LOGOFF.
@@ -258,9 +283,8 @@ def session_admin(s: Tso, dsn, checks, data):
     data["probe_after_clearfail"] = probe(s, dsn, "after-clearfail", fail=False)   # recorded only
 
     stable = ("baseline", "after-exit", "after-repeats", "after-attention", "after-recovered-abend",
-              "after-unrecovered-abend", "after-next-start", "after-staxfail")
-    checks["resources_stable"] = oc.resources_stable({k: RESOURCES.get(k) for k in stable},
-                                                     "after-exit", "after-repeats")
+              "after-unrecovered-abend", "after-next-start", "after-staxfail", "after-staxfail-pa1")
+    checks["resources_stable"] = oc.resources_stable({k: RESOURCES.get(k) for k in stable}, "baseline")
 
 
 def session_relogon(s: Tso, dsn, checks, data):

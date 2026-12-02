@@ -6,10 +6,11 @@ Used by omvs_guest.py inside the tools container and by the host suite
 import re
 
 PROBE = re.compile(r"OSEJSCB JSCBAUTH=(\d) TESTAUTH=(\d+)")
-RESOURCES = re.compile(r"OSEJSCB JSCBAUTH=(\d) TESTAUTH=(\d+) TASKS=(-?\d+) FREEK=(-?\d+)"
-                       r" JSCB=([0-9A-F]{6}) JSTCB=([0-9A-F]{6})")
+RESOURCES = re.compile(r"OSEJSCB JSCBAUTH=(\d) TESTAUTH=(\d+) TASKS=(-?\d+) FREEK=(-?\d+) TOTALK=(-?\d+)")
+ADDR = re.compile(r"OSEJSCB-ADDR JSCB=([0-9A-F]{6}) JSTCB=([0-9A-F]{6})")
 STATE = re.compile(r"OMVST (\S+) JSCBAUTH=(\d) TESTAUTH=(\d+) HELD=(\d)")
 STATE_JSCB = re.compile(r"OMVST \S+ JSCBAUTH=\d TESTAUTH=\d+ HELD=\d JSCB=([0-9A-F]{6})")
+NOSTAX = re.compile(r"omvs: attention exit could not be set \(STAX rc=(\d+)\) - not starting")
 SECURITY = "omvs: SECURITY: JSCBAUTH is still set after the SVC 244 clear."
 STAX_FAIL = re.compile(r"omvs: the attention exit was not cancelled \(STAX rc=(\d+)\)")
 NOT_NORMAL = "omvs: not returning to READY normally. LOGOFF now"
@@ -26,25 +27,27 @@ def last_probe(screen: str):
 
 
 def last_resources(screen: str):
-    """The last full OSEJSCB line as {bit, testauth, tasks, freek, jscb, jstcb}, or None."""
-    found = RESOURCES.findall(screen)
-    if not found:
+    """The last OSEJSCB lines as {bit, testauth, tasks, freek, totalk, jscb, jstcb}, or None."""
+    found, addr = RESOURCES.findall(screen), ADDR.findall(screen)
+    if not found or not addr:
         return None
-    b, a, t, f, j, s = found[-1]
-    return {"bit": int(b), "testauth": int(a), "tasks": int(t), "freek": int(f), "jscb": j, "jstcb": s}
+    b, a, t, f, tk = found[-1]
+    j, s = addr[-1]
+    return {"bit": int(b), "testauth": int(a), "tasks": int(t), "freek": int(f), "totalk": int(tk),
+            "jscb": j, "jstcb": s}
 
 
-def resources_stable(probes: dict, before: str, after: str) -> bool:
-    """Acceptance 1 (R101-3): every probe counted the same number of tasks (and
-    a real count), and the largest free block after the repeated starts is no
-    smaller than before them."""
-    if not probes or any(p is None for p in probes.values()):
+def resources_stable(probes: dict, base: str) -> bool:
+    """Acceptance 1 (R101-3, R101-5), against the first probe of the session
+    (`base`, taken before any shell ran): every probe counts the same tasks,
+    and no less largest-block or total subpool 0 storage."""
+    b = probes.get(base)
+    if b is None or any(p is None for p in probes.values()):
         return False
-    tasks = {p["tasks"] for p in probes.values()}
-    if len(tasks) != 1 or min(tasks) < 1:
+    if b["tasks"] < 1 or b["freek"] <= 0 or b["totalk"] < b["freek"]:
         return False
-    b, a = probes.get(before), probes.get(after)
-    return b is not None and a is not None and b["freek"] > 0 and a["freek"] >= b["freek"]
+    return all(p["tasks"] == b["tasks"] and p["freek"] >= b["freek"] and p["totalk"] >= b["totalk"]
+               for p in probes.values())
 
 
 def fatal_end_ok(screen: str, auth_set: bool, stax_rc=None) -> bool:
@@ -100,6 +103,8 @@ REQUIRED = {
     "resources_stable": "1",
     "staxfail_caught": "R101-2",
     "staxfail_clear": "R101-2",
+    "staxfail_pa1_safe": "R101-2",
+    "nostax_refused": "R101-6",
     "clearfail_caught": "R101-1",
     "logoff_clears": "R101-1",
     "mvsce02_refused_message": "3",
