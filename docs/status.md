@@ -1,7 +1,7 @@
 # Project status
 
 Updated: 2026-12-01 by the coordinator (OSE-007 IMPLEMENTED: identity audit, threat model draft, negative test plan; review next)
-Milestone: **M0b, OSE audits** (M0a accepted 2026-11-28; platform vendored from mvp-dev v1.0.1)
+Milestone: **M1, single-user lab** (M0a accepted 2026-11-28; M0b accepted 2026-12-02 by owner delegation; platform vendored from mvp-dev v1.0.1)
 Guest lease: use `make lease-status` / scripts/guest/guest.py; the tool registry is authoritative (OSE-009 merged 2026-11-27; tasks/README.md Guest resources). This line is a pointer, not a lock.
 
 ## Summary
@@ -32,9 +32,9 @@ Merged to main after independent review (2026-11-26):
 | Gate criterion | Tasks | Evidence/state |
 |---|---|---|
 | UFSD read/write across two guest clients, persistence and failures | 005, 006 | source audit and OSE-006 VERIFIED at d062852; independent guest repeat retained, stricter criteria/new guest evidence reviewed; session leak and disclosed follow-ups tracked |
-| Trusted identity, alternate access paths and OSE security feasibility | 005, 007 | known gaps retained; 007 waits for M0a |
-| Execution mechanisms/runtime feasibility and actual OSE interfaces | 008, 011, 012 | 011/012 accepted evidence; 008 waits for M0a |
-| Remaining M0 questions, UFSD/toolchain/process decisions and M1 decomposition | 010 | requires M0a and OSE audits; no security requirement waived |
+| Trusted identity, alternate access paths and OSE security feasibility | 005, 007 | met as feasibility, not security; M-5 chosen, P-4..P-6 and negative tests open |
+| Execution mechanisms/runtime feasibility and actual OSE interfaces | 008, 011, 012 | met as documented feasibility; isolation measurements remain in M2 |
+| Remaining M0 questions, UFSD/toolchain/process decisions and M1 decomposition | 010 | accepted 2026-12-02 by owner delegation after independent r2 review; ADRs 0009–0011 accepted; no security requirement waived |
 
 ## Task board
 
@@ -49,13 +49,18 @@ Merged to main after independent review (2026-11-26):
 | OSE-007 | RAKF/SSI identity audit | MERGED (ed18270; VERIFIED r9 0d42421; human security review accepted; M-5 chosen; partial-card case open until NEG-PL-05d) | high | coordinator |
 | OSE-008 | Execution model and runtime audit | MERGED (1483b0c; VERIFIED r9; EXP-007 merged 96b641b, UD-5 upstream issue) | high | coordinator |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
-| OSE-010 | M0b OSE gate review | BACKLOG (after M0a and OSE audits) | high and human | — |
+| OSE-010 | M0b OSE gate review | VERIFIED (r2; M0b accepted 2026-12-02 by owner delegation; ADRs 0009–0011 accepted) | high and human | coordinator |
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
 | OSE-012 | C subset and libc POSIX inventory | MERGED (VERIFIED, static inventory and compile probes) | economy, standard review | — |
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
+| OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | READY (M0b and ADR 0009 accepted) | standard | — |
+| OSE-102 | POSIX file layer over libufs (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
+| OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
+| OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
+| OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | BACKLOG (after OSE-101..104 verified) | standard | — |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
@@ -616,3 +621,27 @@ Review `review/OSE-017-r2` of `71a1ade..ac37f2c`: VERIFIED for the proposed card
 ## OSE-008 UD-5 cross-reference — 2026-12-01
 
 At the human's instruction ("accept the UD-5 reference"), the execution-model audit's X-1 START row, PM-B, X-5, U-7 and X-9 item 2 now carry update markers. They point to EXP-007, identity audit UD-5 and threat model T-13: ordinary users can START a procedure through a `/*$VS` card on the internal reader. The human accepted it without a separate review round; the referenced findings were independently verified. Documents only.
+
+## OSE-010 implemented — 2026-12-01
+
+The M0b gate review is drafted on `task/OSE-010-m0-gate` for independent review and the human's decision.
+- **Re-run evidence:** host suite 241 OK on `main`; the UFSD guest suite T001–T008 PASS on a new disposable volume (run 20261201T205125Z-16780); the E-5 and EXP-007 guest runs from the same day.
+- **Assessment:** UFSD row met; identity and execution rows met as **feasibility** results, with the open items listed in the card.
+- **Spec §10 questions:** all seven answered with evidence.
+- **Proposed ADRs:** 0009 (single-user PM-C lab first; the shell runs authorized through SVC 244 in the lab, because libufs requires it; multi-user gated by M2 and M3), 0010 (keep UFSD; never trust its client-asserted identity; M-5 in front), 0011 (M-5; fail closed; no implementation while P-4..P-6 are open).
+- **M1 cards OSE-101..105:** shell skeleton, POSIX file layer, external-command registry, basic commands, M1 acceptance suite. All are single-user lab only and BACKLOG until the human accepts M0b.
+
+No security gate is waived. Documents only, apart from the guest re-run.
+## OSE-010 independent high-tier review r1 — 2026-12-01
+
+Review `review/OSE-010-r1` of `632da32..e2a42ef`: changes requested. The saved UFSD rerun supports T001–T008 PASS with no taint; the identity and execution gate rows claim feasibility only, and the ADRs remain Proposed. R10-1 qualifies ADR 0009 PM-B isolation and ADR 0010's UD-5 access claim; R10-2 corrects the registry trust boundary for an ADMIN/SVC244 lab shell; R10-3 requires an explicit SVC244 authorization lifetime and recovery check; R10-4 qualifies the RAKF partial-card case in §10; R10-5 completes the exact Hercules pin and C-subset limits. See the OSE-010 card. Repo/diff checks RC 0. No optional guest repeat, security test, merge, or push.
+
+## OSE-010 r1 rework — 2026-12-02
+
+R10-1..R10-5 addressed on `task/OSE-010-m0-gate`; see the card's "Rework after r1" section. ADR 0009 qualifies PM-B isolation and states that nothing in the lab is protected from the ADMIN shell user; ADR 0010 separates UD-5 (observed START) from A-10 (untested); OSE-103's registry boundary is command text and unprivileged users only; OSE-101 defines the `JSCBAUTH` lifetime and tests it, with the post-ABEND state an open lab risk; §10 states the partial-card case, the exact Hercules pin and the measured C-subset limits. Documents only; no guest run.
+
+### 2026-12-02 — OSE-010 r2 and M0b decision
+
+`review/OSE-010-r2` of `d67c446..bb80178`: **VERIFIED**. R10-1..R10-5 closed, no new finding. The owner delegated the gate/ADR/spec/queue decisions to the independent reviewer. M0b passes as feasibility, completing M0; it does not establish multi-user security. ADRs 0009–0011 are Accepted, including the ADMIN/SVC244 single-user lab exposure. Spec §2 now names installed RAKF v2.1.0 (`941b07dc`). The M1 queue is released in dependency order: OSE-101 READY; OSE-102..105 BACKLOG until their listed predecessors are VERIFIED/MERGED. M2/M3, P-4..P-6, negative tests and known upstream defects remain open. No guest/host rerun, merge or push in this review.
+
+After the review, `ose-g010-a` was removed under an OSE-010-REVIEW lease: `docker ps -a --filter volume=ose-g010-a` returned no containers, `docker volume rm ose-g010-a` RC 0, the lease was released, and follow-up volume and lease checks returned empty/no leases.
