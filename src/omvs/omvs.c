@@ -40,6 +40,9 @@
 **   _preload M LOAD M from the OSE library and keep it loaded, so that
 **              the next command M must be refused (review R103-1)
 **   _unload M  DELETE M
+**   _swap A B  the next command for module A runs with A's directory entry
+**              carrying B's TTR and user data (review R103-1 round r2: shows
+**              that LOAD DE= fetches what the entry points at, not the name)
 **   _clearfail leave the shell holding authorization with the SVC 244 clear
 **              skipped, as if RAKF refused it; finish() must catch it (U3903)
 **   _staxfail  leave the shell with the STAX cancel skipped and reported as
@@ -137,6 +140,13 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
         unsigned code = 0;
         void *epa = ext_load(arg + 9, ext_library_dcb(), &code);
         sprintf(msg, "OMVST PRELOAD %.8s EPA=%06X CODE=%03X", arg + 9, (unsigned)epa & 0xFFFFFFU, code & 0xFFFU);
+        term_put(msg);
+    } else if (strncmp(arg, "_swap ", 6) == 0) {
+        char a[9], b[9];
+        if (sscanf(arg + 6, "%8s %8s", a, b) == 2)
+            sprintf(msg, "OMVST SWAP %s %s RC=%d", a, b, ext_test_swap(a, b));
+        else
+            sprintf(msg, "OMVST SWAP RC=-2");
         term_put(msg);
     } else if (strncmp(arg, "_unload ", 8) == 0) {
         sprintf(msg, "OMVST UNLOAD %.8s RC=%d", arg + 8, __delete(arg + 8));

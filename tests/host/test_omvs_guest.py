@@ -133,6 +133,7 @@ class TestExternalCommands(unittest.TestCase):
         self.assertEqual(oc.last_jpa(scr), ("HELLO", 2, "9C1230"))
         self.assertIsNone(oc.last_jpa("nothing"))
         self.assertIn("x_loaded_copy_refused", oc.REQUIRED)
+        self.assertIn("x_load_bound_to_entry", oc.REQUIRED)
         self.assertIsNone(oc.last_status("OSEJSCB JSCBAUTH=0\n"))
         self.assertIsNone(oc.last_status(None))
 

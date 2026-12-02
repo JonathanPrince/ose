@@ -1,5 +1,5 @@
 # OSE-104 — Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab)
-Status: BACKLOG (M0b and ADRs accepted 2026-12-02; READY after OSE-102 and OSE-103 are VERIFIED or MERGED)
+Status: READY (2026-12-02: OSE-102 and OSE-103 merged)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-102, OSE-103
 Owner:

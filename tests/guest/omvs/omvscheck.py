@@ -123,6 +123,7 @@ REQUIRED = {
     "x_test_entries_absent_in_omvs": "103-4a",
     "x_unloaded_after_run": "R103-1",
     "x_loaded_copy_refused": "R103-1",
+    "x_load_bound_to_entry": "R103-1",
     "x_mvsce02_update_refused": "103-4b",
     "x_registry_unchanged_after_attempt": "103-4b",
     "shutdown_clean": "setup",

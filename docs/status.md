@@ -57,9 +57,9 @@ Merged to main after independent review (2026-11-26):
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
-| OSE-102 | POSIX file layer over libufs (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
-| OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | IMPLEMENTED (r1 rework: no LINK, the shell runs only a copy it fetched and checked; environment moved to OSE-104 by human decision; re-review pending) | standard → high and human | coordinator |
-| OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
+| OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
+| OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
+| OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | READY (OSE-102 and OSE-103 merged; built-ins decided 2026-12-02, on the task branch) | standard | — |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | BACKLOG (after OSE-101..104 verified) | standard | — |
 
 ## Decisions needed from the human
@@ -89,6 +89,7 @@ Resolved 2026-11-26:
 - **Windows `core.autocrlf=true` silently corrupts MVP text packages** in a working tree (sysgen-pins P-9). Clones must use `core.autocrlf=false` and be validated before use (MANIFEST steps 2–3). Owner: OSE-003.
 - The toolchain macros (maclib370) come from TK5, not MVS/CE. Whether libc370 built against them runs correctly on MVS/CE needs a guest run (OSE-004 T-1).
 - **OMVS STAX parameter list may outlive the module (OSE-101, TAXESTAX).** TSO's TAXE keeps the address of OMVS's static 20-byte STAX list (`IKJTAXE.macro:52`). If a real STAX cancel failed, a later attention could in principle make TSO read freed storage. The exit routine is resident CVTBRET, so no freed code can run; one queued-exit test after U3904 was harmless; a real cancel failure was never induced. **Accepted by the human 2026-12-02 as an open single-user lab risk.** Revisit before any multi-user claim or if the STAX list gains buffers or a user parameter. Owner: coordinator (OSE-101 card, "Human decision").
+- **UFSD creates names under a regular file (OSE-102, new gap, data integrity).** `do_mkdir` and `do_fopen`'s create path do not check that the parent is a directory; `ufsd_dir_add` then writes a directory entry into the file's data or appends a block to it. Observed: `mkdir("file/x")` succeeded (OSE-102 run 1); the damage to the file is read from source. The OSE layer checks the parent first. Lookups through a file read its data as directory entries (hypothesis; M3 once permissions exist). Upstream report: the human handles it (2026-12-02); write-up and draft issue in `docs/research/2026-12-02-ufsd-create-under-file.md`. Other libufs clients (FTPD, HTTPD, mvsMF, batch) are not protected.
 - **JSCBAUTH after an ABEND the shell does not catch** (OSE-101 acceptance 2a): it read 0 at READY in every run, but the mechanism that clears it is unidentified. Open lab risk.
 
 ## Next actions
@@ -721,6 +722,41 @@ The human accepted the r3 result: the SVC 244 authorized context for the single-
 
 `task/OSE-101-omvs-shell-skeleton` (with reviews r1, r2 and r3) merged to `main` as `024859e` and pushed on the human's instruction. OSE-102 and OSE-103 are unblocked.
 
+## OSE-102 implementation — 2026-12-02
+
+POSIX file layer over libufs on `task/OSE-102-posix-file-layer-libufs`: `src/libose` (15 calls, OSE headers), host tests (mapping logic in C with host gcc, oracle), guest tests T-PSX-001..007. Guest run `20261202T131059Z-38500` on disposable `ose-g102-a` under a lease: all 7 tests pass, clean shutdown; run 1 failed one check and found a UFSD defect (see Risks). `docs/compatibility.md`: 15 functions `limited` with test IDs.
+
+For the human:
+1. **ENOSYS:** libc370 (2.25.1 and 2.29.2) defines it only inside `#if 0`; OSE-012 L-2 said it exists as 38, which is wrong (38 is ENOTSOCK). OSE-102 defines ENOSYS = 88, in a gap libc370 leaves unused. This is a provisional ABI choice; the alternative is EOPNOTSUPP (45).
+2. **Upstream report** of the create-under-a-file defect: the human handles it (2026-12-02); see `docs/research/2026-12-02-ufsd-create-under-file.md`.
+
+Independent high-tier review next. Nothing merged or pushed.
+
+## OSE-102 independent review r1 — 2026-12-02
+
+Focused `8c7c459..aa3f1c6` on `review/OSE-102-r1`: **changes requested**. R102-1/P2: lexical `..` handling bypasses missing or non-directory components, and `open()` can create a regular file for a path ending in `/`. R102-2/P2: absent functions fail to compile/link although the card and compatibility matrix say unsupported calls return ENOSYS. R102-3/P3: the old libc370 inventory still asserts ENOSYS=38 without a correction marker. The pinned evidence otherwise supports the provisional ENOSYS=88 choice (still for the human), libufs assumptions, and the UFSD defect note's observed/source/hypothesis split. See the card for exact lines and remedies.
+
+Independent rebuild matched the author's POSIXT and XMIT hashes. Fresh leased guest run `20261202T151139Z-637` on `ose-review-102-r1` passed T-PSX-001..007 without taint, with clean shutdown (RC 0, 105 s). Full host suite RC 0, 273 tests OK; repository and range diff checks RC 0. No upstream change, merge or push.
+After the OSE-102 review, `ose-g102-a` and `ose-review-102-r1` were removed under separate leases and verified absent.
+
+## OSE-102 r1 rework — 2026-12-02
+
+All three r1 findings are addressed on `task/OSE-102-posix-file-layer-libufs`:
+- **R102-1:** `a/..` now requires `a` to be an existing directory; a trailing `/` never creates a file. Also found and fixed: `rmdir("x/..")` could have removed the parent.
+- **R102-2:** ENOSYS stubs for the 14 unsupported calls. `creat`, `fsync`, `isatty` and `umask` are implemented.
+- **R102-3:** dated correction in the OSE-012 inventory.
+
+Human decision: ENOSYS = 134 (z/OS value), replacing 88. Guest run `20261202T155530Z-326` on `ose-g102-b`: all 8 tests pass, clean shutdown. Host suite: 273 OK. Re-review next. Nothing merged or pushed.
+
+## OSE-102 independent review r2 — 2026-12-02
+
+Focused `47cac22..8366fa7` on `review/OSE-102-r2`: **VERIFIED**. R102-1..3 closed by checked `..` resolution and trailing-slash refusal, the declared ENOSYS stubs with limited additional calls, and a dated inventory correction. Human selected ENOSYS=134. Independent leased guest run `20261202T164423Z-268` on `ose-review-102-r2` passed T-PSX-001..008 without taint and shut down cleanly (RC 0, 99 s); POSIXT and XMIT hashes match the author. Host suite RC 0, 273 OK; repository and range diff checks RC 0. Exact hashes and limits are in the card. No merge or push.
+The author and reviewer disposable volumes were removed under separate leases and verified absent.
+
+## OSE-102 merged — 2026-12-02
+
+`task/OSE-102-posix-file-layer-libufs` (with reviews r1 and r2) merged to `main` as `b363efc` and pushed on the human's instruction. Host suite on the merge: 273 OK. OSE-104 now needs only OSE-103. The UFSD create-under-file defect stays with the human for upstream (`docs/research/2026-12-02-ufsd-create-under-file.md`).
+
 ## OSE-103 implementation — 2026-12-02
 
 External commands on `task/OSE-103-external-command-registry`:
@@ -747,3 +783,25 @@ Independent rebuild matched all author payload hashes. A byte scan of the built 
 - **Guest run `20261202T161313Z-626`** on `ose-g103-b`: 43/43 required checks, clean shutdown. Host suite: 265 OK.
 
 Re-review, then human review. Nothing merged or pushed.
+
+## OSE-103 independent review r2 — 2026-12-02
+
+Focused `abcf0f1..4dde78e` and authorized-code review on `review/OSE-103-r2`: **changes requested**. R103-2 is closed by the human's argv-only scope decision. R103-1 remains open: the preflight JPA check and independent guest's preloaded HELLO refusal close the tested collision, but the post-LOAD CDE has no library provenance field and the pinned MVS macro does not establish target search precedence for the separate `LOAD EPLOC=,DCB=`. Establish that on MVS 3.8j or bind and prove the directory-entry load. Guest run `20261202T164814Z-1705` on leased `ose-review-103-r2` passed all 43 checks, RC 0, clean shutdown; rebuilt hashes match author. Host suite RC 0, 265 OK; repository and diff checks RC 0. No new SVC/profile/privileged service, merge or push. The card answers the six security questions and records exact evidence hashes. Human authorized-code gate remains pending technical closure.
+The author and reviewer disposable volumes were removed under separate leases and verified absent.
+
+## OSE-103 r2 rework — 2026-12-02
+
+- **R103-1:** the shell now loads by the directory entry BLDL returned (`LOAD DE=,DCB=`), not by name. The encoding is the pinned MVS 3.8j LOAD macro's.
+- **Guest proof:** the test hook `_swap HELLO OSEJSCB` gave HELLO's entry OSEJSCB's TTR and user data. `hello 63` then ran OSEJSCB's code (RC 0, no HELLO output); the next `hello 64` ran HELLO, and no copy stayed loaded.
+- **Guest run `20261202T184026Z-974`** on `ose-g103-d`: 44/44 required checks, clean shutdown. Run 7 (`20261202T182348Z-81`) did not test anything: the harness missed `IEA101A` and timed out at IPL; cause not identified. Host suite: 266 OK, none skipped, 309 s.
+
+Re-review, then human authorized-code review. Nothing merged or pushed.
+
+## OSE-103 independent review r3 — 2026-12-02
+
+Focused `90ee612..88f516f` on `review/OSE-103-r3`: **VERIFIED; R103-1 closed for the stated single-user lab boundary.** `ext_load_de` matches the pinned `LOAD.macro`; BLDL requests the full 76-byte entry and requires private-library Z=0. The swap implementation is guarded by `OMVS_TEST_HOOKS`, and the rebuilt production OMVS contains no swap command or message. Independent fresh leased guest run `20261202T192755Z-2063` passed all 44 checks, including `x_load_bound_to_entry`, and shut down cleanly in 447 s; rebuilt hashes match the author. Full host suite: 266 OK; focused host tests: 25 OK; repository/range checks and changed-file password-value scan passed. The ADMIN library-change and concurrent same-name-load limits remain explicit. No profile change, merge or push. Human authorized-code review remains pending; exact hashes are in the card.
+The retained author volume and reviewer volume were removed under separate leases and verified absent.
+
+## OSE-103 merged — 2026-12-02
+
+`task/OSE-103-external-command-registry` (with reviews r1, r2 and r3, and the human's merge clearance) merged to `main` as `916fdcf`. The conflicts in this file and `tasks/usage.jsonl` were both sides' appended entries; both were kept, OSE-102's first. Host suite on the merge: 283 OK. The branch also carried the OSE-104 card's environment acceptance 4 and the design question about the file commands. The human's answer (built-ins; access by filesystem permissions on the objects) is on `task/OSE-104-basic-commands` (`1094970`) and reaches `main` with that card. OSE-104 is READY.

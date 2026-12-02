@@ -61,14 +61,38 @@ class Source(unittest.TestCase):
         And the shell never LINKs (a DCB alone did not confine LINK in run 2)."""
         src = (ROOT / "src" / "omvs" / "omvsexec.c").read_text(encoding="utf-8")
         body = src[src.index("int ext_run("):]
-        order = ["if (ext_jpa_find(member, 0))", "ext_in_library(member, dcb) != 1",
-                 "ext_load(member, dcb,", "c->CDATTR & CDJPA", "CDMIN | CDNIP",
+        order = ["if (ext_jpa_find(member, 0))", "ext_bldl(member, dcb, &de) != 1",
+                 "epa = ext_load_de(&de, dcb,", "c->CDATTR & CDJPA", "CDMIN | CDNIP",
                  "A24(c->CDENTPT) != A24(epa)", "try(do_call", "res->delete_rc = __delete(member)"]
         pos = [body.index(o) for o in order]
         self.assertEqual(pos, sorted(pos))
         code = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
         self.assertNotIn("__linkx", code)
         self.assertNotIn("SVC\t6", code)
+        # Round r2: the command path loads by the BLDL entry, never by name.
+        self.assertNotIn("ext_load(", body)
+        self.assertNotIn("__loadx", body)
+        self.assertEqual(body.count("ext_load_de("), 1)
+        # the entry swap exists only in the test build
+        hooks = code.split("#ifdef OMVS_TEST_HOOKS")
+        self.assertEqual(sum("swap_entry(member" in h.split("#endif")[0] for h in hooks[1:]), 1)
+        self.assertNotIn("swap_entry(member", "".join(h.split("#endif", 1)[-1] for h in hooks[1:]) + hooks[0])
+
+    def test_load_de_encoding(self):
+        """LOAD DE= as the pinned MVS 3.8j macro encodes it (maclib370 LOAD.macro):
+        R0 = minus the entry address (LNR), R1 = DCB with X'80000000' (ERRET), SVC 8."""
+        src = (ROOT / "src" / "omvs" / "omvsexec.c").read_text(encoding="utf-8")
+        fn = src[src.index("static void *ext_load_de("):src.index("void *ext_load(const char")]
+        self.assertIn("0U - A24(de)", fn)
+        self.assertIn("A24(dcb) | 0x80000000U", fn)
+        self.assertIn('"SVC\\t8', fn)
+        self.assertIn("b.ll = sizeof(DE76)", src)
+        macro = ROOT / "artifacts" / "cache" / "maclib370" / "maclib" / "LOAD.macro"
+        if macro.exists():
+            m = macro.read_text(encoding="latin-1")
+            self.assertIn("&DE=", m)
+            self.assertIn("LNR   0,0", m)
+            self.assertIn("X'80000000'", m)
 
 
 if __name__ == "__main__":
