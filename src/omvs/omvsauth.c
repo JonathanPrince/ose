@@ -13,12 +13,26 @@
 ** the bit is set, so a bit left set by an earlier failure is cleared too.
 ** This limits accidents only; the ADMIN user can set it at will (ADR 0009).
 **
+** RAKF RACHECKs the clear as well (RAK0001.jcl:97-108) and returns without
+** changing the bit if that check fails, so SVC 244 returning is no proof.
+** auth_end() therefore reads JSCBAUTH afterwards and reports whether it is
+** still set; the shell does not return normally to READY if it is (OSE-101
+** review R101-1; see fatal_end() in omvs.c).
+**
 ** auth_jscb() reads the bit directly: PSA+540 (PSATOLD) -> TCB, TCB+180
 ** (TCBJSCB) -> JSCB, JSCB+236 bit X'01'. Fetch only, problem state.
 */
 #include "omvs.h"
 
 static int held;
+#ifdef OMVS_TEST_HOOKS
+static int skip_clear;          /* _clearfail: simulate a refused clear */
+
+void ahook_noclear(void)
+{
+    skip_clear = 1;
+}
+#endif
 
 int auth_jscb(void)
 {
@@ -27,6 +41,21 @@ int auth_jscb(void)
 
     jscb = (unsigned char *)((unsigned)jscb & 0x00FFFFFFU);
     return (jscb[236] & 0x01) ? 1 : 0;
+}
+
+/* The JSCB and job-step TCB addresses this task sees (TCB+180, TCB+X'7C'),
+** printed by the test build and the probe so the evidence shows whether the
+** shell and a later CALLed program share one JSCB (identity audit UD-3). */
+unsigned jscb_addr(void)
+{
+    unsigned char *tcb = *(unsigned char **)540;
+    return *(unsigned *)(tcb + 180) & 0x00FFFFFFU;
+}
+
+unsigned jstcb_addr(void)
+{
+    unsigned char *tcb = *(unsigned char **)540;
+    return *(unsigned *)(tcb + 0x7C) & 0x00FFFFFFU;
 }
 
 int auth_testauth(void)
@@ -57,13 +86,19 @@ int auth_begin(void)
     return 1;
 }
 
-void auth_end(void)
+int auth_end(void)
 {
     /* Only when there is something to clear: a refused SVC 244 is a RAKF
     ** violation, and a user without the grant cannot have set the bit. */
-    if (held || auth_jscb())
-        svc244(0);
+    if (held || auth_jscb()) {
+#ifdef OMVS_TEST_HOOKS
+        if (!skip_clear)
+#endif
+            svc244(0);
+    }
     held = 0;
+    /* The postcondition, read from the JSCB itself, not assumed (R101-1). */
+    return auth_jscb();
 }
 
 int auth_held(void)

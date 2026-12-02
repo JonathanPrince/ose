@@ -6,7 +6,14 @@ Used by omvs_guest.py inside the tools container and by the host suite
 import re
 
 PROBE = re.compile(r"OSEJSCB JSCBAUTH=(\d) TESTAUTH=(\d+)")
+RESOURCES = re.compile(r"OSEJSCB JSCBAUTH=(\d) TESTAUTH=(\d+) TASKS=(-?\d+) FREEK=(-?\d+)"
+                       r" JSCB=([0-9A-F]{6}) JSTCB=([0-9A-F]{6})")
 STATE = re.compile(r"OMVST (\S+) JSCBAUTH=(\d) TESTAUTH=(\d+) HELD=(\d)")
+STATE_JSCB = re.compile(r"OMVST \S+ JSCBAUTH=\d TESTAUTH=\d+ HELD=\d JSCB=([0-9A-F]{6})")
+SECURITY = "omvs: SECURITY: JSCBAUTH is still set after the SVC 244 clear."
+STAX_FAIL = re.compile(r"omvs: the attention exit was not cancelled \(STAX rc=(\d+)\)")
+NOT_NORMAL = "omvs: not returning to READY normally. LOGOFF now"
+CLEARED = "omvs: authorization cleared (JSCBAUTH checked)"
 EXIT_LINE = re.compile(r"omvs: exit (\d+)")
 RECOVERED = re.compile(r"omvs: recovered from ABEND S([0-9A-F]{3}) U(\d{4})")
 ECHO = re.compile(r"OMVST ECHO len=(\d+) \[(.*)\]")
@@ -16,6 +23,40 @@ def last_probe(screen: str):
     """The last OSEJSCB line on a screen as (bit, testauth rc), or None."""
     found = PROBE.findall(screen)
     return (int(found[-1][0]), int(found[-1][1])) if found else None
+
+
+def last_resources(screen: str):
+    """The last full OSEJSCB line as {bit, testauth, tasks, freek, jscb, jstcb}, or None."""
+    found = RESOURCES.findall(screen)
+    if not found:
+        return None
+    b, a, t, f, j, s = found[-1]
+    return {"bit": int(b), "testauth": int(a), "tasks": int(t), "freek": int(f), "jscb": j, "jstcb": s}
+
+
+def resources_stable(probes: dict, before: str, after: str) -> bool:
+    """Acceptance 1 (R101-3): every probe counted the same number of tasks (and
+    a real count), and the largest free block after the repeated starts is no
+    smaller than before them."""
+    if not probes or any(p is None for p in probes.values()):
+        return False
+    tasks = {p["tasks"] for p in probes.values()}
+    if len(tasks) != 1 or min(tasks) < 1:
+        return False
+    b, a = probes.get(before), probes.get(after)
+    return b is not None and a is not None and b["freek"] > 0 and a["freek"] >= b["freek"]
+
+
+def fatal_end_ok(screen: str, auth_set: bool, stax_rc=None) -> bool:
+    """The shell's failure end (R101-1/2): the right messages, no normal exit
+    line, and the FATAL state line showing the bit as the case expects."""
+    st = states(screen).get("FATAL")
+    if st is None or NOT_NORMAL not in screen or exit_codes(screen):
+        return False
+    if (SECURITY in screen) != auth_set or st[0] != (1 if auth_set else 0):
+        return False
+    m = STAX_FAIL.search(screen)
+    return (m is not None and int(m.group(1)) == stax_rc) if stax_rc is not None else m is None
 
 
 def states(screen: str) -> dict:
@@ -52,9 +93,15 @@ REQUIRED = {
     "attention_clear": "2a",
     "abend_recovered_message": "2",
     "abend_recovered_clear": "2a",
+    "abend_recovered_verified_message": "2a",
     "abendx_held_before_abend": "2a",
     "abendx_ready": "2",
     "next_start_clears": "2a",
+    "resources_stable": "1",
+    "staxfail_caught": "R101-2",
+    "staxfail_clear": "R101-2",
+    "clearfail_caught": "R101-1",
+    "logoff_clears": "R101-1",
     "mvsce02_refused_message": "3",
     "mvsce02_no_authority": "3",
     "mvsce02_no_abend": "3",

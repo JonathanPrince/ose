@@ -6,11 +6,15 @@ guest_run) in the MVSCE/ directory of a leased, disposable DASD volume. One IPL:
   deploy    MVSCE01 (ADMIN) job OSEODEP: OSELOAD.xmit -> MVSCE01.OSE.LOAD
             (members OMVS, OMVST, OSEJSCB), confirmed by LISTDS
   session A TSO as MVSCE01 (ADMIN, holds SVC244 READ):
-            probe; OMVS start/prompt/exit; three more starts; exit 7;
-            unknown command; bad exit operand; hooks absent in OMVS;
+            probe; OMVS start/prompt/exit; five more starts, then a probe
+            whose task count and largest free block are compared (R101-3);
+            exit 7; unknown command; bad exit operand; hooks absent in OMVS;
             OMVST _echo, _jscb, _auth; attention (PA1); _abend (recovered);
-            _abendx (unrecovered, measured); next OMVS start clears it
+            _abendx (unrecovered, measured); next OMVS start clears it;
+            _staxfail and _clearfail (the failure ends of R101-2 and R101-1)
             (OSEJSCB probe after every case)
+  session C TSO as MVSCE01 again, after session A's LOGOFF: probe (the
+            LOGOFF remedy that the _clearfail message tells the user to use)
   session B TSO as MVSCE02 (no SVC244 grant): probe; OMVS refuses file
             access; OMVST _auth gains nothing; no ABEND
   shutdown  clean, as OSE-003 requires
@@ -128,9 +132,16 @@ def call(s: Tso, dsn, member, label, until, timeout=60):
     return s.wait(until, label, timeout)
 
 
-def probe(s: Tso, dsn, label):
-    """CALL OSEJSCB and return (bit, testauth) or None."""
-    scr = call(s, dsn, "OSEJSCB", f"probe-{label}", r"OSEJSCB JSCBAUTH=\d[\s\S]*^\s*READY\s*$")
+RESOURCES = {}       # probe label -> oc.last_resources(), saved into result.json
+
+
+def probe(s: Tso, dsn, label, fail=True):
+    """CALL OSEJSCB and return (bit, testauth) or None; keeps the full line."""
+    s.send(f"CALL '{dsn}(OSEJSCB)'", clear=True)
+    scr = s.wait(r"OSEJSCB JSCBAUTH=\d[\s\S]*^\s*READY\s*$", f"probe-{label}", 60, fail=fail)
+    if scr is None:
+        scr = s.wait(READY, f"probe-{label}-ready", 30, fail=False) or ""
+    RESOURCES[label] = oc.last_resources(scr)
     return oc.last_probe(scr)
 
 
@@ -156,11 +167,12 @@ def session_admin(s: Tso, dsn, checks, data):
     checks["exit_clear"] = p is not None and p[0] == 0
 
     good = 0
-    for i in range(3):
+    for i in range(5):
         call(s, dsn, "OMVS", f"repeat-{i}-start", PROMPT)
         scr = shell_cmd(s, "exit", f"repeat-{i}-exit", READY)
         good += oc.exit_codes(scr)[-1:] == [0] and not re.search(r"ABEND|IKJ56641I|IEA\d+", scr)
-    checks["repeat_starts"] = good == 3
+    checks["repeat_starts"] = good == 5
+    data["probe_after_repeats"] = probe(s, dsn, "after-repeats")
 
     call(s, dsn, "OMVS", "cmds-start", PROMPT)
     scr = shell_cmd(s, "frobnicate", "cmd-unknown", r"frobnicate: command not found")
@@ -202,6 +214,7 @@ def session_admin(s: Tso, dsn, checks, data):
     data["abend_recovered"] = m.groups() if m else None
     data["abend_states"] = oc.states(scr)
     checks["abend_recovered_message"] = bool(m) and m.group(2) == "3901"
+    checks["abend_recovered_verified_message"] = oc.CLEARED in scr and oc.exit_codes(scr)[-1:] == [134]
     p = probe(s, dsn, "after-recovered-abend")
     data["probe_after_recovered_abend"] = p
     checks["abend_recovered_clear"] = p is not None and p[0] == 0
@@ -222,6 +235,38 @@ def session_admin(s: Tso, dsn, checks, data):
     p = probe(s, dsn, "after-next-start")
     data["probe_after_next_start"] = p
     checks["next_start_clears"] = p is not None and p[0] == 0
+
+    # R101-2: a failed STAX cancel must not end normally (the test build
+    # cancels for real, then reports RC 99)
+    call(s, dsn, "OMVST", "staxfail-start", PROMPT)
+    scr = shell_cmd(s, "_staxfail", "staxfail", READY, timeout=90)
+    data["staxfail_states"] = oc.states(scr)
+    data["staxfail_screen_lines"] = [l.strip() for l in scr.split("\n") if re.search(r"omvs:|ENDED|ABEND", l)]
+    checks["staxfail_caught"] = oc.fatal_end_ok(scr, auth_set=False, stax_rc=99)
+    p = probe(s, dsn, "after-staxfail")
+    data["probe_after_staxfail"] = p
+    checks["staxfail_clear"] = p is not None and p[0] == 0
+
+    # R101-1: a clear that leaves JSCBAUTH set must not end normally. The
+    # session may stay authorized afterwards; session C checks the LOGOFF.
+    call(s, dsn, "OMVST", "clearfail-start", PROMPT)
+    scr = shell_cmd(s, "_clearfail", "clearfail", READY, timeout=90)
+    data["clearfail_states"] = oc.states(scr)
+    data["clearfail_screen_lines"] = [l.strip() for l in scr.split("\n") if re.search(r"omvs:|ENDED|ABEND", l)]
+    checks["clearfail_caught"] = (oc.states(scr).get("CLEARFAIL-HELD", (0,))[0] == 1
+                                  and oc.fatal_end_ok(scr, auth_set=True))
+    data["probe_after_clearfail"] = probe(s, dsn, "after-clearfail", fail=False)   # recorded only
+
+    stable = ("baseline", "after-exit", "after-repeats", "after-attention", "after-recovered-abend",
+              "after-unrecovered-abend", "after-next-start", "after-staxfail")
+    checks["resources_stable"] = oc.resources_stable({k: RESOURCES.get(k) for k in stable},
+                                                     "after-exit", "after-repeats")
+
+
+def session_relogon(s: Tso, dsn, checks, data):
+    p = probe(s, dsn, "after-relogon")
+    data["probe_after_relogon"] = p
+    checks["logoff_clears"] = p is not None and p[0] == 0
 
 
 def session_user(s: Tso, dsn, checks, data):
@@ -280,7 +325,8 @@ def main():
         print(f"deploy: members {members}")
         if checks["deploy"]:
             mark = len(h.console)
-            for tag, (u, p), fn in (("a", (au, ap), session_admin), ("b", (user, pw), session_user)):
+            for tag, (u, p), fn in (("a", (au, ap), session_admin), ("c", (au, ap), session_relogon),
+                                    ("b", (user, pw), session_user)):
                 s = Tso(tso, ev, tag, secrets)
                 try:
                     s.logon(u, p)
@@ -294,6 +340,9 @@ def main():
             window = h.console[mark:]
             data["console_svc244_lines"] = sum(1 for l in window if "SVC244" in l)
             data["console_abend_lines"] = [oc.redact(l, secrets) for l in window if re.search(r"ABEND|IEA995I|IEF450I", l)]
+            data["resources"] = RESOURCES
+            data["state_jscb"] = sorted(set(oc.STATE_JSCB.findall("\n".join(
+                (ev / f).read_text(encoding="utf-8") for f in sorted(os.listdir(ev)) if f.startswith("a-") and f.endswith(".txt")))))
     except Exception as e:  # noqa: BLE001
         result["error"] = str(e)
         print(f"ERROR {e}", file=sys.stderr)

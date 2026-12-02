@@ -26,6 +26,14 @@
 static volatile unsigned char attn_flag;
 static unsigned stax_list[5];
 static int stax_active;
+#ifdef OMVS_TEST_HOOKS
+static int fake_cancel_rc;      /* _staxfail: report a failed cancel */
+
+void thook_badcancel(void)
+{
+    fake_cancel_rc = 99;
+}
+#endif
 
 int term_put(const char *text)
 {
@@ -91,6 +99,12 @@ int attn_on(void)
     return rc;
 }
 
+/* Cancels the exit; returns the STAX RC, 0 only when the cancel succeeded.
+** A nonzero RC means the exit may still be queued with an address inside
+** this module, so the caller must not return normally (R101-2): stax_active
+** stays set and the RC goes back to omvs.c. The test build's _staxfail does
+** the real cancel and then reports RC 99, so the failure path runs without
+** leaving a real exit behind. */
 int attn_off(void)
 {
     volatile int rc = 0;
@@ -101,7 +115,12 @@ int attn_off(void)
             "SVC\t96\n\t"
             "ST\t15,%0"
             : "=m" (rc) : : "0", "1", "14", "15", "memory");
-    stax_active = 0;
+    if (rc == 0)
+        stax_active = 0;
+#ifdef OMVS_TEST_HOOKS
+    if (rc == 0 && fake_cancel_rc)
+        rc = fake_cancel_rc;
+#endif
     return rc;
 }
 

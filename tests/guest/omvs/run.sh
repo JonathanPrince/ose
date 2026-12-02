@@ -6,7 +6,8 @@
 #        BASE_SNAPSHOT  OSE-009 baseline (default h009-base-20261127t165549z-1614)
 # Steps: build (tests/guest/omvs/build.sh), lease the volume, restore the
 # baseline into it, one IPL driven by omvs_guest.py (deploy as MVSCE01, TSO
-# session as MVSCE01, TSO session as MVSCE02, clean shutdown).
+# session as MVSCE01, a second MVSCE01 logon after LOGOFF, TSO session as
+# MVSCE02, clean shutdown).
 # Evidence: artifacts/evidence/ose-101/guest/runs/<UTC>-<pid>/{run,summary.txt},
 # every password redacted. Exit 0 only if every required check passed.
 set -eu
