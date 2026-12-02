@@ -28,6 +28,7 @@ Non-goals (all M1 cards): multi-user use or claims, new SVCs or other authorized
 3. A module that ABENDs returns to the shell with a reported failure; the shell survives.
 4. (a) No shell command text adds, changes or redirects a registry entry (the test tries through arguments, environment and paths, and the resolved module is unchanged). (b) An ordinary user without SVC 244 (MVSCE02) tries to update the registry and is refused by RAKF. (c) The handoff states that the ADMIN shell user can change the registry, per the trust boundary above. *[Revised 2026-12-01 (OSE-010 review R10-2)]*
 5. Repository checks and the host suite pass.
+6. The actual `JSCBAUTH` bit is recorded while an external command runs: the command itself reads JSCB+236 X'01' (as OSE-101's `OSEJSCB` probe does), and the bit is recorded again at READY after the shell exits. Expected: clear in both. *[Added 2026-12-02: moved from OSE-101 acceptance 2a (review R101-4), human approval]*
 
 ## Escalation triggers
 - Anything that needs new authorized code, an SVC, an exit, or a change to RAKF profiles or upstream code → stop; human decision.

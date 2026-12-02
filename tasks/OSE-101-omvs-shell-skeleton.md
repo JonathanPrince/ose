@@ -1,5 +1,5 @@
 # OSE-101 — OMVS shell skeleton: start, prompt, exit (single-user lab)
-Status: IMPLEMENTED (2026-12-02; single-user lab only; independent high-tier and human review required)
+Status: IMPLEMENTED (r1 rework 2026-12-02; single-user lab only; independent high-tier re-review and human review required)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-010 (human M0b acceptance); ADR 0009
 Owner: coordinator
@@ -26,9 +26,9 @@ Non-goals (all M1 cards): multi-user use or claims, new SVCs or other authorized
 `src/omvs/` (new), its build files, `tests/host/` for host-testable parts, `tests/guest/omvs/`, this card, `docs/status.md`, `tasks/usage.jsonl`.
 
 ## Acceptance tests (commands and expected outcomes)
-1. Guest test as an ADMIN-class lab user: `OMVS` starts, the prompt appears, `exit` returns to READY, and repeated starts leave no task, ENQ or storage behind (checked from the job and console logs).
+1. Guest test as an ADMIN-class lab user: `OMVS` starts, the prompt appears, `exit` returns to READY, and repeated starts leave no task or storage behind, measured in the guest by a probe (task count of the job step, largest free subpool 0 block) and checked against the job and console logs. ENQs are not measured; that gap is recorded as a lab limit. *[Revised 2026-12-02 (OSE-101 review R101-3; human decision)]*
 2. Attention and a forced program error inside the shell end it cleanly, with a message and READY.
-2a. The actual `JSCBAUTH` bit (JSCB+236 X'01', read by a probe or test hook) is recorded at READY after `exit`, after attention, after a recovered error, while an external command runs, and after an ABEND that bypasses the shell's recovery. Expected: clear in every case except possibly the last; the last case's result is recorded either way and, if set, stays an open lab risk for the human. *[Revised 2026-12-01 (OSE-010 review R10-3)]*
+2a. The actual `JSCBAUTH` bit (JSCB+236 X'01', read by a probe or test hook) is recorded at READY after `exit`, after attention, after a recovered error, and after an ABEND that bypasses the shell's recovery. Expected: clear in every case except possibly the last; the last case's result is recorded either way and, if set, stays an open lab risk for the human. *[Revised 2026-12-01 (OSE-010 review R10-3)]* The "while an external command runs" case moved to OSE-103 acceptance 6. *[Revised 2026-12-02 (OSE-101 review R101-4; human approval)]*
 3. As MVSCE02, who has no SVC 244 grant, `OMVS` refuses file access with a clear message; it does not ABEND and gains no authority.
 4. `python scripts/check_repo.py` and the host suite pass.
 
@@ -130,6 +130,49 @@ Non-goals (all M1 cards): multi-user use or claims, new SVCs or other authorized
   - The reviewer may rerun `DASD_VOLUME=<new disposable> sh tests/guest/omvs/run.sh` under a lease.
   - The disposable volume `ose-g101-a` is kept until the review; remove it under a lease afterwards.
 - **Usage/cost if available:** not measured.
+### Rework after review r1 — 2026-12-02
+
+Commits `d8fa025` (code, harness) and this documentation commit; review record merged in `84786c3`.
+
+- **R101-1 (SVC 244 clear not checked): fixed.**
+  - `auth_end()` now returns `JSCBAUTH` read from the JSCB after the clear (`src/omvs/omvsauth.c`).
+  - `finish()` in `omvs.c` runs on every way out of the shell. If the bit is still set, `fatal_end()` says so ("omvs: SECURITY: JSCBAUTH is still set …"), tells the user to LOGOFF, and ABENDs U3903, so TSO shows "ENDED DUE TO ERROR" instead of a clean end. The start-up grant check is handled the same way.
+  - **Lab handling:** LOGOFF ends the TSO job step and its JSCB. The guest run verifies this: a new MVSCE01 logon after the failure reads `JSCBAUTH=0`, and the JSCB address differs (`9DC7B4` before, `9DC814` after).
+  - Test hook `_clearfail` (OMVST only) skips the SVC 244 clear, as if RAKF had refused it, so the bit is really still set when `finish()` checks it.
+- **R101-2 (failed STAX cancel ignored): fixed.**
+  - `attn_off()` returns the SVC 96 RC and stays active unless the RC is 0.
+  - `finish()` ends with the same message, LOGOFF instruction and ABEND U3904 if the cancel failed.
+  - Test hook `_staxfail` (OMVST only) does the real cancel, then reports RC 99, so the failure path runs without leaving a live exit behind.
+  - **Limit:** whether ending the CALLed task removes a still-queued STAX exit is not verified from pinned sources. The message therefore asks for LOGOFF.
+- **R101-3 (resources unverified): measured, and the criterion amended for ENQ by human decision.**
+  - `OSEJSCB` now prints `TASKS` and `FREEK` (method and cited offsets in its header):
+    - `TASKS` counts the TCB tree from TCBJSTCB through TCBLTC and TCBNTC;
+    - `FREEK` is the largest subpool 0 block a conditional GETMAIN gets, freed at once.
+  - Required check `resources_stable` compares these across the probes.
+  - ENQs are not measured. OMVS links libc370 `lock()` (`src/mvs/lock/@@lk.c`), which ENQs `CLIBLOCK` with step scope, and no unauthorized ENQ display was found for MVS 3.8j.
+- **R101-4 (external-command row): moved to OSE-103 acceptance 6**, with human approval on 2026-12-02.
+- **New observation (identity audit UD-3):**
+  - The shell's state lines and every probe in the same logon show the **same JSCB** (`9DC7B4`; job-step TCB `9CECF8`). So the bit set inside OMVS is the session's bit, as the card assumes.
+  - After both U3903 (`_clearfail`, bit 1 just before) and U3902 (`_abendx`), the next probe read 0, so something in the TMP or RTM path clears it. The mechanism is still **not identified**: two observations, both on the CALL path.
+
+| What | Command | Date (UTC) | RC | Result / evidence |
+|---|---|---|---|---|
+| Build | `sh tests/guest/omvs/build.sh` | 2026-12-02 | 0 | No warnings. sha256 OMVS `aac92e9e…e59e8fd2f8a`, OMVST `64d67f26…a15a10098c0`, OSEJSCB `e1f83655…7f712cbc26ce2`; full values in `artifacts/evidence/ose-101/build/sha256.txt`; OSELOAD.xmit `fcb38ee4…2a667faf` |
+| Guest run 3 | `DASD_VOLUME=ose-g101-b sh tests/guest/omvs/run.sh` (new disposable volume restored from `h009-base-20261127t165549z-1614`, under the script's lease) | 2026-12-02 07:47 | 0 | All 27 required checks True; clean shutdown; 266 s. `…/runs/20261202T074729Z-25192/`: `summary.txt` sha256 `2e81bb01…69f20f`, `run/result.json` sha256 `eee780a5…a8a702` |
+| Host suite | `python -m unittest discover -s tests/host` | 2026-12-02 | 0 | 255 tests OK (251 + 4 new), 427 s |
+| Repository checks | `python scripts/check_repo.py`; `git diff --check` | 2026-12-02 | 0 | OK |
+| Redaction | files containing either guest password in run 3 | 2026-12-02 | — | 0 and 0 (counts only) |
+
+Run 3 measurements (`result.json` `data.resources`):
+- `TASKS=4` and `FREEK=7924` at every probe of session A: baseline, after `exit`, after five more starts, after attention, after the recovered and the unrecovered ABEND, after the next start, after `_staxfail` and after `_clearfail`. The same values held in sessions B and C.
+- `_staxfail`: "the attention exit was not cancelled (STAX rc=99)", "not returning to READY normally", FATAL state JSCBAUTH 0, `OMVST ENDED DUE TO ERROR+`, no `omvs: exit` line. The probe after it reads 0.
+- `_clearfail`: CLEARFAIL-HELD JSCBAUTH 1, "SECURITY: JSCBAUTH is still set", FATAL state JSCBAUTH 1, `OMVST ENDED DUE TO ERROR+`, no `omvs: exit` line. The probe after it reads 0 (see the observation above). Session C, after LOGOFF and a new logon, reads 0.
+- All earlier checks passed again, including MVSCE02's refusal (no authority, no ABEND) and 0 console lines naming SVC244.
+
+Not run: an ENQ measurement (amended above) and a real RAKF refusal of the clear. The latter would need a profile change between set and clear, which is an escalation trigger, so `_clearfail` simulates it.
+
+Next action: focused independent high-tier re-review of `84786c3..HEAD` (the rework, plus `d8fa025`), then human review of the authorized execution context. The disposable volume `ose-g101-b` is kept until then.
+
 ## Independent review and gate result
 
 ### Round r1 — 2026-12-02, independent high-tier review

@@ -56,7 +56,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
-| OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | REVIEW (r1 changes requested; high-tier and human review) | standard | — |
+| OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | IMPLEMENTED (r1 rework done; high-tier re-review and human review pending) | standard | — |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
@@ -668,3 +668,18 @@ The host suite gives 251 OK. Independent high-tier and human review is needed. N
 Review `review/OSE-101-r1` of `b9d75d7..087f112`: **changes requested**. The independent guest repeat on fresh leased `ose-review-101-r1` passed all 21 required checks and clean shutdown (run `20261202T064335Z-22574`, 228 s, `summary.txt` SHA-256 `d5e95b5a…ed130dcd84`); the author run's positive evidence also matches its handoff. R101-1/P1: `auth_end()` does not verify that RAKF SVC 244 cleared `JSCBAUTH` before returning to READY. R101-2/P2: a failed STAX cancellation is ignored before the exit's module returns. R101-3/P2: acceptance 1's task/ENQ/storage condition lacks direct evidence. R101-4/P2: acceptance 2a's external-command state check is unrun and needs an explicit transfer to OSE-103 or an equivalent test. See the card for pinned-source citations and details. Authorized execution still needs human review after rework; no merge or push.
 
 `check_repo.py` and range `diff --check` RC 0. Full host suite rerun RC 0: 251 tests, 13 skipped (the first sandboxed attempt failed on temporary Git fixture access). After review, author volume `ose-g101-a` and reviewer volume `ose-review-101-r1` were removed under separate leases; both leases were released and verified absent. No profile, upstream or production change.
+
+## OSE-101 r1 rework — 2026-12-02
+
+All four r1 findings are addressed on `task/OSE-101-omvs-shell-skeleton` (`d8fa025` and the documentation commit after it).
+- **R101-1 and R101-2:** the shell checks that JSCBAUTH is clear and that the STAX cancel worked. If either fails, it does not return normally: it prints a message, tells the user to LOGOFF, and ABENDs U3903 or U3904.
+- **R101-3:** the probe measures the job step's task count and largest free block. The ENQ part of acceptance 1 is amended by human decision.
+- **R101-4:** the external-command JSCBAUTH check moved to OSE-103 acceptance 6, with human approval.
+
+Guest run `20261202T074729Z-25192` on the new disposable volume `ose-g101-b`, under a lease: all 27 required checks passed and the shutdown was clean.
+- **Measurements:** TASKS 4 and FREEK 7924 KiB were constant across every probe.
+- **Shared JSCB:** OMVS and the probes share one JSCB per logon.
+- **Failure paths:** both test-build failure paths were caught. The bit read 0 at the next READY after both unrecovered ABENDs; the mechanism is not identified.
+- **LOGOFF remedy:** a new logon reads 0.
+
+Host suite: 255 OK. Re-review and human review are next. Nothing is merged or pushed.
