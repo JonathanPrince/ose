@@ -56,7 +56,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
-| OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | VERIFIED (r3; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
+| OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
@@ -716,3 +716,7 @@ Human review remains for the ADMIN/SVC 244 authorized context and acceptance-1 w
 ## OSE-101 human decision — 2026-12-02
 
 The human accepted the r3 result: the SVC 244 authorized context for the single-user lab, the TAXESTAX parameter-list residual as an open lab risk (now under Risks), and the narrowed wording of acceptance 1. Instruction: merge to `main` and push, then start OSE-102 and OSE-103.
+
+## OSE-101 merged — 2026-12-02
+
+`task/OSE-101-omvs-shell-skeleton` (with reviews r1, r2 and r3) merged to `main` as `024859e` and pushed on the human's instruction. OSE-102 and OSE-103 are unblocked.

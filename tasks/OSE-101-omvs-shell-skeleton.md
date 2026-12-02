@@ -1,5 +1,5 @@
 # OSE-101 — OMVS shell skeleton: start, prompt, exit (single-user lab)
-Status: VERIFIED (r3 2026-12-02; human accepted the authorized context and the TAXESTAX residual as an open lab risk; single-user lab only)
+Status: MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted the authorized context and the TAXESTAX residual as an open lab risk; single-user lab only)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-010 (human M0b acceptance); ADR 0009
 Owner: coordinator
