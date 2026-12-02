@@ -21,8 +21,8 @@ Verification of "absent": every absent name was searched as a whole word over `i
 
 ## L-2 errno (observed)
 - 140 `#define E…` values in `include/errno.h`. `errno` is `*(__errno())` (l.5–6), a function per caller, not a global variable.
-- **ENOSYS = 38 exists**, so spec §1's "unsupported calls return ENOSYS" needs no new errno value.
-- The numbering is **not Linux's** (EAGAIN 35, ENOSYS 38). Ported code must use the symbolic names.
+- ~~**ENOSYS = 38 exists**, so spec §1's "unsupported calls return ENOSYS" needs no new errno value.~~ *[Corrected 2026-12-02 (OSE-102 finding 1, review R102-3): wrong. `include/errno.h:46-53` defines ENOSYS only inside `#if 0`, so no ENOSYS is defined; the active 38 is ENOTSOCK (l.61). The same holds in 2.29.2 (`70e450f5`). The static read missed the `#if 0`. OSE defines ENOSYS as 134 in `src/libose/include/errno.h` (human decision 2026-12-02).]*
+- The numbering is **not Linux's** (EAGAIN 35; ~~ENOSYS 38~~ see the correction above). Ported code must use the symbolic names.
 
 ## L-3 Newer libc370 changes nothing here (observed)
 libc370 2.29.2 (`70e450f5`, newest on 2026-11-26) gives the identical classification for all 61 functions, and its `unistd.h` is byte-identical. A toolchain bump would **not** bring POSIX file, process or identity calls.
