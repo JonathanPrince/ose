@@ -1,7 +1,7 @@
 # 0011 — Identity approach: M-5, an OSE user SVC as the only way in
-Status: Proposed
+Status: Accepted (2026-12-02, M0b gate)
 Date: 2026-12-01
-Deciders: human maintainer (mechanism chosen by the human on 2026-12-01; this ADR records it for acceptance)
+Deciders: project owner chose M-5 on 2026-12-01 and delegated ADR acceptance to the independent reviewer on 2026-12-02
 Supersedes / superseded by: —
 
 ## Context (with evidence links and confidence)

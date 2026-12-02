@@ -23,7 +23,7 @@ The following documentation was checked for this specification; exact commits an
 | LIBC/370 | https://github.com/mvslovers/libc370 | Audit existing POSIX functions before extending. |
 | MBT | https://github.com/mvslovers/mbt | Prefer host compilation/link/package with guest deployment and test. |
 | MVP | https://github.com/MVS-sysgen/MVP | M0a package format and installation workflow; OSE distribution uses it later, with SMP evaluation separate. |
-| RAKF | https://github.com/MVS-sysgen/RAKF and https://github.com/mvslovers/RAKF | Compare variants, select compatible pinned baseline. |
+| RAKF | https://github.com/mvslovers/RAKF | Sysgen's MVS-sysgen/RAKF reference redirects here; pinned v2.1.0 (`941b07dc`) is the installed baseline. OSE-007 records its authorization defaults and unresolved partial-card case. |
 | Manuals | https://mvslovers.readthedocs.io/en/latest/ | Primary component documentation. |
 | Container | https://github.com/MVS-sysgen/docker-mvsce | Optional repeatable host harness, not a mandatory guest dependency. |
 

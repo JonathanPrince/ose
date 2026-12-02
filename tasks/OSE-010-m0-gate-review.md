@@ -125,3 +125,16 @@ Checks: see the commit; no guest run, host suite not rerun (documents and task c
 
 ### Scheduling amendment — 2026-11-27
 OSE-014 now supplies the earlier generic platform gate. This card retains every OSE-specific M0 decision and M1 decomposition requirement; it consumes M0a acceptance and is not a prerequisite for platform packaging/export. No OSE security gate is waived.
+
+### Round r2 — 2026-12-02, independent high-tier review and delegated M0b decision
+
+Reviewed `d67c446..bb80178` on `review/OSE-010-r2`, on top of the r1 review of `632da32..e2a42ef`: **VERIFIED; R10-1..R10-5 closed; no new finding**. ADR 0009 now makes PM-B isolation conditional on unmeasured cross-memory behaviour and explicitly accepts the ADMIN/SVC244 lab shell as an unrestricted trust exposure. ADR 0010 separates the documented UFS backing access from EXP-007's observed fixed-procedure START and the untested A-10 route. OSE-103's registry boundary excludes the ADMIN shell user. OSE-101 specifies `JSCBAUTH` clearing points and an actual-bit guest test, while retaining unhandled ABEND persistence as an open lab risk. The §10 answers now qualify the no-identity and partial-card cases and give the exact Hercules pin and C compiler-mode limits. The changed documents do not introduce a broader security or runtime claim.
+
+The project owner delegated the following decisions to this reviewer on 2026-12-02:
+
+1. **M0b passes as the OSE feasibility baseline**, and combined M0 is complete. The UFSD guest result and documented identity/execution feasibility satisfy spec §5. This is not a security or multi-user gate: P-4..P-6, negative tests, upstream defaults, UFSD defects and M2/M3 measurements remain open. M3 remains non-waivable.
+2. **Accept ADRs 0009–0011 as written after r2.** In particular, M1's single-user lab shell runs as an ADMIN-class user authorized through SVC 244. Clearing `JSCBAUTH` limits accidental authority retention and is not a boundary against that user. ADR 0011 accepts an identity direction, not SVC implementation approval; OSE-017 and P-4..P-6 still gate code.
+3. **Amend spec §2's RAKF row** to the installed v2.1.0 pin `941b07dc`, with the MVS-sysgen redirect and unresolved partial-card case stated.
+4. **Release the M1 queue subject to card dependencies.** OSE-101 is READY now. OSE-102 and OSE-103 wait for OSE-101 VERIFIED/MERGED; OSE-104 waits for 102/103; OSE-105 waits for 101..104. `tasks/README.md` permits READY only after dependencies are VERIFIED/MERGED or an early subset is named; these cards name no such subset.
+
+Checks: `git diff --check d67c446..bb80178` RC 0; `python scripts/check_repo.py` RC 0 before and after decision edits; `git diff --check` RC 0 after decision edits. No guest or host suite rerun (r2 changes are documents/cards only), negative test, profile change, merge, or push. The prior saved UFSD rerun and r1 evidence were used; no new runtime acceptance is claimed. The disposable `ose-g010-a` was removed after the review under a guest lease; see `docs/status.md`.
