@@ -58,7 +58,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
-| OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | IMPLEMENTED (r1 rework: no LINK, the shell runs only a copy it fetched and checked; environment moved to OSE-104 by human decision; re-review pending) | standard → high and human | coordinator |
+| OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | REVIEW (r2 changes requested: target MVS 3.8j library provenance; authorized-code human gate pending) | standard → high and human | coordinator |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | BACKLOG (after OSE-101..104 verified) | standard | — |
 
@@ -747,3 +747,7 @@ Independent rebuild matched all author payload hashes. A byte scan of the built 
 - **Guest run `20261202T161313Z-626`** on `ose-g103-b`: 43/43 required checks, clean shutdown. Host suite: 265 OK.
 
 Re-review, then human review. Nothing merged or pushed.
+
+## OSE-103 independent review r2 — 2026-12-02
+
+Focused `abcf0f1..4dde78e` and authorized-code review on `review/OSE-103-r2`: **changes requested**. R103-2 is closed by the human's argv-only scope decision. R103-1 remains open: the preflight JPA check and independent guest's preloaded HELLO refusal close the tested collision, but the post-LOAD CDE has no library provenance field and the pinned MVS macro does not establish target search precedence for the separate `LOAD EPLOC=,DCB=`. Establish that on MVS 3.8j or bind and prove the directory-entry load. Guest run `20261202T164814Z-1705` on leased `ose-review-103-r2` passed all 43 checks, RC 0, clean shutdown; rebuilt hashes match author. Host suite RC 0, 265 OK; repository and diff checks RC 0. No new SVC/profile/privileged service, merge or push. The card answers the six security questions and records exact evidence hashes. Human authorized-code gate remains pending technical closure.
