@@ -1,5 +1,5 @@
 # OSE-102 — POSIX file layer over libufs (single-user lab)
-Status: IMPLEMENTED (r1 rework 2026-12-02; single-user lab only; independent high-tier re-review required)
+Status: VERIFIED (r2 independent high-tier review 2026-12-02; single-user lab only; human integration pending)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-101; ADR 0010
 Owner: coordinator
@@ -105,6 +105,14 @@ Review record `47cac22` fast-forwarded into the task branch; the rework is in th
 Next action: focused independent re-review of the rework (`47cac22..` the rework commit), recorded on `review/OSE-102-r2`. The disposable volume `ose-g102-b` is kept for it.
 
 ## Independent review and gate result
+### Round r2 — 2026-12-02, independent high-tier focused re-review
+
+Reviewed `47cac22..8366fa7` on `review/OSE-102-r2`: **VERIFIED**. R102-1 is closed: checked resolution asks UFSD about each component before `..` removes it; missing and regular-file components produce ENOENT and ENOTDIR, and a trailing slash cannot create a regular file. The `rmdir` final-dot guard prevents removing the resolved parent. R102-2 is closed for the declared OSE interface: fourteen new stubs link and return ENOSYS, while `creat`, `fsync`, `isatty` and `umask` have the documented limited behavior. R102-3 is closed by the dated correction to the libc370 inventory. The human selected ENOSYS=134; the pinned libc370 versions leave that value unused. The UFSD research-note scope exception and the separate research correction are recorded in the handoff. No new authorized code or upstream patch is present.
+
+Independent `DASD_VOLUME=ose-review-102-r2 sh tests/guest/posix/run.sh` RC 0 under its lease, fresh snapshot restore, run `20261202T164423Z-268`: T-PSX-001..008 all PASS, `tainted=False`, clean shutdown in 99 s. Rebuilt POSIXT SHA-256 `00374c7c2ec12e2cc4389fa3d5f5a16018a4dd8ee505d628ea37e3763cf26bed` and XMIT `f8f7dc8edc1b9b047acd61cf30527290cf211adf0b400fe8b7d96f6ecc0d331c` match the author. Evidence `artifacts/evidence/ose-102/guest/runs/20261202T164423Z-268/`; `summary.txt` SHA-256 `1b8245a831ef22345e3485dd737631be00e32c7b3f2fddc7ae9862e5cf85ea7b`, `run/result.json` SHA-256 `97b11a35347f963eb3ebfb34eba046b383a81add07efb3a9fb38f769d1772a95`. Full host suite RC 0, 273 tests OK in 448.378 s; output `artifacts/evidence/review-ose-102-r2-host.txt`, SHA-256 `bbbbe039e00a04472829bab9ba9536c003daab6a131036f2f5f8a66eff92764a`. `python scripts/check_repo.py` and `git diff --check 47cac22..8366fa7` RC 0. No merge or push.
+
+The acceptance evidence covers the single-user lab and documented limited calls; it makes no multi-user or full POSIX claim. Human owns integration and the separate UFSD report.
+
 ### Round r1 — 2026-12-02, independent high-tier review
 
 Reviewed `8c7c459..aa3f1c6` on `review/OSE-102-r1`: **changes requested**. The pinned evidence supports the corrected ENOSYS observation: libc370 2.25.1 `include/errno.h:46-53` puts ENOSYS=38 inside `#if 0`, while active line 61 gives ENOTSOCK=38 and the active definitions leave 88 unused. OSE's 88 is explicitly provisional and still needs the human ABI decision. The pinned libufs source supports its read/write/seek and authorization assumptions. The UFSD create-under-file note distinguishes the one observed MKDIR success from source-derived damage and the untested forged-entry hypothesis. The guest oracle checks output against Python pattern hashes and explicit expected errno names; the full-disk test client reads back every acknowledged file and reports a mismatch. This is adequate for the tested cases, but those cases miss the paths below.
