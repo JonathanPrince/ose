@@ -58,7 +58,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
-| OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
+| OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | VERIFIED (r3; human authorized-code review pending) | standard → high and human | coordinator |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | BACKLOG (after OSE-101..104 verified) | standard | — |
 
@@ -756,3 +756,48 @@ The author and reviewer disposable volumes were removed under separate leases an
 ## OSE-102 merged — 2026-12-02
 
 `task/OSE-102-posix-file-layer-libufs` (with reviews r1 and r2) merged to `main` as `b363efc` and pushed on the human's instruction. Host suite on the merge: 273 OK. OSE-104 now needs only OSE-103. The UFSD create-under-file defect stays with the human for upstream (`docs/research/2026-12-02-ufsd-create-under-file.md`).
+
+## OSE-103 implementation — 2026-12-02
+
+External commands on `task/OSE-103-external-command-registry`:
+- **The registry** is compiled into the shell, with `/bin/hello` only in OMVS.
+- **Loading:** a registered member runs only after BLDL finds it in the library OMVS was CALLed from (TCBJLB). It is LINKed inside `try()`, never with JSCBAUTH set.
+- **Guest run `20261202T135529Z-41574`** on disposable `ose-g103-a` under a lease: all 41 required checks passed (the OSE-101 scenario as regression, plus 12 OSE-103 checks), with a clean shutdown.
+- **Finding:** a DCB alone does not confine LINK. Run 2 ran IEFBR14 that way, which is why the BLDL check was added. The job-pack-area residual is recorded.
+- **RAKF:** it refused MVSCE02's attempts to replace OMVS and HELLO (S913) with no profile change.
+
+For the human: the card's goal says "passes argv and environment". The shell has no environment to pass yet, and a LINKed C module reads its own from `SYSENV`. The proposal is to defer this to the card that adds shell variables. Review next. Nothing merged or pushed.
+
+## OSE-103 independent review r1 — 2026-12-02
+
+Focused `8c7c459..cbe49c9` on `review/OSE-103-r1`: **changes requested**. R103-1/P2: BLDL proves a member exists in the OSE library, but the separate LINK by name has no demonstrated guarantee that a same-named job-pack-area module cannot win. The card already discloses this untested residual while source comments still claim library-only execution. R103-2/P2: the card goal promises environment delivery, but the shell sends only an EXEC-style PARM. The human must decide any change to the goal and review the authorized-code context after rework. The card answers six security questions and records the pinned-source and binary checks.
+
+Independent rebuild matched all author payload hashes. A byte scan of the built OMVS module found no test registry paths or hooks; OMVST contains them. Fresh leased guest run `20261202T151442Z-1749` on `ose-review-103-r1` passed 41/41 required checks, clean shutdown, 404 s. Full host suite RC 0, 263 tests OK; targeted host tests 22 OK; repository and range diff checks RC 0. Author `ose-g103-a` and reviewer volume were removed under separate leases and verified absent. No profile change, merge or push.
+
+## OSE-103 r1 rework — 2026-12-02
+
+- **R103-1:** the shell no longer LINKs. It refuses if a module of that name is already in the job pack area, checks with BLDL, LOADs with the OSE library's DCB, and checks that the new CDE is a job-pack-area CDE at the entry point LOAD returned. It then calls that copy inside `try()` and DELETEs it.
+- **Guest:** a copy preloaded by a test hook made the shell refuse the command; after unloading, the command ran. The CDE was on the job step task's queue.
+- **R103-2:** environment passing moved to OSE-104 acceptance 4 (human decision).
+- **OSE-104:** the card now records an open design question for the human (external file commands need authorization; OSE-103 runs commands unauthorized).
+- **Guest run `20261202T161313Z-626`** on `ose-g103-b`: 43/43 required checks, clean shutdown. Host suite: 265 OK.
+
+Re-review, then human review. Nothing merged or pushed.
+
+## OSE-103 independent review r2 — 2026-12-02
+
+Focused `abcf0f1..4dde78e` and authorized-code review on `review/OSE-103-r2`: **changes requested**. R103-2 is closed by the human's argv-only scope decision. R103-1 remains open: the preflight JPA check and independent guest's preloaded HELLO refusal close the tested collision, but the post-LOAD CDE has no library provenance field and the pinned MVS macro does not establish target search precedence for the separate `LOAD EPLOC=,DCB=`. Establish that on MVS 3.8j or bind and prove the directory-entry load. Guest run `20261202T164814Z-1705` on leased `ose-review-103-r2` passed all 43 checks, RC 0, clean shutdown; rebuilt hashes match author. Host suite RC 0, 265 OK; repository and diff checks RC 0. No new SVC/profile/privileged service, merge or push. The card answers the six security questions and records exact evidence hashes. Human authorized-code gate remains pending technical closure.
+The author and reviewer disposable volumes were removed under separate leases and verified absent.
+
+## OSE-103 r2 rework — 2026-12-02
+
+- **R103-1:** the shell now loads by the directory entry BLDL returned (`LOAD DE=,DCB=`), not by name. The encoding is the pinned MVS 3.8j LOAD macro's.
+- **Guest proof:** the test hook `_swap HELLO OSEJSCB` gave HELLO's entry OSEJSCB's TTR and user data. `hello 63` then ran OSEJSCB's code (RC 0, no HELLO output); the next `hello 64` ran HELLO, and no copy stayed loaded.
+- **Guest run `20261202T184026Z-974`** on `ose-g103-d`: 44/44 required checks, clean shutdown. Run 7 (`20261202T182348Z-81`) did not test anything: the harness missed `IEA101A` and timed out at IPL; cause not identified. Host suite: 266 OK, none skipped, 309 s.
+
+Re-review, then human authorized-code review. Nothing merged or pushed.
+
+## OSE-103 independent review r3 — 2026-12-02
+
+Focused `90ee612..88f516f` on `review/OSE-103-r3`: **VERIFIED; R103-1 closed for the stated single-user lab boundary.** `ext_load_de` matches the pinned `LOAD.macro`; BLDL requests the full 76-byte entry and requires private-library Z=0. The swap implementation is guarded by `OMVS_TEST_HOOKS`, and the rebuilt production OMVS contains no swap command or message. Independent fresh leased guest run `20261202T192755Z-2063` passed all 44 checks, including `x_load_bound_to_entry`, and shut down cleanly in 447 s; rebuilt hashes match the author. Full host suite: 266 OK; focused host tests: 25 OK; repository/range checks and changed-file password-value scan passed. The ADMIN library-change and concurrent same-name-load limits remain explicit. No profile change, merge or push. Human authorized-code review remains pending; exact hashes are in the card.
+The retained author volume and reviewer volume were removed under separate leases and verified absent.

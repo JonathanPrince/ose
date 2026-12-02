@@ -5,7 +5,7 @@
 **   exit [n]       leave the shell with exit code n (0..255, default 0);
 **                  any other operand is LINE_BADEXIT
 **   _name ...      a test hook (only acted on in the OMVST test build)
-**   anything else  "command not found" (external commands are OSE-103)
+**   anything else  LINE_OTHER: an external command (omvsreg.c, OSE-103)
 */
 #include <ctype.h>
 #include <stdlib.h>

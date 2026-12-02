@@ -110,8 +110,47 @@ REQUIRED = {
     "mvsce02_refused_message": "3",
     "mvsce02_no_authority": "3",
     "mvsce02_no_abend": "3",
+    # OSE-103 external commands (card acceptance numbers prefixed 103-)
+    "x_library_dcb": "103-setup",
+    "x_hello_runs": "103-1",
+    "x_exit_status_shown": "103-1",
+    "x_args_do_not_redirect": "103-4a",
+    "x_refused_no_link": "103-2/4a",
+    "x_no_linklist_fallback": "103-2",
+    "x_abend_reported_shell_survives": "103-3",
+    "x_jscbauth_clear_in_command": "103-6",
+    "x_jscbauth_clear_at_ready": "103-6",
+    "x_test_entries_absent_in_omvs": "103-4a",
+    "x_unloaded_after_run": "R103-1",
+    "x_loaded_copy_refused": "R103-1",
+    "x_load_bound_to_entry": "R103-1",
+    "x_mvsce02_update_refused": "103-4b",
+    "x_registry_unchanged_after_attempt": "103-4b",
     "shutdown_clean": "setup",
 }
+
+# OSE-103
+STATUS = re.compile(r"OMVST STATUS RUNS=(\d+) RC=(-?\d+) ABEND=([0-9A-F]{6}) LOADCODE=([0-9A-F]{3}) "
+                    r"REFUSED=(\d+) JLB=([0-9A-F]{6})")
+JPA = re.compile(r"OMVST JPA (\S+) FOUND=(\d) CDE=([0-9A-F]{6})")
+HELLO = re.compile(r"OSE-004 HELLO RC=(-?\d+)")
+NOT_FOUND = "command not found"
+
+
+def last_status(screen: str):
+    """The last _status line on the screen as a dict, or None."""
+    found = STATUS.findall(screen or "")
+    if not found:
+        return None
+    runs, rc, abend, code, refused, jlb = found[-1]
+    return {"runs": int(runs), "rc": int(rc), "abend": abend, "load_code": code, "refused": int(refused),
+            "jlb": jlb}
+
+
+def last_jpa(screen: str):
+    """The last _jpa line: (name, where 0/1/2, CDE address), or None."""
+    found = JPA.findall(screen or "")
+    return (found[-1][0], int(found[-1][1]), found[-1][2]) if found else None
 
 
 def verdict(checks: dict) -> tuple:
