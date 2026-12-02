@@ -1,5 +1,5 @@
 # OSE-101 — OMVS shell skeleton: start, prompt, exit (single-user lab)
-Status: IMPLEMENTED (r1 rework 2026-12-02; single-user lab only; independent high-tier re-review and human review required)
+Status: IMPLEMENTED (r2 rework 2026-12-02; single-user lab only; independent high-tier re-review and human review required)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-010 (human M0b acceptance); ADR 0009
 Owner: coordinator
@@ -26,7 +26,7 @@ Non-goals (all M1 cards): multi-user use or claims, new SVCs or other authorized
 `src/omvs/` (new), its build files, `tests/host/` for host-testable parts, `tests/guest/omvs/`, this card, `docs/status.md`, `tasks/usage.jsonl`.
 
 ## Acceptance tests (commands and expected outcomes)
-1. Guest test as an ADMIN-class lab user: `OMVS` starts, the prompt appears, `exit` returns to READY, and repeated starts leave no task or storage behind, measured in the guest by a probe (task count of the job step, largest free subpool 0 block) and checked against the job and console logs. ENQs are not measured; that gap is recorded as a lab limit. *[Revised 2026-12-02 (OSE-101 review R101-3; human decision)]*
+1. Guest test as an ADMIN-class lab user: `OMVS` starts, the prompt appears, `exit` returns to READY, and repeated starts leave no task behind and do not reduce free storage, as a probe measures them in the guest: the job step's TCB count, and the largest block and the total of subpool 0 obtainable in 4 KiB steps, each compared with the session's first probe (taken before any shell ran), and checked against the job and console logs. Other subpools, LSQA, free pieces under 4 KiB and ENQs are not measured; those gaps are recorded as lab limits. *[Revised 2026-12-02 (OSE-101 review R101-3; human decision). Narrowed to the measure 2026-12-02 (review R101-5); human to confirm.]*
 2. Attention and a forced program error inside the shell end it cleanly, with a message and READY.
 2a. The actual `JSCBAUTH` bit (JSCB+236 X'01', read by a probe or test hook) is recorded at READY after `exit`, after attention, after a recovered error, and after an ABEND that bypasses the shell's recovery. Expected: clear in every case except possibly the last; the last case's result is recorded either way and, if set, stays an open lab risk for the human. *[Revised 2026-12-01 (OSE-010 review R10-3)]* The "while an external command runs" case moved to OSE-103 acceptance 6. *[Revised 2026-12-02 (OSE-101 review R101-4; human approval)]*
 3. As MVSCE02, who has no SVC 244 grant, `OMVS` refuses file access with a clear message; it does not ABEND and gains no authority.
@@ -172,6 +172,48 @@ Run 3 measurements (`result.json` `data.resources`):
 Not run: an ENQ measurement (amended above) and a real RAKF refusal of the clear. The latter would need a profile change between set and clear, which is an escalation trigger, so `_clearfail` simulates it.
 
 Next action: focused independent high-tier re-review of `84786c3..HEAD` (the rework, plus `d8fa025`), then human review of the authorized execution context. The disposable volume `ose-g101-b` is kept until then.
+
+### Rework after review r2 — 2026-12-02
+
+Review record `fa9b286` fast-forwarded into the task branch; code and harness in the commit after it.
+
+- **R101-2 (a real failed cancel could leave an exit pointing into freed code): fixed by design, and tested with the exit really queued.**
+  - The STAX exit routine is now **CVTBRET**, the `BR 14` the nucleus keeps at CVT+X'52' (pinned `CVT.macro`: `CVTEXIT SVC 3` at X'50', `CVTBRET BR 14` after it; CVT from FLCCVT, PSA+X'10'). It is not code in the CALLed module.
+    - A stale exit can therefore only absorb attentions; it cannot run freed storage.
+    - The shell sees attention as TGET RC 8, observed in every run.
+    - The module-internal `ATTNEX` routine and its flag are gone.
+  - `_staxfail` now skips the cancel for real (RC 99 reported, exit still queued) before U3904.
+    - Afterwards PA1 at READY drew TSO's normal attention response (`!`, shown as `|`) and READY.
+    - The next probe worked with JSCBAUTH 0, and TASKS and storage were unchanged.
+    - So the queued exit did not take the attention, which is consistent with ABEND purging it (IKJTCB `TCBPTAXE`). That is an observation; the guarantee comes from CVTBRET.
+  - **Residual, recorded:** the TAXE also keeps the STAX list's address (IKJTAXE `TAXESTAX`, static storage of the module). With no buffers it is not known to be used after STAX returns. Unverified.
+  - **Tried and dropped:** counting queued exits through `TSBSTAX`. The TSB is fetch-protected: the probe ABENDed S0C4 in run `20261202T103410Z-30337`, and so did `_jscb` in run `20261202T104127Z-32868`. There the shell's own recovery caught it ("recovered from ABEND S0C4", authorization cleared). Reading it would need authorized code, which is an escalation trigger.
+- **R101-5 (storage oracle could pass a leak): fixed.**
+  - `resources_stable` now compares every probe with `baseline`, the session's first probe before any shell ran.
+  - It requires an equal task count, and a largest block and a total no smaller than the baseline.
+  - The probe adds `TOTALK`: it holds the largest block, repeats until under 4 KiB is left, then frees all.
+  - The claim in acceptance 1 is narrowed to exactly this measure (above). Its output now fits 80 columns: the first version wrapped, and run `20261202T104127Z-32868` could not parse it.
+  - Host tests cover a drop from the baseline in either value.
+- **R101-6 (shell started without an attention exit): fixed.**
+  - If STAX fails, the shell says "attention exit could not be set (STAX rc=n) - not starting", runs `finish()` and returns exit 1 without a prompt.
+  - The test build simulates the failure with the CALL parameter `_nostax`. Required check `nostax_refused` passed.
+- **R101-1 and R101-4** were closed in r2; unchanged.
+
+| What | Command | Date (UTC) | RC | Result / evidence |
+|---|---|---|---|---|
+| Build | `sh tests/guest/omvs/build.sh` | 2026-12-02 | 0 | No warnings. sha256 OMVS `c47dd081…f219924b80`, OMVST `d3adb4ad…a96321bb66c1`, OSEJSCB `72553ded…59c1f41e822`, OSELOAD.xmit `adbe5165…932db8c1cd0`; full values in `artifacts/evidence/ose-101/build/sha256.txt` |
+| Guest run 4 (TSB probe) | `DASD_VOLUME=ose-g101-c sh tests/guest/omvs/run.sh` | 2026-12-02 10:34 | 1 | OSEJSCB ABENDed (TSB fetch); `…/runs/20261202T103410Z-30337/` |
+| Guest run 5 (probe under try()) | same | 2026-12-02 10:41 | 1 | STAX=X000C4000 (S0C4); line wrapped; `_jscb` S0C4 recovered by the shell; `…/runs/20261202T104127Z-32868/` |
+| Guest run 6 (CVTBRET exit, final code) | same, new restore of `h009-base-20261127t165549z-1614` under the script's lease | 2026-12-02 10:49 | 0 | All 29 required checks True; clean shutdown; 278 s. `…/runs/20261202T104953Z-33073/`: `summary.txt` sha256 `652197a0…022190db`, `run/result.json` sha256 `c9552a24…a961e2` |
+| Host suite | `python -m unittest discover -s tests/host` | 2026-12-02 | 0 | 256 tests OK (255 + 1 new), 362 s |
+| Repository checks | `python scripts/check_repo.py`; `git diff --check` | 2026-12-02 | 0 | OK |
+| Redaction | files containing either guest password in run 6 | 2026-12-02 | — | 0 and 0 (counts only) |
+
+Run 6 measurements: TASKS 4, FREEK 7924 and TOTALK 7924 at every probe, in every session, from the baseline through `_clearfail`. The single free block means the largest block and the total coincide here. JSCB `9C8D9C` is shared by the shell and every probe of session A; the new logons had their own JSCBs. JSCBAUTH was 0 at every READY.
+
+Not run: a real STAX cancel failure (the test skips the cancel instead) and a real RAKF refusal of the clear (an escalation trigger; `_clearfail` simulates it).
+
+Next action: focused independent high-tier re-review of the r2 rework, then human review of the authorized execution context, including the narrowed wording of acceptance 1. The disposable volume `ose-g101-c` is kept until then.
 
 ## Independent review and gate result
 
