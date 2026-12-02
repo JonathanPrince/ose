@@ -1,5 +1,5 @@
 # OSE-101 — OMVS shell skeleton: start, prompt, exit (single-user lab)
-Status: BACKLOG (proposed by OSE-010, 2026-12-01; READY after human M0b acceptance and ADRs 0009/0010 accepted)
+Status: READY (2026-12-02 M0b gate; single-user lab only)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-010 (human M0b acceptance); ADR 0009
 Owner:

@@ -1,7 +1,7 @@
 # 0010 — UFSD reuse: keep UFSD as the file system, put a trusted entry in front
-Status: Proposed
+Status: Accepted (2026-12-02, M0b gate)
 Date: 2026-12-01
-Deciders: human maintainer (proposal by the coordinator, OSE-010)
+Deciders: project owner delegated the M0b decision to the independent reviewer (2026-12-02)
 Supersedes / superseded by: —
 
 ## Context (with evidence links and confidence)
