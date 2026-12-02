@@ -632,3 +632,6 @@ The M0b gate review is drafted on `task/OSE-010-m0-gate` for independent review 
 - **M1 cards OSE-101..105:** shell skeleton, POSIX file layer, external-command registry, basic commands, M1 acceptance suite. All are single-user lab only and BACKLOG until the human accepts M0b.
 
 No security gate is waived. Documents only, apart from the guest re-run.
+## OSE-010 independent high-tier review r1 — 2026-12-01
+
+Review `review/OSE-010-r1` of `632da32..e2a42ef`: changes requested. The saved UFSD rerun supports T001–T008 PASS with no taint; the identity and execution gate rows claim feasibility only, and the ADRs remain Proposed. R10-1 qualifies ADR 0009 PM-B isolation and ADR 0010's UD-5 access claim; R10-2 corrects the registry trust boundary for an ADMIN/SVC244 lab shell; R10-3 requires an explicit SVC244 authorization lifetime and recovery check; R10-4 qualifies the RAKF partial-card case in §10; R10-5 completes the exact Hercules pin and C-subset limits. See the OSE-010 card. Repo/diff checks RC 0. No optional guest repeat, security test, merge, or push.
