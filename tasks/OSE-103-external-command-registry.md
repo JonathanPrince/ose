@@ -1,5 +1,5 @@
 # OSE-103 — External commands: path-to-module registry and LINK (single-user lab)
-Status: VERIFIED (r3 independent high-tier review 2026-12-02; single-user lab only; human cleared it to merge 2026-12-02)
+Status: MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; single-user lab only)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-101
 Owner: coordinator

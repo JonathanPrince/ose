@@ -58,8 +58,8 @@ Merged to main after independent review (2026-11-26):
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
-| OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | VERIFIED (r3; human authorized-code review pending) | standard → high and human | coordinator |
-| OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
+| OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
+| OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | READY (OSE-102 and OSE-103 merged; built-ins decided 2026-12-02, on the task branch) | standard | — |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | BACKLOG (after OSE-101..104 verified) | standard | — |
 
 ## Decisions needed from the human
@@ -801,3 +801,7 @@ Re-review, then human authorized-code review. Nothing merged or pushed.
 
 Focused `90ee612..88f516f` on `review/OSE-103-r3`: **VERIFIED; R103-1 closed for the stated single-user lab boundary.** `ext_load_de` matches the pinned `LOAD.macro`; BLDL requests the full 76-byte entry and requires private-library Z=0. The swap implementation is guarded by `OMVS_TEST_HOOKS`, and the rebuilt production OMVS contains no swap command or message. Independent fresh leased guest run `20261202T192755Z-2063` passed all 44 checks, including `x_load_bound_to_entry`, and shut down cleanly in 447 s; rebuilt hashes match the author. Full host suite: 266 OK; focused host tests: 25 OK; repository/range checks and changed-file password-value scan passed. The ADMIN library-change and concurrent same-name-load limits remain explicit. No profile change, merge or push. Human authorized-code review remains pending; exact hashes are in the card.
 The retained author volume and reviewer volume were removed under separate leases and verified absent.
+
+## OSE-103 merged — 2026-12-02
+
+`task/OSE-103-external-command-registry` (with reviews r1, r2 and r3, and the human's merge clearance) merged to `main` as `916fdcf`. The conflicts in this file and `tasks/usage.jsonl` were both sides' appended entries; both were kept, OSE-102's first. Host suite on the merge: 283 OK. The branch also carried the OSE-104 card's environment acceptance 4 and the design question about the file commands. The human's answer (built-ins; access by filesystem permissions on the objects) is on `task/OSE-104-basic-commands` (`1094970`) and reaches `main` with that card. OSE-104 is READY.
