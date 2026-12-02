@@ -1,5 +1,5 @@
 # OSE-103 — External commands: path-to-module registry and LINK (single-user lab)
-Status: VERIFIED (r3 independent high-tier review 2026-12-02; single-user lab only; human authorized-code review pending)
+Status: VERIFIED (r3 independent high-tier review 2026-12-02; single-user lab only; human cleared it to merge 2026-12-02)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-101
 Owner: coordinator
@@ -146,6 +146,10 @@ Review record `90ee612` fast-forwarded into the task branch; the rework is in th
 | Redaction | files of runs 7 and 8 containing the MVSCE01 or MVSCE02 password | 2026-12-02 | — | 0 and 0 |
 
 Next action: focused independent high-tier re-review of `90ee612..` the rework commit, recorded on `review/OSE-103-r3`, then the human authorized-code review. The disposable volume `ose-g103-d` is kept for it; `ose-g103-c` (run 7) can be removed.
+
+### Human decision — 2026-12-02 (merge)
+
+After the r3 review (VERIFIED, `review/OSE-103-r3`), the human cleared OSE-103 to merge ("103 ready to merge"). The recorded single-user lab limits stand: the ADMIN lab user can change or compress the OSE library between BLDL and LOAD, and another task of the same job step could load a module of that name between the JPA check and the CDE check.
 
 ## Independent review and gate result
 ### Round r3 — 2026-12-02, independent high-tier focused re-review
