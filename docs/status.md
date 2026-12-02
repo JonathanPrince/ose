@@ -57,7 +57,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
-| OSE-102 | POSIX file layer over libufs (single-user lab) | IMPLEMENTED (guest 7/7 tests pass; high-tier review pending; ENOSYS value for the human) | standard | coordinator |
+| OSE-102 | POSIX file layer over libufs (single-user lab) | REVIEW (r1 changes requested: path errors and ENOSYS contract; human ABI choice pending) | standard → high review | coordinator |
 | OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | BACKLOG (after OSE-101..104 verified) | standard | — |
@@ -731,3 +731,10 @@ For the human:
 2. **Upstream report** of the create-under-a-file defect: the human handles it (2026-12-02); see `docs/research/2026-12-02-ufsd-create-under-file.md`.
 
 Independent high-tier review next. Nothing merged or pushed.
+
+## OSE-102 independent review r1 — 2026-12-02
+
+Focused `8c7c459..aa3f1c6` on `review/OSE-102-r1`: **changes requested**. R102-1/P2: lexical `..` handling bypasses missing or non-directory components, and `open()` can create a regular file for a path ending in `/`. R102-2/P2: absent functions fail to compile/link although the card and compatibility matrix say unsupported calls return ENOSYS. R102-3/P3: the old libc370 inventory still asserts ENOSYS=38 without a correction marker. The pinned evidence otherwise supports the provisional ENOSYS=88 choice (still for the human), libufs assumptions, and the UFSD defect note's observed/source/hypothesis split. See the card for exact lines and remedies.
+
+Independent rebuild matched the author's POSIXT and XMIT hashes. Fresh leased guest run `20261202T151139Z-637` on `ose-review-102-r1` passed T-PSX-001..007 without taint, with clean shutdown (RC 0, 105 s). Full host suite RC 0, 273 tests OK; repository and range diff checks RC 0. No upstream change, merge or push.
+After the OSE-102 review, `ose-g102-a` and `ose-review-102-r1` were removed under separate leases and verified absent.
