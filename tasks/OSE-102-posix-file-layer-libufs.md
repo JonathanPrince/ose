@@ -113,6 +113,8 @@ Independent `DASD_VOLUME=ose-review-102-r2 sh tests/guest/posix/run.sh` RC 0 und
 
 The acceptance evidence covers the single-user lab and documented limited calls; it makes no multi-user or full POSIX claim. Human owns integration and the separate UFSD report.
 
+After the review, `ose-g102-b` and `ose-review-102-r2` were removed under separate leases after checking no attached containers; both were verified absent and no leases remain.
+
 ### Round r1 — 2026-12-02, independent high-tier review
 
 Reviewed `8c7c459..aa3f1c6` on `review/OSE-102-r1`: **changes requested**. The pinned evidence supports the corrected ENOSYS observation: libc370 2.25.1 `include/errno.h:46-53` puts ENOSYS=38 inside `#if 0`, while active line 61 gives ENOTSOCK=38 and the active definitions leave 88 unused. OSE's 88 is explicitly provisional and still needs the human ABI decision. The pinned libufs source supports its read/write/seek and authorization assumptions. The UFSD create-under-file note distinguishes the one observed MKDIR success from source-derived damage and the untested forged-entry hypothesis. The guest oracle checks output against Python pattern hashes and explicit expected errno names; the full-disk test client reads back every acknowledged file and reports a mismatch. This is adequate for the tested cases, but those cases miss the paths below.

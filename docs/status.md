@@ -751,3 +751,4 @@ Human decision: ENOSYS = 134 (z/OS value), replacing 88. Guest run `20261202T155
 ## OSE-102 independent review r2 — 2026-12-02
 
 Focused `47cac22..8366fa7` on `review/OSE-102-r2`: **VERIFIED**. R102-1..3 closed by checked `..` resolution and trailing-slash refusal, the declared ENOSYS stubs with limited additional calls, and a dated inventory correction. Human selected ENOSYS=134. Independent leased guest run `20261202T164423Z-268` on `ose-review-102-r2` passed T-PSX-001..008 without taint and shut down cleanly (RC 0, 99 s); POSIXT and XMIT hashes match the author. Host suite RC 0, 273 OK; repository and range diff checks RC 0. Exact hashes and limits are in the card. No merge or push.
+The author and reviewer disposable volumes were removed under separate leases and verified absent.
