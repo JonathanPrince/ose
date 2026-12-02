@@ -1,5 +1,5 @@
 # OSE-102 — POSIX file layer over libufs (single-user lab)
-Status: VERIFIED (r2 independent high-tier review 2026-12-02; single-user lab only; human integration pending)
+Status: MERGED (2026-12-02, `b363efc`; r2 VERIFIED; single-user lab only)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-101; ADR 0010
 Owner: coordinator

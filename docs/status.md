@@ -57,7 +57,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
-| OSE-102 | POSIX file layer over libufs (single-user lab) | VERIFIED (r2; human integration pending) | standard → high review | coordinator |
+| OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
 | OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | BACKLOG (after OSE-101..104 verified) | standard | — |
@@ -752,3 +752,7 @@ Human decision: ENOSYS = 134 (z/OS value), replacing 88. Guest run `20261202T155
 
 Focused `47cac22..8366fa7` on `review/OSE-102-r2`: **VERIFIED**. R102-1..3 closed by checked `..` resolution and trailing-slash refusal, the declared ENOSYS stubs with limited additional calls, and a dated inventory correction. Human selected ENOSYS=134. Independent leased guest run `20261202T164423Z-268` on `ose-review-102-r2` passed T-PSX-001..008 without taint and shut down cleanly (RC 0, 99 s); POSIXT and XMIT hashes match the author. Host suite RC 0, 273 OK; repository and range diff checks RC 0. Exact hashes and limits are in the card. No merge or push.
 The author and reviewer disposable volumes were removed under separate leases and verified absent.
+
+## OSE-102 merged — 2026-12-02
+
+`task/OSE-102-posix-file-layer-libufs` (with reviews r1 and r2) merged to `main` as `b363efc` and pushed on the human's instruction. Host suite on the merge: 273 OK. OSE-104 now needs only OSE-103. The UFSD create-under-file defect stays with the human for upstream (`docs/research/2026-12-02-ufsd-create-under-file.md`).
