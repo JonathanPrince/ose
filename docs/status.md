@@ -56,7 +56,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
-| OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | READY (M0b and ADR 0009 accepted) | standard | — |
+| OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | VERIFIED (r3; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
@@ -88,6 +88,8 @@ Resolved 2026-11-26:
 - MVP package jobstreams carry `USER=IBMUSER,PASSWORD=SYS1`. Whether the default stays usable after sysgen is unchecked (sysgen-pins P-8). Owner: OSE-007.
 - **Windows `core.autocrlf=true` silently corrupts MVP text packages** in a working tree (sysgen-pins P-9). Clones must use `core.autocrlf=false` and be validated before use (MANIFEST steps 2–3). Owner: OSE-003.
 - The toolchain macros (maclib370) come from TK5, not MVS/CE. Whether libc370 built against them runs correctly on MVS/CE needs a guest run (OSE-004 T-1).
+- **OMVS STAX parameter list may outlive the module (OSE-101, TAXESTAX).** TSO's TAXE keeps the address of OMVS's static 20-byte STAX list (`IKJTAXE.macro:52`). If a real STAX cancel failed, a later attention could in principle make TSO read freed storage. The exit routine is resident CVTBRET, so no freed code can run; one queued-exit test after U3904 was harmless; a real cancel failure was never induced. **Accepted by the human 2026-12-02 as an open single-user lab risk.** Revisit before any multi-user claim or if the STAX list gains buffers or a user parameter. Owner: coordinator (OSE-101 card, "Human decision").
+- **JSCBAUTH after an ABEND the shell does not catch** (OSE-101 acceptance 2a): it read 0 at READY in every run, but the mechanism that clears it is unidentified. Open lab risk.
 
 ## Next actions
 1. Integrate VERIFIED OSE-009 (6f13967 and independent review), including the reviewed lease protocol; then prepare OSE-014 for claim.
@@ -649,3 +651,68 @@ After the review, `ose-g010-a` was removed under an OSE-010-REVIEW lease: `docke
 ## OSE-010 merged — 2026-12-02
 
 `task/OSE-010-m0-gate` (with reviews r1 and r2) merged to `main` as `4a062d4`. M0 is complete; ADRs 0009–0011 Accepted; OSE-101 READY. Not pushed.
+
+## OSE-101 implemented — 2026-12-02
+
+The OMVS shell skeleton is on `task/OSE-101-omvs-shell-skeleton`. It is single-user lab only, and invoked with `CALL '<hlq>.OSE.LOAD(OMVS)'`.
+
+Guest run `20261202T054436Z-20021` on disposable volume `ose-g101-a`, under a lease: all 21 required checks passed and the shutdown was clean.
+- **Attention:** TGET rc 8 observed; the shell exits with 130.
+- **Recovered ABEND:** authorization is cleared and the shell exits with 134.
+- **MVSCE02:** refused, gains no authority, no ABEND.
+- **JSCBAUTH at READY:** 0 after every case, including one unrecovered ABEND. What cleared it there is not identified.
+- **Code page:** `[` and `]` from cc370 show as `Ý` and `¨` on the 3270. This matters for spec §3.3.
+
+The host suite gives 251 OK. Independent high-tier and human review is needed. Nothing is merged or pushed.
+
+## OSE-101 independent review r1 — 2026-12-02
+
+Review `review/OSE-101-r1` of `b9d75d7..087f112`: **changes requested**. The independent guest repeat on fresh leased `ose-review-101-r1` passed all 21 required checks and clean shutdown (run `20261202T064335Z-22574`, 228 s, `summary.txt` SHA-256 `d5e95b5a…ed130dcd84`); the author run's positive evidence also matches its handoff. R101-1/P1: `auth_end()` does not verify that RAKF SVC 244 cleared `JSCBAUTH` before returning to READY. R101-2/P2: a failed STAX cancellation is ignored before the exit's module returns. R101-3/P2: acceptance 1's task/ENQ/storage condition lacks direct evidence. R101-4/P2: acceptance 2a's external-command state check is unrun and needs an explicit transfer to OSE-103 or an equivalent test. See the card for pinned-source citations and details. Authorized execution still needs human review after rework; no merge or push.
+
+`check_repo.py` and range `diff --check` RC 0. Full host suite rerun RC 0: 251 tests, 13 skipped (the first sandboxed attempt failed on temporary Git fixture access). After review, author volume `ose-g101-a` and reviewer volume `ose-review-101-r1` were removed under separate leases; both leases were released and verified absent. No profile, upstream or production change.
+
+## OSE-101 r1 rework — 2026-12-02
+
+All four r1 findings are addressed on `task/OSE-101-omvs-shell-skeleton` (`d8fa025` and the documentation commit after it).
+- **R101-1 and R101-2:** the shell checks that JSCBAUTH is clear and that the STAX cancel worked. If either fails, it does not return normally: it prints a message, tells the user to LOGOFF, and ABENDs U3903 or U3904.
+- **R101-3:** the probe measures the job step's task count and largest free block. The ENQ part of acceptance 1 is amended by human decision.
+- **R101-4:** the external-command JSCBAUTH check moved to OSE-103 acceptance 6, with human approval.
+
+Guest run `20261202T074729Z-25192` on the new disposable volume `ose-g101-b`, under a lease: all 27 required checks passed and the shutdown was clean.
+- **Measurements:** TASKS 4 and FREEK 7924 KiB were constant across every probe.
+- **Shared JSCB:** OMVS and the probes share one JSCB per logon.
+- **Failure paths:** both test-build failure paths were caught. The bit read 0 at the next READY after both unrecovered ABENDs; the mechanism is not identified.
+- **LOGOFF remedy:** a new logon reads 0.
+
+Host suite: 255 OK. Re-review and human review are next. Nothing is merged or pushed.
+
+## OSE-101 independent review r2 — 2026-12-02
+
+Focused `84786c3..5f3e611` and authorized-code fix `edbf502..d8fa025` on `review/OSE-101-r2`: **changes requested**. R101-1's SVC 244 clear postcondition and R101-4's OSE-103 test transfer are closed. R101-2 remains: `_staxfail` cancels the real exit before faking a nonzero RC, while the actual failed-cancel path ABENDs without showing that a queued exit is gone. R101-5/P2: the resource verdict omits the pre-shell FREEK baseline and its largest-free-block measure cannot prove no retained storage. R101-6/P2: failed STAX installation prints a warning and continues into the prompt. See the card for source citations and the local criteria replay.
+
+Independent guest run `20261202T101152Z-27867` on fresh leased `ose-review-101-r2`: all 27 checks True, clean shutdown, 264 s; TASKS 4 and FREEK 7924 KiB at every probe, rebuilt payload hashes matching the author, `summary.txt` SHA-256 `46f1eb46…807ac28cf`. Host suite RC 0: 255 OK, 13 skipped. `check_repo.py` and both range diff checks RC 0. No profile change, real RACHECK-denial or STAX-cancel-failure injection, merge or push. After review, `ose-g101-b` and `ose-review-101-r2` were removed under separate leases and verified absent. Human authorized-context review remains required after rework.
+
+## OSE-101 r2 rework — 2026-12-02
+
+All three open r2 findings are addressed on `task/OSE-101-omvs-shell-skeleton`.
+- **R101-2:** the attention exit is now CVTBRET, the nucleus's permanent `BR 14`, so a stale exit can never run freed code. Attention is seen as TGET RC 8. A really-queued exit followed by U3904 and PA1 at READY did no harm.
+- **R101-5:** the storage check compares against the true baseline and also measures total free subpool 0. Acceptance 1 is narrowed to this measure; the human must confirm the wording.
+- **R101-6:** without an attention exit, the shell refuses to start.
+
+Reading the TSB's STAX count was tried and dropped: the TSB is fetch-protected (S0C4).
+
+Final guest run `20261202T104953Z-33073` on disposable volume `ose-g101-c`, under a lease: all 29 required checks passed and the shutdown was clean.
+
+Host suite: 256 OK. Re-review and human review are next. Nothing is merged or pushed.
+
+## OSE-101 independent review r3 — 2026-12-02
+
+Focused `fa9b286..f25909c` on `review/OSE-101-r3`: **VERIFIED at the independent technical tier for the single-user lab scope; no new actionable findings.** R101-2 is closed for the executable STAX target: the exit now points to resident CVTBRET, and a deliberately queued exit followed by U3904 and PA1 at READY passed. R101-5 is closed at the amended measurement scope: the resource verdict compares task count, FREEK and TOTALK against the pre-shell baseline. R101-6 is closed: a simulated STAX installation failure refuses startup. The card records pinned-source checks, criteria replay, and the authorized-code review.
+
+Human review remains for the ADMIN/SVC 244 authorized context and acceptance-1 wording. The residual STAX parameter-list lifetime question is explicit: a passed PA1 after U3904 does not prove that every real failed-cancel/ABEND timing avoids dereferencing the parameter list in the CALLed module. No security or multi-user approval is claimed.
+
+`python scripts/check_repo.py` and `git diff --check fa9b286..f25909c` RC 0; host suite RC 0, 256 OK and 13 skipped. First independent guest attempt on fresh leased `ose-review-101-r3` failed at IPL startup without reaching OMVS checks; the sequential fresh-restore retry passed all 29 required checks, clean shutdown, 278 s. Evidence run `20261202T122934Z-38113`, `summary.txt` SHA-256 `9b5cef0c…5926c86f3`. The failed run `20261202T120601Z-35708` is retained. Author volume `ose-g101-c` and reviewer volume were removed under separate leases and verified absent. No profile change, merge or push.
+
+## OSE-101 human decision — 2026-12-02
+
+The human accepted the r3 result: the SVC 244 authorized context for the single-user lab, the TAXESTAX parameter-list residual as an open lab risk (now under Risks), and the narrowed wording of acceptance 1. Instruction: merge to `main` and push, then start OSE-102 and OSE-103.
