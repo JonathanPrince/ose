@@ -89,7 +89,7 @@ Resolved 2026-11-26:
 - **Windows `core.autocrlf=true` silently corrupts MVP text packages** in a working tree (sysgen-pins P-9). Clones must use `core.autocrlf=false` and be validated before use (MANIFEST steps 2–3). Owner: OSE-003.
 - The toolchain macros (maclib370) come from TK5, not MVS/CE. Whether libc370 built against them runs correctly on MVS/CE needs a guest run (OSE-004 T-1).
 - **OMVS STAX parameter list may outlive the module (OSE-101, TAXESTAX).** TSO's TAXE keeps the address of OMVS's static 20-byte STAX list (`IKJTAXE.macro:52`). If a real STAX cancel failed, a later attention could in principle make TSO read freed storage. The exit routine is resident CVTBRET, so no freed code can run; one queued-exit test after U3904 was harmless; a real cancel failure was never induced. **Accepted by the human 2026-12-02 as an open single-user lab risk.** Revisit before any multi-user claim or if the STAX list gains buffers or a user parameter. Owner: coordinator (OSE-101 card, "Human decision").
-- **UFSD creates names under a regular file (OSE-102, new gap, data integrity).** `do_mkdir` and `do_fopen`'s create path do not check that the parent is a directory; `ufsd_dir_add` then writes a directory entry into the file's data or appends a block to it. Observed: `mkdir("file/x")` succeeded (OSE-102 run 1); the damage to the file is read from source. The OSE layer checks the parent first. Upstream report: human decision. Other libufs clients (FTPD, HTTPD, mvsMF, batch) are not protected.
+- **UFSD creates names under a regular file (OSE-102, new gap, data integrity).** `do_mkdir` and `do_fopen`'s create path do not check that the parent is a directory; `ufsd_dir_add` then writes a directory entry into the file's data or appends a block to it. Observed: `mkdir("file/x")` succeeded (OSE-102 run 1); the damage to the file is read from source. The OSE layer checks the parent first. Lookups through a file read its data as directory entries (hypothesis; M3 once permissions exist). Upstream report: the human handles it (2026-12-02); write-up and draft issue in `docs/research/2026-12-02-ufsd-create-under-file.md`. Other libufs clients (FTPD, HTTPD, mvsMF, batch) are not protected.
 - **JSCBAUTH after an ABEND the shell does not catch** (OSE-101 acceptance 2a): it read 0 at READY in every run, but the mechanism that clears it is unidentified. Open lab risk.
 
 ## Next actions
@@ -728,6 +728,6 @@ POSIX file layer over libufs on `task/OSE-102-posix-file-layer-libufs`: `src/lib
 
 For the human:
 1. **ENOSYS:** libc370 (2.25.1 and 2.29.2) defines it only inside `#if 0`; OSE-012 L-2 said it exists as 38, which is wrong (38 is ENOTSOCK). OSE-102 defines ENOSYS = 88, in a gap libc370 leaves unused. This is a provisional ABI choice; the alternative is EOPNOTSUPP (45).
-2. **Upstream report** of the create-under-a-file defect.
+2. **Upstream report** of the create-under-a-file defect: the human handles it (2026-12-02); see `docs/research/2026-12-02-ufsd-create-under-file.md`.
 
 Independent high-tier review next. Nothing merged or pushed.
