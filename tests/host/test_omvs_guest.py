@@ -67,6 +67,19 @@ class TestParsing(unittest.TestCase):
         self.assertFalse(oc.fatal_end_ok(stax.replace("FATAL JSCBAUTH=0", "FATAL JSCBAUTH=1"),
                                          auth_set=False, stax_rc=99))
 
+    def test_fs_fatal(self):
+        """Review R104-1: the end for a UFSD session not proven closed."""
+        end = (oc.FS_AUTH_REFUSED + "\n" + oc.FS_LEFT + "\n"
+               "omvs: not returning to READY normally. LOGOFF now to end this TSO session.\n"
+               "OMVST FATAL JSCBAUTH=0 TESTAUTH=4 HELD=0 JSCB=9D3F2C\n")
+        self.assertTrue(oc.fs_fatal_ok(end))
+        self.assertFalse(oc.fs_fatal_ok(end + "omvs: exit 0\n"))
+        self.assertFalse(oc.fs_fatal_ok(end.replace("FATAL JSCBAUTH=0", "FATAL JSCBAUTH=1")))
+        self.assertFalse(oc.fs_fatal_ok(end.replace(oc.FS_LEFT, "")))
+        self.assertFalse(oc.fs_fatal_ok("omvs: SECURITY: JSCBAUTH is still set after the SVC 244 clear.\n" + end))
+        for k in ("c_fs_closed_at_exit", "c_fs_termauthfail_caught", "c_fs_termabend_caught"):
+            self.assertEqual(oc.REQUIRED[k], "R104-1")
+
     def test_state_with_jscb_still_parses(self):
         scr = "OMVST JSCB JSCBAUTH=0 TESTAUTH=4 HELD=0 JSCB=9D3F2C\n"
         self.assertEqual(oc.states(scr), {"JSCB": (0, 4, 0)})

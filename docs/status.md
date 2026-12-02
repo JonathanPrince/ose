@@ -59,7 +59,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
-| OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | IMPLEMENTED (built-ins in the SVC 244 window; environment to external commands; review pending) | standard → independent review | coordinator |
+| OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | IMPLEMENTED (r1: R104-1 reworked, guest 61/61; focused re-review next, then the human) | standard → independent review | coordinator |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | BACKLOG (after OSE-101..104 verified) | standard | — |
 
 ## Decisions needed from the human
@@ -818,3 +818,10 @@ For the human: confirm `export`/`unset` as the way the shell sets variables. Ind
 ## OSE-104 independent review r1 — 2026-12-02
 
 Reviewed `2510846..d8160c3` on `review/OSE-104-r1`: **changes requested, R104-1/P2**. The built-in authorization window and environment ABI match the implementation claims, the production OMVS contains no test markers, and an independent fresh leased guest run (`20261202T215445Z-644`) passed all 58 required checks with a clean shutdown. Full host suite: 297 OK; repository/range checks passed. `fs_close()` nevertheless ignores failure to obtain authorization and an ABEND from `ose_fs_term()`, does not prove `ose_fs_active()==0`, and then permits normal return to READY. Make active-session termination fail closed and cover both failure paths. Author and reviewer volumes are stopped and retained for re-review. No merge or push; human review remains required after technical closure.
+
+## OSE-104 r1 rework — 2026-12-02
+
+R104-1 closed by the author, pending re-review. The shell returns to READY normally only if its UFSD session is proven closed: the close ran without ABEND under authorization the shell obtained, and the layer holds no session afterwards. Otherwise it reports why, clears authorization, cancels the attention exit, and ends with U3905, telling the user to LOGOFF.
+- libufs 1.5.2 ignores UFSD's answer to the close, so the guest run checks UFSD's own session count (`F UFSD,SESSIONS`): back to 0 after a normal exit; one more session left after each failure case (refused authorization; ABEND in the close).
+- Guest run `20261202T221330Z-467` on `ose-g104-c`: 61/61 required checks, clean shutdown. Host suite 299 OK.
+- For the human: `export`/`unset` (still open); possibly an upstream request for a libufs close that reports UFSD's answer. Nothing merged or pushed.

@@ -29,6 +29,7 @@ int  auth_held(void);                       /* this shell set it and has not cle
 #ifdef OMVS_TEST_HOOKS
 void thook_badcancel(void);           /* _staxfail: skip the cancel, RC 99 */
 void ahook_noclear(void);            /* _clearfail: skip the SVC 244 clear   */
+void ahook_refuse(void);            /* _termauthfail: refuse the next begin */
 #endif
 
 /* ---- omvsreg.c (no MVS dependency): the path-to-module registry, OSE-103 */

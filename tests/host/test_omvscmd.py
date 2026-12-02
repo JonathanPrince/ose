@@ -124,7 +124,37 @@ class SourceRules(unittest.TestCase):
         after = body[body.index("files && auth_end()"):]
         self.assertTrue(re.match(r"files && auth_end\(\)\)\s*fatal_end\(1, attn_off\(\)\);", after))
         # the file layer is used only by the built-ins and the session close
-        self.assertLess(shell.index("fs_close();"), shell.index("finish();\n    if (rc != 0)"))
+        self.assertLess(shell.index("fs_left = fs_close();"), shell.index("finish();\n    if (fs_left)"))
+
+    def test_session_close_fails_closed(self):
+        """Review R104-1: the shell returns to READY only if the session is
+        proven closed; otherwise it ends through fs_fatal() after finish()."""
+        shell = _code("src/omvs/omvs.c")
+        body = shell[shell.index("static int fs_close(void)"):shell.index("static void fs_fatal(void)")]
+        prod = re.sub(r"#ifdef OMVS_TEST_HOOKS.*?#endif", "", body, flags=re.S)
+        # a refused begin is reported, cleared and checked, and returns 1
+        refused = prod[prod.index("if (auth_begin() != 0) {"):prod.index("code = try(do_term, 0);")]
+        self.assertTrue(re.search(r"if \(auth_end\(\)\)\s*fatal_end\(1, attn_off\(\)\);", refused))
+        self.assertIn("return 1;", refused)
+        # after the close: clear and check at once, then the session must be gone
+        after = prod[prod.index("code = try(do_term, 0);"):]
+        self.assertTrue(re.match(r"code = try\(do_term, 0\);\s*if \(auth_end\(\)\)\s*fatal_end\(1, attn_off\(\)\);",
+                                 after))
+        self.assertIn("if (code || ose_fs_active()) {", after)
+        self.assertEqual(prod.count("return 0;"), 2)       # nothing open; closed and proven gone
+        self.assertLess(after.index("if (code || ose_fs_active())"), after.rindex("return 0;"))
+        # main: the result is acted on after finish(), and fs_fatal never returns
+        tail = shell[shell.index("fs_left = fs_close();"):]
+        self.assertTrue(re.match(r"fs_left = fs_close\(\);\s*finish\(\);\s*if \(fs_left\)\s*fs_fatal\(\);", tail))
+        fatal = shell[shell.index("static void fs_fatal(void)"):shell.index("static int shell(")]
+        self.assertTrue(re.search(r'__asm__\("ABEND\\t3905"', fatal))
+        self.assertIn("not returning to READY normally", fatal)
+        # the two failure hooks exist only in the test build
+        self.assertNotIn("g_term_hook", prod)
+        self.assertNotIn("ahook_refuse", prod)
+        auth = _code("src/omvs/omvsauth.c")
+        begin = auth[auth.index("int auth_begin(void)"):auth.index("int auth_end(void)")]
+        self.assertTrue(re.search(r"#ifdef OMVS_TEST_HOOKS\s*if \(fail_begin\)", begin))
 
     def test_hooks_only_in_test_build(self):
         src = _code("src/omvs/omvscmd.c")

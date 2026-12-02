@@ -35,7 +35,12 @@ guest_run) in the MVSCE/ directory of a leased, disposable DASD volume. One IPL:
             and exit status (_rc), success and error paths; cp of a binary
             file (sha256 of both sides); export, and ENVT reading the
             variables through getenv() and failing to change them; JSCBAUTH
-            clear at READY. Then P UFSD.
+            clear at READY. UFSD's own session count (F UFSD,SESSIONS) is
+            back at its start value after exit. Review R104-1: the session
+            close refused authorization (_termauthfail) or ABENDing
+            (_termabend) must not return to READY normally (U3905), with
+            JSCBAUTH clear, and UFSD shows the session still open. After
+            LOGOFF, F UFSD,SESSIONS PRUNE (recorded), then P UFSD.
   (session B also checks that a file built-in is refused without the grant)
   shutdown  clean, as OSE-003 requires
 
@@ -586,8 +591,38 @@ def run_rc(s: Tso, cmd, label):
     return out, (int(m.group(1)) if m else None)
 
 
+def console_new(h, pattern, timeout, after):
+    """The first console line after index `after` that matches; Herc.wait
+    would also match lines seen before (an earlier SESSIONS answer)."""
+    rx = re.compile(pattern)
+    end = time.time() + timeout
+    while True:
+        for l in h.console[after:]:
+            if rx.search(l):
+                return l
+        if time.time() >= end:
+            raise TimeoutError(f"no {pattern!r} on the console within {timeout}s")
+        h._poll()
+        time.sleep(1)
+
+
+def ufsd_sessions(h, data, label):
+    """UFSD's own count of active sessions (UFSD050I), or None."""
+    mark = len(h.console)
+    h.send("/F UFSD,SESSIONS")
+    try:
+        line = console_new(h, r"UFSD050I ACTIVE SESSIONS: (\d+)", 60, mark)
+    except TimeoutError:
+        data.setdefault("ufsd_sessions", {})[label] = None
+        return None
+    n = int(re.search(r"UFSD050I ACTIVE SESSIONS: (\d+)", line).group(1))
+    data.setdefault("ufsd_sessions", {})[label] = n
+    return n
+
+
 def session_cmds(s: Tso, dsn, checks, data):
     """OSE-104 acceptance 1, 2 and 4 in OMVST, with UFSD up."""
+    n0 = ufsd_sessions(s.herc, data, "g-before")
     call(s, dsn, "OMVST", "g-start", PROMPT)
     steps = data["g_steps"] = []
 
@@ -677,6 +712,27 @@ def session_cmds(s: Tso, dsn, checks, data):
     p = probe(s, dsn, "g-after")
     data["g_probe_at_ready"] = p
     checks["c_jscbauth_clear_at_ready"] = p is not None and p[0] == 0 and oc.exit_codes(scr)[-1:] == [0]
+    n = ufsd_sessions(s.herc, data, "g-after-exit")
+    checks["c_fs_closed_at_exit"] = n0 is not None and n == n0
+
+    # review R104-1: a session close that is refused or ABENDs ends the shell
+    # without a normal return to READY; UFSD shows the session still open
+    left = 0
+    for hook, label, why in (("_termauthfail", "termauthfail", oc.FS_AUTH_REFUSED),
+                             ("_termabend", "termabend", oc.FS_CLOSE_ABEND)):
+        call(s, dsn, "OMVST", f"{label}-start", PROMPT)
+        _out, rc = run_rc(s, "ls /", f"{label}-ls")         # opens the session
+        hooked = cmd_lines(s, hook, label) or []
+        scr = shell_cmd(s, "exit", f"{label}-exit", READY, timeout=90)
+        data[f"{label}_screen_lines"] = [l.strip() for l in scr.split("\n") if re.search(r"omvs:|OMVST|ABEND", l)]
+        p = probe(s, dsn, f"after-{label}")
+        data[f"probe_after_{label}"] = p
+        n = ufsd_sessions(s.herc, data, f"after-{label}")
+        left += 1
+        checks[f"c_fs_{label}_caught"] = (rc == 0 and hooked[-1:] == [f"OMVST TERMHOOK {1 if left == 1 else 2}"]
+                                         and why in scr and oc.fs_fatal_ok(scr)
+                                         and p is not None and p[0] == 0
+                                         and n0 is not None and n == n0 + left)
 
 
 def ufsd_start(h, checks, data):
@@ -687,6 +743,14 @@ def ufsd_start(h, checks, data):
 
 
 def ufsd_stop(h, data):
+    # sessions left by session G's R104-1 cases; its TSO session has ended
+    mark = len(h.console)
+    h.send("/F UFSD,SESSIONS PRUNE")
+    try:
+        data["ufsd_prune"] = console_new(h, r"UFSD053I|UFSD021E", 60, mark)
+    except TimeoutError as e:
+        data["ufsd_prune"] = str(e)
+    ufsd_sessions(h, data, "after-prune")
     h.send("/P UFSD")
     data["ufsd_stop"] = h.wait(UFSD_DOWN, 180)
 

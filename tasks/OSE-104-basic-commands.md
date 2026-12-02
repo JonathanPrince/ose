@@ -46,7 +46,7 @@ Branch `task/OSE-104-basic-commands`, main merged in at `93fe13a`.
 **Built-ins** (`src/omvs/omvscmd.c`): `echo`, `pwd`, `cd`, `ls [-a]`, `cat`, `cp`, `mkdir`, `rm`, plus `export` and `unset` (below). Messages and exit codes follow GNU coreutils: `cmd: 'path': reason` with libc370's strerror words, exit 1 on failure, 2 for `ls` when an operand cannot be read or an option is invalid. Every row, with its limits, is in `docs/compatibility.md` (Utilities).
 - **Authorization:** `cd`, `ls`, `cat`, `cp`, `mkdir` and `rm` run inside the shell's SVC 244 window (`omvs.c` `run_builtin`): authorization is set just before, the built-in runs inside `try()`, authorization is cleared and checked just after, and a clear that fails ends the shell as in R101-1. `echo`, `pwd`, `export` and `unset` run without it. A user without the grant gets `cmd: file access refused: this user has no SVC 244 grant`, exit 1, and the file layer is never called.
 - **Access rule:** as decided, access is what UFSD allows on the object; the built-ins add no check of their own (host test `test_no_access_check_of_their_own`). Today that means the ADMIN lab user reaches every file (G-3).
-- **The UFSD session** is opened on first use and closed by the shell before it returns to READY, inside the window (`fs_close()` before `finish()`).
+- **The UFSD session** is opened on first use and closed by the shell before it returns to READY, inside the window (`fs_close()` before `finish()`). *[Corrected in the r1 rework: the close could fail without being noticed (R104-1). The shell now returns to READY normally only if the session is proven closed; see "Rework r1" below.]*
 - **Words** (`src/omvs/omvsargs.c`): split at blanks, `'...'` and `"..."` quote; no escapes, no `$` expansion, globbing, redirection or pipes. External commands still get the rest of the line unsplit, as in OSE-103.
 - **Exit status:** the shell keeps the last command's status (built-in's own; external: its RC, 127 not found, 126 not run, 134 ABEND). OMVST shows it with `_rc`; nothing in OMVS shows it yet (no `$?`).
 
@@ -94,3 +94,41 @@ The requested focus checks otherwise passed:
 - `python -I -m unittest discover -s tests/host`: 297 OK, RC 0, 360.6 s. `python scripts/check_repo.py` and `git diff --check 2510846..d8160c3`: RC 0. No password value was added in the range.
 
 The first guest command stopped during the build before guest mutation because Docker Desktop could not traverse the review worktree's source-cache junction. Replacing only that ignored review artifact with a physical copy made the independent retry pass. Both `ose-g104-b` and `ose-review-104-r1` are stopped and retained for focused re-review. No merge or push; human review of the authorization-bearing code remains required after R104-1 closes.
+
+### Rework r1 — 2026-12-02 (R104-1)
+
+Commit on `task/OSE-104-basic-commands`, which was fast-forwarded to the review commit `9f3b629` first.
+
+**R104-1: the shell no longer returns to READY unless its UFSD session is proven closed.** In `src/omvs/omvs.c`:
+- `fs_close()` returns 0 only if no session was open, or if the close ran to its end without ABEND and `ose_fs_active()` is 0 afterwards.
+- It clears and checks authorization itself, at once, like a file built-in: `try(do_term)`, then `auth_end()`, and `fatal_end()` if the bit is still set.
+- If authorization is refused, it says `omvs: the UFSD session could not be closed: authorization was refused`. If the close ABENDs, it says `omvs: the UFSD session close ended by ABEND …`, plus `omvs: the UFSD session is still open` when the layer still holds the session.
+- In `main`, the order is now `fs_left = fs_close(); finish(); if (fs_left) fs_fatal();`. `finish()` first proves that authorization is cleared and the attention exit cancelled. Then `fs_fatal()` says `omvs: the UFSD session of this shell may still be open in UFSD.` and `omvs: not returning to READY normally. LOGOFF now …`, and ends with ABEND U3905.
+- After a proven close the layer holds no session, so the libc `atexit` call to `ose_fs_term()` that runs after `finish()` has nothing to send.
+
+**Limit (upstream).** libufs 1.5.2 `ufsfree()` sends SESS_CLOSE "best-effort: ignore R15" (`client/libufs.c:211`, pin `1a63bf52`), and `libufs_issue` is static. So the shell can prove that it made the request and holds nothing afterwards, but it cannot see UFSD's answer. The guest test closes that gap from the server side: it reads UFSD's own count of active sessions with `F UFSD,SESSIONS` (`UFSD050I`). A libufs close that reports UFSD's return code would be an upstream request; that is for the human.
+
+**Test build only:** two new hooks, `_termauthfail` and `_termabend`.
+- `_termauthfail`: the authorization for the close is refused. `omvsauth.c` `ahook_refuse()` makes the next `auth_begin()` return 1 without issuing SVC 244.
+- `_termabend`: the close ABENDs U3906 before it reaches libufs.
+- The hook was first named `ahook_nobegin`. The 8-character external-name host test caught a clash with `ahook_noclear` (`AHOOK@NO`), so it was renamed.
+- An EBCDIC scan of the new OMVS finds neither hook name, nor `OMVST TERMHOOK`, nor the earlier markers. All of them are in OMVST.
+
+**New required checks** (session G of `tests/guest/omvs/omvs_guest.py`, all marked `R104-1`):
+- `c_fs_closed_at_exit`: UFSD's session count after a normal `exit` equals the count before the session.
+- `c_fs_termauthfail_caught` and `c_fs_termabend_caught`: `ls /` opens a session, then the hook, then `exit`. Each must show the right reason, end through `fs_fatal` with JSCBAUTH 0 in the FATAL line and no exit line, leave JSCBAUTH clear at READY (OSEJSCB probe), and leave UFSD showing exactly one more session per case. That shows the session really stayed open, so failing closed was needed.
+- After LOGOFF, `ufsd_stop` runs `F UFSD,SESSIONS PRUNE` and records the result before `P UFSD`.
+
+| What | Command | Date (UTC) | RC | Result / evidence |
+|---|---|---|---|---|
+| Host tests (focused) | `python -m unittest tests.host.test_omvscmd tests.host.test_omvs_guest tests.host.test_omvsreg` | 2026-12-02 | 1, then 0 | The first run failed on the name clash above. After the rename: 41 OK. New tests: `test_session_close_fails_closed` (source order of `fs_close`/`main`, hooks absent in production) and `test_fs_fatal` (the screen parser) |
+| Build | `sh tests/guest/omvs/build.sh` | 2026-12-02 | 0 | `wall.log` empty. sha256: OMVS `bb59ed13af5a852dc507271c7ac4e05173701c0a71bc31b823c43a10549a2953`, OMVST `5ec575b88af993cbe186b3612b027a034d8a497f0648e6d031bf0e821705becb`, OSELOAD.xmit `8571495144820ce5cb015fac20c1494517660aee38b9aae21407b78b946c0a43`. ENVT, OSEJSCB, HELLO and ABENDT are unchanged (ENVT `f1705289…`). ufsd `1a63bf52` |
+| Guest run | `OSE_TASK=OSE-104 DASD_VOLUME=ose-g104-c sh tests/guest/omvs/run.sh` (fresh restore of `h009-base-20261127t165549z-1614` under the script's lease) | 2026-12-02 22:13 | 0 | **All 61 required checks True** (58 before, plus 3 for R104-1), clean shutdown, 659 s. UFSD sessions: before G 0; after exit 0; after `_termauthfail` 1; after `_termabend` 2; PRUNE after LOGOFF `UFSD053I SESSIONS PRUNE: 2 STALE SESSION(S) RELEASED`, then 0. Both failure screens show the reason, `may still be open in UFSD`, `not returning to READY normally`, `OMVST FATAL JSCBAUTH=0`, `ENDED DUE TO ERROR+`; OSEJSCB probe afterwards: JSCBAUTH 0. `ose-101/guest/runs/20261202T221330Z-467/`: `summary.txt` sha256 `e23ae8fcf33ccfd5d11829f76684cf6aef8e3565bf676fe2355cc4e8b4f97832`, `run/result.json` sha256 `5820ac652564a7fdff929cdbabf1e4d60fb9f11676d52ef21cb1eb8c51382e30` |
+| Host suite | `python -m unittest discover -s tests/host` | 2026-12-02 | 0 | 299 OK, 323 s |
+| Repository checks | `python scripts/check_repo.py`; `git diff --check` | 2026-12-02 | 0 | OK |
+| Redaction | the run's 256 files searched for the MVSCE01 and MVSCE02 passwords (values read from the run volume, not printed) | 2026-12-02 | — | 0 files |
+
+- **Not changed:** the residual recorded above (a descriptor left open by an ABENDing built-in stays open in the layer until the session close) still holds. With this rework, that close is now proven or the shell fails closed.
+- **Volumes:** `ose-g104-c` (this run) is stopped and kept for re-review, with `ose-g104-b` and `ose-review-104-r1`.
+- **Next action:** focused re-review of R104-1, then the human review of the authorization-bearing code. Still for the human: `export`/`unset`, and whether to ask upstream for a libufs close that reports UFSD's answer.
+- Usage/cost: not measured (local only).

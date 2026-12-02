@@ -62,6 +62,11 @@
 **   _staxfail  leave the shell with the STAX cancel skipped and reported as
 **              failed (RC 99), the exit still queued; finish() must catch
 **              it (U3904); the test then presses PA1 at READY
+**   _termauthfail  at the end of the shell, the authorization for closing
+**              the UFSD session is refused (review R104-1); the shell must
+**              not return to READY normally (U3905)
+**   _termabend at the end of the shell, the session close ABENDs U3906
+**              before it reaches UFSD (review R104-1); the same end, U3905
 ** The OMVS build treats `_` lines as unknown commands.
 */
 #include <stdio.h>
@@ -120,6 +125,8 @@ static void hook_state(const char *tag)
 }
 
 /* Returns 1 if the shell must leave (_abendx, _clearfail, _staxfail). */
+static int g_term_hook;         /* 1 _termauthfail, 2 _termabend */
+
 static int run_hook(const char *arg, SHELLCTX *ctx, int len)
 {
     char msg[OMVS_LINE_MAX + 40];
@@ -171,6 +178,9 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
     } else if (strncmp(arg, "_unload ", 8) == 0) {
         sprintf(msg, "OMVST UNLOAD %.8s RC=%d", arg + 8, __delete(arg + 8));
         term_put(msg);
+    } else if (strcmp(arg, "_termauthfail") == 0 || strcmp(arg, "_termabend") == 0) {
+        g_term_hook = strcmp(arg, "_termauthfail") == 0 ? 1 : 2;
+        sayn("OMVST TERMHOOK %d", g_term_hook, 0, 0);
     } else if (strcmp(arg, "_rc") == 0) {
         sayn("OMVST RC=%d", g_status, 0, 0);
     } else if (strcmp(arg, "_putfail") == 0) {
@@ -371,20 +381,73 @@ static void run_line(const char *line)
     g_status = run_builtin(b, argc, argv);
 }
 
-/* Close the UFSD session before returning to READY: the close is a request
-** to UFSD, so it needs authorization (osefs.c ose_fs_term); finish() clears
-** it afterwards. */
+/* Close the UFSD session before returning to READY (review R104-1). The
+** close is a request to UFSD, so it needs authorization (osefs.c
+** ose_fs_term), which is cleared and checked here at once, as for a file
+** built-in. Returns 0 only if no session was open or the close ran to its
+** end and the layer holds no session afterwards; otherwise the caller must
+** not return to READY normally (fs_fatal). libufs 1.5.2 ufsfree() ignores
+** UFSD's answer to the close, so "closed" here means: the request was made
+** and nothing of the session is left in this shell. The guest test checks
+** UFSD's own count of sessions (F UFSD,SESSIONS). */
 static int do_term(void *unused)
 {
     (void)unused;
+#ifdef OMVS_TEST_HOOKS
+    if (g_term_hook == 2)
+        __asm__("ABEND\t3906" : : : "0", "1", "14", "15", "memory");
+#endif
     ose_fs_term();
     return 0;
 }
 
-static void fs_close(void)
+static int fs_close(void)
 {
-    if (ose_fs_active() && auth_begin() == 0)
-        try(do_term, 0);
+    char msg[120];
+    int code;
+
+    if (!ose_fs_active())
+        return 0;
+#ifdef OMVS_TEST_HOOKS
+    if (g_term_hook == 1)
+        ahook_refuse();
+#endif
+    if (auth_begin() != 0) {
+        if (auth_end())
+            fatal_end(1, attn_off());
+        say("omvs: the UFSD session could not be closed: authorization was refused");
+        return 1;
+    }
+    code = try(do_term, 0);
+    if (auth_end())
+        fatal_end(1, attn_off());
+    if (code) {
+        if ((code >> 12) & 0xFFF)
+            sprintf(msg, "omvs: the UFSD session close ended by ABEND S%03X", (code >> 12) & 0xFFF);
+        else
+            sprintf(msg, "omvs: the UFSD session close ended by ABEND U%04d", code & 0xFFF);
+        say(msg);
+    }
+    if (code || ose_fs_active()) {
+        if (ose_fs_active())
+            say("omvs: the UFSD session is still open");
+        return 1;
+    }
+    return 0;
+}
+
+/* The UFSD session was not proven closed (review R104-1). Authorization and
+** the attention exit are already proven cleared by finish(). UFSD keeps
+** the session until the TSO session ends (then F UFSD,SESSIONS PRUNE can
+** release it). Never returns. */
+static void fs_fatal(void)
+{
+    say("omvs: the UFSD session of this shell may still be open in UFSD.");
+    say("omvs: not returning to READY normally. LOGOFF now to end this TSO session.");
+#ifdef OMVS_TEST_HOOKS
+    hook_state("FATAL");
+#endif
+    __asm__("ABEND\t3905" : : : "0", "1", "14", "15", "memory");
 }
 
 static int shell(SHELLCTX *ctx)
@@ -437,7 +500,7 @@ static int shell(SHELLCTX *ctx)
 int main(int argc, char **argv)
 {
     SHELLCTX ctx;
-    int rc, attn_rc, granted;
+    int rc, attn_rc, granted, fs_left;
 
     ctx.exit_code = 0;
     ctx.raw_abend = 0;
@@ -477,8 +540,10 @@ int main(int argc, char **argv)
         sayn("omvs: recovered from ABEND S%03X U%04d", (rc >> 12) & 0xFFF, rc & 0xFFF, 0);
         ctx.exit_code = EXIT_ABEND;
     }
-    fs_close();
+    fs_left = fs_close();
     finish();
+    if (fs_left)
+        fs_fatal();
     if (rc != 0)
         say("omvs: authorization cleared (JSCBAUTH checked)");
 
