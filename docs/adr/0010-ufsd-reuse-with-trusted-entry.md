@@ -8,7 +8,7 @@ Supersedes / superseded by: —
 - UFSD v1.5.2 (`1a63bf52`) works across two guest clients: persistence, binary data, limits, full disk, concurrent writers, server stop/cancel and client ABEND. OSE-006 T001–T008 passed and were re-run for OSE-010 on 2026-12-01 (observed).
 - Its interface has no version, length or correlation fields, dereferences client pointers in key 0, and takes the caller's identity from the client (OSE-005 U-2.x; documented). It enforces no file permissions in the documented version (spec §2; OSE-005).
 - Known defects: a session leak on client ABEND (G-4/G-14, observed); G-6 and G-15 integrity risks (OSE-006 handoff).
-- Default MVS/CE exposes the UFS disks and data sets to ordinary users (UD-1, UD-2, UD-5). OSE does not change upstream defaults (human decision 2026-11-30).
+- Default MVS/CE exposes the UFS disks and data sets to ordinary users (UD-1, UD-2; documented). Ordinary users can also START existing procedures, which then run as STC/STCGROUP (UD-5, observed with a fixed `IEFBR14` procedure); whether that reaches user-selected UFS files or data sets is A-10's untested hypothesis. OSE does not change upstream defaults (human decision 2026-11-30). *[Revised 2026-12-01 (OSE-010 review R10-1)]*
 
 ## Decision
 1. **Reuse UFSD as OSE's file system.** Do not fork or replace it, and do not duplicate its transport without evidence (spec §3.2).

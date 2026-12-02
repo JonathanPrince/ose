@@ -39,8 +39,8 @@ A gate item fails → M0 stays open. The human decides whether to waive it, and 
 | Host suite on `main` `0cc9698` (OSE-007, E-5, OSE-008, EXP-007 merged) | `python -m unittest discover -s tests/host` | 2026-12-01 | 0 | 241 tests OK, 366 s; no branch change during the run |
 | Repository checks | `python scripts/check_repo.py` | 2026-12-01 | 0 | OK at every commit of this card |
 | UFSD guest suite (OSE-006), new disposable volume `ose-g010-a`, restored from the verified baseline `h009-base-20261127t165549z-1614` under a lease | `DASD_VOLUME=ose-g010-a sh tests/guest/ufsd/run.sh` | 2026-12-01 20:51 | 0 | T001–T008 PASS (T003 in both phases); phase 1 224 s, phase 2 133 s; both shutdowns clean; no taint. UFSTEST `ae2e6d0c…5e86d7c942` is the build OSE-006's review recorded; ufsd `1a63bf52`. `artifacts/evidence/ose-006/guest/runs/20261201T205125Z-16780/summary.txt` sha256 `86eb5043…6c483427d`. Lease released |
-| Identity on a guest (OSE-007 E-5) | `sh tests/experiments/e5/run-e5.sh …` | 2026-12-01 | 0 (run 2) | TSO SUBMIT runs as the submitter; internal reader without it runs as PROD; independently verified |
-| Unprivileged START on a guest (EXP-007) | `sh tests/experiments/e7/run-e7.sh …` | 2026-12-01 | 1 (stop rule) | UD-5: an ordinary user STARTed a procedure through `/*$VS` on the internal reader; recorded as an upstream issue; independently verified |
+| Identity on a guest (OSE-007 E-5) | `sh tests/experiments/e5/run-e5.sh …`, run 2 `20261201T163421Z-5971` on `ose-e5-20261201-2` (harness hashes in `2026-12-01-e5-tso-submit-identity.md`) | 2026-12-01 | 0 (run 2) | TSO SUBMIT runs as the submitter; internal reader without it runs as PROD; independently verified |
+| Unprivileged START on a guest (EXP-007) | `sh tests/experiments/e7/run-e7.sh …`, run 2 `20261201T185224Z-11493` on `ose-exp007-20261201-2` (harness hashes in `2026-12-01-exp007-unprivileged-start.md`) | 2026-12-01 | 1 (stop rule) | UD-5: an ordinary user STARTed a procedure through `/*$VS` on the internal reader; recorded as an upstream issue; independently verified |
 | Experiment harness tests | `python -I -m unittest discover -s tests/experiments/e5` and `…/e7` | 2026-12-01 | 0 | 8 OK and 4 OK |
 
 ### M0b gate rows (assessment)
@@ -56,11 +56,11 @@ A gate item fails → M0 stays open. The human decides whether to waive it, and 
 
 | Question | Answer | Evidence |
 |---|---|---|
-| Exact versions | Sysgen `4746195d`; RAKF **v2.1.0** `941b07dc`, as Sysgen installs it, not the v2.0.0 the spec row names; UFSD v1.5.2 `1a63bf52`; cc370 v1.6.3 `802dde1c`; libc370 v2.25.1 `fcde4e88`; maclib370 v1.0.0 `e85286a7`; mbt v3.0.1; Hercules per ADR-0006; platform mvp-dev v1.0.1 | `dependencies.lock.json`, `ose.lock.json`; OSE-002, OSE-013, OSE-016; sysgen-pins P-2 |
+| Exact versions | Sysgen `4746195d`; RAKF **v2.1.0** `941b07dc`, as Sysgen installs it, not the v2.0.0 the spec row names; UFSD v1.5.2 `1a63bf52`; cc370 v1.6.3 `802dde1c`; libc370 v2.25.1 `fcde4e88`; maclib370 v1.0.0 `e85286a7`; mbt v3.0.1; Hercules SDL Hyperion 4.9.1 `ee86c4de`, built directly per ADR-0006 *[Revised 2026-12-01 (OSE-010 review R10-5)]*; platform mvp-dev v1.0.1 | `dependencies.lock.json`, `ose.lock.json`; OSE-002, OSE-013, OSE-016; sysgen-pins P-2 |
 | Build host | Windows workstation with Docker (ADR-0003 Accepted, option A); Debian-pinned containers (ADR-0006) | ADR-0003, ADR-0006, OSE-003 |
 | Terminal APIs | TSO line mode via SVC 93/94/96 (TGET/TPUT/TCLEARQ family), BREXX and libc370 terminal I/O; no name collision for the OSE command | OSE-011 (`2026-11-26-tso-terminal-audit.md`, guest listing) |
-| Target C subset | ISO C with MVS extensions; POSIX file, process and identity calls are absent (8 of 61 present); dialect probes compile with cc370 1.6.3 | OSE-012, OSE-004 T-4/T-7/T-8; `docs/compatibility.md` |
-| RAKF baseline | v2.1.0 with Sysgen profiles: `DATASET *` READ, STCGROUP ALTER and SVC244, PROD/PRDGROUP for batch without identity; upstream defaults UD-1..UD-5 | OSE-007 identity audit, E-5, EXP-007 |
+| Target C subset | ISO C with MVS extensions. C89 baseline passes under `-std=c89 -pedantic-errors`; the default mode is GNU89; mixed declarations and `for (int i…)` need `-std=c99` or `-std=gnu99`. `long long`, `//`, designated initializers, `__VA_ARGS__`, `static inline`, `<stdint.h>` exact widths and `packed` compile. These are compile-and-assemble results only; runtime behaviour on the guest is not validated. POSIX file, process and identity calls are absent (8 of 61 present) *[Revised 2026-12-01 (OSE-010 review R10-5)]* | OSE-012 (`2026-11-26-libc370-inventory.md` probes p00–p08), OSE-004 T-4/T-7/T-8; `docs/compatibility.md` |
+| RAKF baseline | v2.1.0 with Sysgen profiles: `DATASET *` READ, STCGROUP ALTER and SVC244. A batch job whose card names neither `USER=` nor `PASSWORD=`, with nothing supplying them, runs as PROD/PRDGROUP (M-8, UD-4; E-5 observed one internal-reader case). A `PASSWORD=`-only card is **unresolved** (NEG-PL-05d), with a possible no-ACEE fail-open path. Upstream defaults UD-1..UD-5 *[Revised 2026-12-01 (OSE-010 review R10-4)]* | OSE-007 identity audit, E-5, EXP-007 |
 | Available historical macros | `SYS1.MACLIB`/`SYS1.AMODGEN` as maclib370 (TK5 Update 5). Cross-memory and address-space-create macros are not present (OS-level absence is a hypothesis). Not yet compared with MVS/CE's own AMODGEN | OSE-004 T-1/T-7; OSE-008 X-1 |
 | Does UFSD expose trustworthy caller identity? | **No.** The client asserts its identity, and clients must be authorized. M-1/M-2 are infeasible; M-5 is chosen | OSE-005; OSE-007 M-1, M-2, M-5; human decision 2026-12-01 |
 
@@ -94,7 +94,7 @@ A gate item fails → M0 stays open. The human decides whether to waive it, and 
   - libc370 G-5..G-7 and the `signal()` NULL store;
   - UD-1..UD-5 (upstream);
   - P-4..P-6 unresolved.
-- **Next action:** independent high-tier review of `632da32..HEAD`; then the human's M0b decision.
+- **Next action:** independent high-tier review of `632da32..HEAD`; then the human's M0b decision. After r1: focused re-review of the r1 rework (below).
 - **Usage/cost if available:** not measured.
 ## Independent review and gate result
 
@@ -111,6 +111,17 @@ Reviewed `632da32..e2a42ef` on `review/OSE-010-r1`: **changes requested**. The M
 The build-host, terminal-API, historical-macro and UFSD-identity §10 answers match their cited notes within the stated static/runtime limits. The toolchain decision is a proposal for the single-user M1 scope, with POSIX functions left for OSE to build. The E-5 and EXP-007 rows reuse prior human-approved experiments rather than new OSE-010 guest runs; their abbreviated commands should point to exact run IDs/evidence in the handoff for reproducibility.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check 632da32..e2a42ef` RC 0; saved UFSD summary SHA-256 `86eb5043…6c483427d` matched, and both saved phase result JSON files were checked. No host suite (documents and task cards changed only), optional UFSD repeat, security negative test, profile change, merge, push, or upstream contact.
+
+### Rework after r1 — 2026-12-02 (coordinator)
+
+- **R10-1.** ADR 0009's PM-B bullet now says the private areas are separate, that isolation of unauthorized code depends on the hypothetical absence of cross-memory access (OSE-008 X-1, PM-B) and is unmeasured until M2, and that common storage stays shared. ADR 0010 now cites only UD-1/UD-2 for UFS disk and data-set exposure; UD-5 is stated as observed START of a fixed `IEFBR14` procedure, with user-selected UFS or data-set access through it as A-10's untested hypothesis.
+- **R10-2.** The lab execution identity is unchanged (ADMIN with SVC 244; the human decides under ADR 0009). The trust boundary is stated instead: OSE-103's registry protects against command text and other, unprivileged users only, and ADR 0009 decision 2 says nothing in the lab is protected from the shell user. "Immutable" is removed from the OSE-103 title and board row. Acceptance 4 is now (a) command text cannot change an entry, (b) MVSCE02 is refused by RAKF, (c) the handoff states that the ADMIN user can change it.
+- **R10-3.** OSE-101 now defines the lifetime: `JSCBAUTH` is set around UFSD calls and cleared before every external command, every return to READY, and on the attention and ESTAE paths. Clearing limits accidents, not the ADMIN user. New acceptance 2a reads the actual bit (JSCB+236 X'01') on each path, including an ABEND that bypasses recovery; the post-ABEND state (identity audit UD-3, unverified) stays an open lab risk until measured.
+- **R10-4.** The §10 RAKF answer now states the exact condition for PROD/PRDGROUP (neither `USER=` nor `PASSWORD=`, nothing supplying them; M-8, UD-4; one E-5 internal-reader case observed) and keeps the `PASSWORD=`-only card unresolved (NEG-PL-05d), with its possible no-ACEE fail-open path.
+- **R10-5.** §10 versions now give Hercules SDL Hyperion 4.9.1 `ee86c4de`. The C-subset answer gives the measured modes from OSE-012 (C89 under `-std=c89 -pedantic-errors`, default GNU89, `-std=c99`/`gnu99` for mixed declarations) and says these are compile-and-assemble results, not guest runtime validation.
+- **Reviewer note (run IDs).** The E-5 and EXP-007 evidence rows now name run 2 IDs and volumes (`20261201T163421Z-5971` on `ose-e5-20261201-2`; `20261201T185224Z-11493` on `ose-exp007-20261201-2`) and point to the notes that hold the harness hashes.
+
+Checks: see the commit; no guest run, host suite not rerun (documents and task cards only).
 
 ### Scheduling amendment — 2026-11-27
 OSE-014 now supplies the earlier generic platform gate. This card retains every OSE-specific M0 decision and M1 decomposition requirement; it consumes M0a acceptance and is not a prerequisite for platform packaging/export. No OSE security gate is waived.

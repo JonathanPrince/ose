@@ -12,7 +12,9 @@ Guest resources: lease required (disposable images)
 Baseline commit:
 
 ## Goal and non-goals
-Goal: a TSO command `OMVS` (name cleared by OSE-011) that starts, shows a prompt, reads lines through the TSO terminal APIs (OSE-011), runs built-in `exit`, and returns to READY cleanly, also after attention or an error. Per ADR 0009 it obtains authorization through SVC 244 only when it needs UFSD, and only as a user who holds that grant. It drops nothing it cannot restore, and states its lab-only status at start.
+Goal: a TSO command `OMVS` (name cleared by OSE-011) that starts, shows a prompt, reads lines through the TSO terminal APIs (OSE-011), runs built-in `exit`, and returns to READY cleanly, also after attention or an error. Per ADR 0009 it obtains authorization through SVC 244 only as a user who holds that grant, and states its lab-only status at start.
+
+**Authorization lifetime** *[Revised 2026-12-01 (OSE-010 review R10-3)]*: SVC 244 sets or clears `JSCBAUTH` for the whole job step, which is the TSO session (UD-3). The shell sets it around UFSD calls only and **clears it before** every external command, every return to READY, and on its attention and recovery (ESTAE) paths. This limits accidents, not the ADMIN user (ADR 0009). Whether `JSCBAUTH` stays set after an ABEND the shell's recovery does not catch is unverified (identity audit UD-3); until measured, that is an **open lab risk**, not a claim that authority is transient.
 
 Non-goals (all M1 cards): multi-user use or claims, new SVCs or other authorized code (spec §3.2), fork, network access, upstream patches. Every artefact is labelled "single-user lab only" (ADR 0009).
 
@@ -26,6 +28,7 @@ Non-goals (all M1 cards): multi-user use or claims, new SVCs or other authorized
 ## Acceptance tests (commands and expected outcomes)
 1. Guest test as an ADMIN-class lab user: `OMVS` starts, the prompt appears, `exit` returns to READY, and repeated starts leave no task, ENQ or storage behind (checked from the job and console logs).
 2. Attention and a forced program error inside the shell end it cleanly, with a message and READY.
+2a. The actual `JSCBAUTH` bit (JSCB+236 X'01', read by a probe or test hook) is recorded at READY after `exit`, after attention, after a recovered error, while an external command runs, and after an ABEND that bypasses the shell's recovery. Expected: clear in every case except possibly the last; the last case's result is recorded either way and, if set, stays an open lab risk for the human. *[Revised 2026-12-01 (OSE-010 review R10-3)]*
 3. As MVSCE02, who has no SVC 244 grant, `OMVS` refuses file access with a clear message; it does not ABEND and gains no authority.
 4. `python scripts/check_repo.py` and the host suite pass.
 
