@@ -15,7 +15,7 @@ Origin: on 2026-12-02 the human asked whether a control prevents OSE from buildi
 ## Goal and non-goals
 **Goal:** a proposed decision, ADR 0012, that does four things:
 - states when a task must look for reusable public software;
-- sets the order of preference;
+- sets candidate order and selection criteria;
 - sets how candidates are judged against the MVS 3.8j / OSE constraints, and how licences are handled;
 - names the controls that make the check happen.
 
@@ -40,15 +40,15 @@ The reviewer evaluates it, and the human accepts, changes or rejects it.
 1. `python scripts/check_repo.py` and `git diff --check`: RC 0.
 2. **Independent evaluation.** The reviewer answers each question below on a `review/OSE-018-*` branch. "Verified" means checked against the named source; "judgement" means the reviewer's opinion. Say which.
    - **E1. Grounding.**
-     - Is each fact in ADR 0012's Context true at `2510846`?
-     - In particular: libufs requires an authorized caller, so external commands cannot reach files before M-5.
-     - Are there three sha256 copies?
+     - Is each fact in ADR 0012's Context true at the commit it names?
+     - In particular: libufs requires an authorized caller, so an unauthorized external command cannot use the OSE/UFSD path before M-5; this does not exclude native MVS data-set I/O.
+     - Are there two sha256 copies at `2510846` and a third on OSE-104 `d8160c3`?
      - Does spec §63 say what is quoted?
-   - **E2. Scope.** Is item 1 of the Decision too wide (paperwork on every small helper) or too narrow (misses something that matters, such as test tools or build scripts)? Is the 100-line threshold for tools sensible?
-   - **E3. Order R0–R4.** Is the order right for this target? In particular: should R1 (MVS ecosystem) come before R2 (portable source), given that ecosystem components often have `UNRESOLVED` licences in `dependencies.lock.json` while some portable candidates are permissive?
+   - **E2. Scope.** Do the lightweight and full triggers avoid paperwork on small helpers without missing maintained build/release tools, dependencies and risky algorithms?
+   - **E3. Order R0–R4.** Is R0 correctly first, and does the no-fixed-priority comparison of R1/R2 handle MVS fit, portable licences and patch burden correctly?
    - **E4. Fit criteria.** Are the item-4 criteria complete for MVS 3.8j? Is any criterion wrong, or not backed by evidence in the repository?
-   - **E5. Authorized code (item 5).** Is "prefer small OSE code on authorized paths" the right trade-off, or does it simply excuse writing everything ourselves while file utilities must be built-ins?
-   - **E6. Licences (item 6).** Is the copyleft rule ("separate program, not linked, human decision") enough for OSE's undecided licence and its future Sysgen distribution? Is anything missing, for example notices, patent clauses or attribution in binaries?
+   - **E5. Authorized code (item 5).** Does minimizing independently reviewable authorized audit surface avoid both an unreviewed third-party trusted base and an automatic preference for bespoke code?
+   - **E6. Licences (item 6).** Does the obligations-based check cover OSE's undecided licence and future Sysgen distribution without pretending GPL, LGPL and MPL are interchangeable?
    - **E7. Controls (item 7).** Will controls (a)–(e) catch a skipped check? Is the `check_repo` rule enforceable, given that it can check only that the section exists, not that it is honest? What should the review checklist contain?
    - **E8. Cost.** Is the cost reasonable for a small, single-maintainer project? Suggest a cheaper form if not.
    - **E9. Retrospective sample.** Judge the author's first pass below. Is each rejection reasoned well enough, and is any listed candidate misjudged?
@@ -60,9 +60,9 @@ These are desk reviews only. Nothing was compiled. Licences are as projects usua
 
 | OSE code | Size | Candidates (licence unverified) | Author's assessment |
 |---|---|---|---|
-| sha256 ×3: `src/utils/ufstest/ufstest.c`, `tests/guest/posix/posixt.c`, `tests/guest/omvs/omvsth.c` (its comment says it was copied from posixt.c) | ~100 lines each | **R0:** one shared OSE test source. R1: does libc370 or the platform already provide a digest? Not checked. R2: public-domain implementations (e.g. Brad Conte's crypto-algorithms) | Test code only, so it runs unauthorized. **R0 would apply now:** three copies should be one file. Low risk. |
+| sha256 ×2 at baseline, ×3 with OSE-104 `d8160c3`: `src/utils/ufstest/ufstest.c`, `tests/guest/posix/posixt.c`, then `tests/guest/omvs/omvsth.c` (its comment says it was copied from posixt.c) | ~100 lines each | **R0:** one shared OSE test source. R1: does libc370 or the platform already provide a digest? Not checked. R2: public-domain implementations (e.g. Brad Conte's crypto-algorithms) | Test code only. **R0 would apply:** factor one reviewed source with interfaces suitable for the separately built modules rather than import a fourth implementation. Low risk. |
 | Word splitting `src/omvs/omvsargs.c` | 46 lines | the lexer of a POSIX shell (dash: BSD-style; mksh: MirOS) | The shell lexers are bound into their parsers and expand variables, globs and here-docs. R4 looks justified at this size. A full shell grammar later (pipes, redirection, `$`) should be checked properly before it is written. |
-| File built-ins `ls`/`cat`/`cp`/`mkdir`/`rm` in `src/omvs/omvscmd.c` | ~590 lines with the table and messages | sbase (suckless; MIT), toybox (0BSD), BSD userland (BSD), BusyBox (GPL-2.0), Heirloom (mixed) | **R2/R3 is blocked today.** As external commands they cannot reach files before M-5. As built-ins they would put a third party's code inside the SVC 244 window (item 5). sbase/toybox `ls`/`cp` also need `stat` fields, `lstat`, `chmod` and `utimes`, which libose lacks. **After M-5** these are the first candidates to re-check, as external commands. |
+| File built-ins `ls`/`cat`/`cp`/`mkdir`/`rm` in OSE-104 `d8160c3` `src/omvs/omvscmd.c` | ~590 lines with the table and messages | sbase (suckless; MIT), toybox (0BSD), BSD userland (BSD), BusyBox (GPL-2.0), Heirloom (mixed) | An unauthorized external form cannot use the OSE/UFSD path before M-5. A built-in would put the selected code inside the SVC 244 window and must win the item-5 audit-surface comparison. sbase/toybox `ls`/`cp` also need `stat` fields, `lstat`, `chmod` and `utimes`, which libose lacks. **After M-5** these are the first candidates to re-check as external commands. |
 | `echo`, `pwd`, `cd`, `export`, `unset` | a few lines each | — | Shell built-ins by nature. Trivial. Exempt in practice. |
 | Environment table `src/omvs/omvsenv.c`, block `src/cmds/oseenv*.c` | 139 + ~150 | — | OSE's own format, passed across the R1 list: OSE glue, exempt under item 1. |
 | The shell itself (example raised by the human: bash) | — | bash (GPL-3.0), dash, mksh, a Thompson/V6 shell | A POSIX shell is fork-based. ADR 0009 and spec §63 already rule out porting one before the process model allows it. Re-evaluate together with the process-manager milestone. |
@@ -83,7 +83,24 @@ These are desk reviews only. Nothing was compiled. Licences are as projects usua
   - Candidate licences are unverified.
   - It is not checked whether libc370 or the platform has a digest routine.
   - The candidate register, control 7(e), does not exist yet.
-- **Next action:** independent evaluation (E1–E10), then the human. If accepted, a follow-up card implements controls 7(a)–(e) and the OSE-104 R0 sha256 clean-up.
+- **Next action:** human acceptance, change or rejection. If accepted, a follow-up card implements controls 7(a)–(e) and the OSE-104 R0 sha256 clean-up.
 - **Usage/cost:** not measured (local only).
 
 ## Independent review and gate result
+
+### Evaluation and incorporated changes — 2026-12-02
+
+The independent evaluation recommended **accept with changes**:
+
+1. correct the `2510846` grounding and cite OSE-104 `d8160c3` for its code and the third sha256 copy;
+2. narrow "cannot reach files" to the OSE/UFSD path;
+3. replace the 100-line threshold with lightweight and full evaluations;
+4. keep R0 first but remove a fixed R1-before-R2 preference;
+5. minimize independently reviewable authorized audit surface instead of preferring bespoke OSE code;
+6. replace the blanket copyleft rule with an obligations-based licence and distribution check;
+7. add ABI, data model, security, reproducibility and maintenance criteria, and make compile evidence conditional on surviving desk review;
+8. strengthen the review checklist and candidate-register fields.
+
+All eight changes are incorporated on this branch. ADR 0012 remains **Proposed**; no control is in force until the human accepts it. The next action is the human decision and, if accepted, merge followed by a separate implementation card for controls 7(a)–(e). OSE-101..104 are not reopened by this proposal.
+
+Checks after incorporation: `python scripts/check_repo.py` RC 0; `git diff --check` RC 0. Documents only; no build or guest run was needed.

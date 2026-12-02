@@ -56,7 +56,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
-| OSE-018 | Strategy for reusing public software (ADR 0012, Proposed) | IMPLEMENTED (proposal; independent evaluation E1–E10 next, then the human) | standard → high review | coordinator |
+| OSE-018 | Strategy for reusing public software (ADR 0012, Proposed) | IMPLEMENTED (evaluation changes incorporated; human decision next) | standard → high review | coordinator |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
@@ -810,11 +810,11 @@ The retained author volume and reviewer volume were removed under separate lease
 ## OSE-018 reuse strategy proposed — 2026-12-02
 
 The human asked whether a control stops OSE rebuilding what public software already provides (for example a shell like bash). None existed: spec §2 and ADR 0004/0010 cover named MVS components only, and spec §63's "evaluate V7/BSD/sbase utilities" was never tasked. The proposal is ADR 0012 (Proposed), on `task/OSE-018-reuse-strategy`:
-- **Reuse check:** a recorded check on each card that adds a utility, library function, algorithm or larger tool.
-- **Order of preference:** R0 existing OSE/platform code, R1 MVS ecosystem, R2 portable source unchanged, R3 portable source with small patches, R4 new code.
-- **Fit criteria** for MVS 3.8j.
-- **Authorized code:** reused code that would run authorized is treated like privileged code.
-- **Licences:** permissive preferred; copyleft only as a separate program, by human decision.
-- **Controls:** the template section, a review check, `check_repo`, and a candidate register.
+- **Reuse check:** lightweight for small helpers; full for commands, dependencies, non-trivial algorithms, security/authorized code and maintained reproducibility/security tooling.
+- **Candidate choice:** R0 existing OSE/platform code first; MVS and portable candidates compared by rights, target fit, trusted audit surface, evidence, patch/storage cost and maintenance rather than a fixed R1-before-R2 order.
+- **Fit criteria** for the MVS 3.8j ABI, data model, runtime, security, reproducibility and maintenance.
+- **Authorized code:** minimize the independently reviewable trusted surface; local code is not presumed safer merely because it is bespoke.
+- **Licences:** obligations-based primary-source check, including bundled components, notices, source/relinking duties, patents and runtime terms; copyleft and unclear rights go to the human.
+- **Controls:** template forms, substantive reviewer checklist, presence-only `check_repo` rule and a candidate register with evidence and reconsideration triggers.
 
-Key fact for the evaluation: before M-5, external commands cannot reach files (libufs requires an authorized caller), so OSE-104's file utilities could only be built-ins. The card's retrospective sample finds one clear R0 miss: three copies of sha256 in test code. The reviewer answers E1–E10 on the card; the human decides. The OSE-104 review is not affected. Nothing is merged or pushed.
+The independent evaluation found eight changes; all are incorporated. The evidence now distinguishes the `2510846` baseline's two sha256 copies from the third added by OSE-104 `d8160c3`, and limits the authorization claim to the OSE/UFSD path. ADR 0012 remains Proposed and no control is in force until the human accepts it. The OSE-104 review is not affected. Nothing is merged or pushed.
