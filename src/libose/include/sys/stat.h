@@ -25,4 +25,10 @@ int fstat(int fd, struct stat *st);
 ** (ufsd#fil.c:526, 820 at 1a63bf52); libufs's create_perm is never sent. */
 int mkdir(const char *path, mode_t mode);
 
+/* umask keeps and returns the mask, which changes nothing (UFSD ignores the
+** creation mode). chmod and fchmod: -1 and ENOSYS (osestub.c). */
+mode_t umask(mode_t mask);
+int chmod(const char *path, mode_t mode);
+int fchmod(int fd, mode_t mode);
+
 #endif

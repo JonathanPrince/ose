@@ -1,5 +1,5 @@
 # OSE-102 — POSIX file layer over libufs (single-user lab)
-Status: IMPLEMENTED (2026-12-02; single-user lab only; independent high-tier review required)
+Status: IMPLEMENTED (r1 rework 2026-12-02; single-user lab only; independent high-tier re-review required)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-101; ADR 0010
 Owner: coordinator
@@ -71,6 +71,39 @@ Run 2 observations: files are created 0644, directories 0755; directory size 128
 Tests not run: persistence across IPL and binary round trip through the shell (OSE-105); concurrent writers through the layer (UFSD behaviour is OSE-006 T007); a program that ABENDs while holding a session (OSE-006 T008 covers UFSD's side). The layer is not yet called from the shell (OSE-104).
 
 Next action: independent high-tier review; the human decides the ENOSYS value and the upstream report of finding 2. The disposable volume `ose-g102-a` is kept for the review.
+### Human decisions — 2026-12-02
+
+- **ENOSYS = 134** (X'86', z/OS UNIX's value), replacing the provisional 88. It is equally unused in libc370 2.25.1 and 2.29.2: no `#define` between 132 and 149, `strerror` covers 0-131 and 150-154, no source stores it.
+- The UFSD create-under-a-file defect: the human handles the upstream report (`docs/research/2026-12-02-ufsd-create-under-file.md`).
+
+### Rework after review r1 — 2026-12-02
+
+Review record `47cac22` fast-forwarded into the task branch; the rework is in the commit after it.
+
+- **R102-1 (path errors): fixed.**
+  - `ose_resolve_chk` (`osemap.c`) calls a checker before each `..` removes a name; the layer's checker (`osefs.c` `dotdot_check`) stats the prefix and requires a directory. So `missing/../x` gives ENOENT and `file/../x` ENOTDIR. `prepare()` now opens the session first, because the checker asks UFSD.
+  - `open()` refuses a trailing `/` on a missing name: EISDIR with O_CREAT, else ENOENT. No file is created.
+  - Found while fixing it: `rmdir("sub/..")` resolved to `sub`'s parent and would have removed it if empty. `rmdir` now gives EINVAL when the last component is `.` or `..` (POSIX); helper `ose_last_is_dot`.
+  - Host tests: a fake directory tree checks the resolver, including how many checks each path needs. Guest: 11 new steps in T-PSX-005 (`missing/../f1`, `f1/../f1` for stat and open, `chdir missing/..`, `sub/../f1`, `new/` with and without O_CREAT and nothing created, `rmdir sub/..` and `sub/.`, parent still present).
+  - The external-name guard caught a collision on the way: the first names for the new helpers truncated to the same `OSE_PATH` as `ose_path_resolve`; renamed `ose_resolve_chk` and `ose_last_is_dot`.
+- **R102-2 (ENOSYS for unsupported calls): fixed by stubs, no wording change.**
+  - `src/libose/osestub.c`: `dup`, `dup2`, `pipe`, `ftruncate`, `access`, `chown`, `link`, `symlink`, `readlink`, `chmod`, `fchmod`, `utime`, `fileno` return -1 and `fdopen` NULL, all with ENOSYS. They are declared in `unistd.h`, `sys/stat.h`, the new `utime.h`, and the new `stdio.h` wrapper (`#include_next`).
+  - Implemented instead of stubbed, because the layer can honour them: `creat`, `fsync` (0; writes are synchronous), `isatty` (0 with ENOTTY on a layer descriptor, EBADF otherwise) and `umask` (keeps the mask, which changes nothing; POSIX gives it no error).
+  - Guest test T-PSX-008. `docs/compatibility.md` rows updated.
+- **R102-3 (old ENOSYS claim): fixed.** `docs/research/2026-11-26-libc370-inventory.md` L-2 now strikes the claim and carries a dated correction.
+- **Scope exceptions, recorded:** `docs/research/2026-11-26-libc370-inventory.md` (R102-3), `docs/research/2026-12-02-ufsd-create-under-file.md` and `docs/research/README.md` (the UFSD write-up the human asked for) are outside the card's listed files. All are documentation.
+
+| What | Command | Date (UTC) | RC | Result / evidence |
+|---|---|---|---|---|
+| Build | `sh tests/guest/posix/build.sh` | 2026-12-02 | 0 | `-Wall` on osemap, osefs, osestub: no warnings. Every stub and new call defined once in the load module (`file370-lmod.txt`). sha256 POSIXT `00374c7c…4cf26bed`, POSIXT.xmit `f8f7dc8e…0f0cc4` (full values in run 3's `summary.txt`) |
+| Host tests (new/changed) | `python -m unittest tests.host.test_libose tests.host.test_posix_guest` | 2026-12-02 | 0 | 17 OK |
+| Guest run 3 | `DASD_VOLUME=ose-g102-b sh tests/guest/posix/run.sh` (fresh restore of `h009-base-20261127t165549z-1614` under the script's lease) | 2026-12-02 15:55 | 0 | **All 8 tests PASS** (126 command checks and 10 job checks), no taint, clean shutdown, 97 s. `…/runs/20261202T155530Z-326/`: `summary.txt` sha256 `7dab0e1df66dcd80f8ab10ae01fe91eb77f1ed9a71208e42f31ff6f7e41ed0ba`, `run/result.json` sha256 `168f0df220b00421c7988af97aad1cbe9c3da9fc0afa61b2f75e01776f18a46a` |
+| Host suite | `python -m unittest discover -s tests/host` | 2026-12-02 | 0 | 273 OK, none skipped, 324 s |
+| Repository checks | `python scripts/check_repo.py`; `git diff --check` | 2026-12-02 | 0 | OK |
+| Redaction | files of run 3 containing the IBMUSER, MVSCE01 or MVSCE02 password | 2026-12-02 | — | 0, 0, 0 |
+
+Next action: focused independent re-review of the rework (`47cac22..` the rework commit), recorded on `review/OSE-102-r2`. The disposable volume `ose-g102-b` is kept for it.
+
 ## Independent review and gate result
 ### Round r1 — 2026-12-02, independent high-tier review
 

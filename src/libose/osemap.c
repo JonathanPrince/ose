@@ -38,6 +38,12 @@ int ose_map_rc(int rc)
 int ose_path_resolve(const char *cwd, const char *path, char *out, unsigned outsz,
                      int *must_dir)
 {
+    return ose_resolve_chk(cwd, path, out, outsz, must_dir, 0, 0);
+}
+
+int ose_resolve_chk(const char *cwd, const char *path, char *out, unsigned outsz,
+                         int *must_dir, ose_dircheck check, void *ctx)
+{
     char work[1024 + OSE_PATH_MAX + 2];
     unsigned len = 0;               /* length of the result in out, without NUL */
     const char *p, *end;
@@ -84,6 +90,16 @@ int ose_path_resolve(const char *cwd, const char *path, char *out, unsigned outs
         if (clen == 1 && p[0] == '.')
             continue;
         if (clen == 2 && p[0] == '.' && p[1] == '.') {
+            /* POSIX resolves "a/.." only if a exists and is a directory
+            ** (review R102-1): ask the caller before the name is dropped */
+            if (check && len > 1) {
+                int e;
+
+                out[len] = '\0';
+                e = check(out, ctx);
+                if (e)
+                    return e;
+            }
             while (len > 1 && out[len - 1] != '/')
                 len--;
             if (len > 1)
@@ -103,6 +119,22 @@ int ose_path_resolve(const char *cwd, const char *path, char *out, unsigned outs
     }
     out[len] = '\0';
     return 0;
+}
+
+int ose_last_is_dot(const char *path)
+{
+    const char *end, *start;
+
+    if (!path || !*path)
+        return 0;
+    end = path + strlen(path);
+    while (end > path && end[-1] == '/')
+        end--;
+    start = end;
+    while (start > path && start[-1] != '/')
+        start--;
+    return (end - start == 1 && start[0] == '.')
+        || (end - start == 2 && start[0] == '.' && start[1] == '.');
 }
 
 int ose_open_plan(int flags, int exists, int isdir, unsigned long size, int *write)

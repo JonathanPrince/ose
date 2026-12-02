@@ -86,6 +86,57 @@ static void t_path(void)
     CHECK(ose_path_resolve("/", "a", out, sizeof out, 0) == 0 && strcmp(out, "/a") == 0, "NULL must_dir");
 }
 
+/* review R102-1: "a/.." only when a exists and is a directory. A fake tree:
+** /tmp and /tmp/d are directories, /tmp/f is a file, nothing else exists. */
+static int calls;
+
+static int fake_check(const char *prefix, void *ctx)
+{
+    (void)ctx;
+    calls++;
+    if (strcmp(prefix, "/tmp") == 0 || strcmp(prefix, "/tmp/d") == 0)
+        return 0;
+    if (strcmp(prefix, "/tmp/f") == 0)
+        return ENOTDIR;
+    return ENOENT;
+}
+
+static void chk(const char *cwd, const char *path, int want_e, const char *want, int want_calls)
+{
+    char out[OSE_PATH_MAX + 1];
+    int dir, e;
+    calls = 0;
+    e = ose_resolve_chk(cwd, path, out, sizeof out, &dir, fake_check, 0);
+    CHECK(e == want_e, "chk(%s, %s) errno %d, want %d", cwd, path, e, want_e);
+    if (!want_e && !e)
+        CHECK(strcmp(out, want) == 0, "chk(%s, %s) = %s, want %s", cwd, path, out, want);
+    CHECK(calls == want_calls, "chk(%s, %s) %d checks, want %d", cwd, path, calls, want_calls);
+}
+
+static void t_dotdot(void)
+{
+    chk("/", "/tmp/d/../x", 0, "/tmp/x", 1);
+    chk("/", "/tmp/missing/../x", ENOENT, 0, 1);
+    chk("/", "/tmp/f/../x", ENOTDIR, 0, 1);
+    chk("/tmp", "f/../d", ENOTDIR, 0, 1);
+    chk("/tmp", "d/../../tmp/d", 0, "/tmp/d", 2);    /* /tmp/d, then /tmp */
+    chk("/", "/..", 0, "/", 0);                       /* ".." of "/" needs no check */
+    chk("/", "/tmp/./d", 0, "/tmp/d", 0);             /* "." needs none */
+    chk("/", "/tmp/f/x", 0, "/tmp/f/x", 0);           /* no "..": UFSD resolves it (ENOTDIR via the layer) */
+    /* the unchecked resolver keeps the lexical result */
+    {
+        char out[OSE_PATH_MAX + 1];
+        int dir;
+        CHECK(ose_path_resolve("/", "/tmp/missing/../x", out, sizeof out, &dir) == 0
+              && strcmp(out, "/tmp/x") == 0, "unchecked lexical");
+    }
+    CHECK(ose_last_is_dot("x/.") && ose_last_is_dot("x/..") && ose_last_is_dot("..")
+          && ose_last_is_dot(".") && ose_last_is_dot("x/../"), "last is dot");
+    CHECK(!ose_last_is_dot("x") && !ose_last_is_dot("x/.y") && !ose_last_is_dot("...")
+          && !ose_last_is_dot("") && !ose_last_is_dot(0) && !ose_last_is_dot("/"),
+          "last is not dot");
+}
+
 static void plan(int flags, int exists, int isdir, unsigned long size, int want_e, int want_w)
 {
     int w = -1, e = ose_open_plan(flags, exists, isdir, size, &w);
@@ -170,7 +221,7 @@ static void t_seek(void)
 static void t_errno(void)
 {
     /* ENOSYS is OSE's (libc370 has it only in #if 0) and must not collide */
-    CHECK(ENOSYS == 88, "ENOSYS %d", ENOSYS);
+    CHECK(ENOSYS == 134, "ENOSYS %d", ENOSYS);          /* human decision 2026-12-02 */
     CHECK(ENOSYS != ENOTSOCK && ENOSYS != EOPNOTSUPP && ENOSYS != EAGAIN, "ENOSYS collides");
     CHECK(ENAMETOOLONG == 63 && ENOTEMPTY == 66, "libc370 values %d %d", ENAMETOOLONG, ENOTEMPTY);
     CHECK(strcmp(ose_strerror(ENOSYS), "Function not implemented") == 0, "ose_strerror");
@@ -178,7 +229,7 @@ static void t_errno(void)
 
 int main(void)
 {
-    t_rc(); t_path(); t_open(); t_mode(); t_time(); t_seek(); t_errno();
+    t_rc(); t_path(); t_dotdot(); t_open(); t_mode(); t_time(); t_seek(); t_errno();
     printf("SUMMARY %d %d\n", checks, fails);
     return fails ? 1 : 0;
 }

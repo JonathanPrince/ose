@@ -124,14 +124,30 @@ static OFILE *ofile(int fd)
     return &g_files[fd - OSE_FD_FIRST];
 }
 
-/* Resolve path into abs and open the session; 0 or an errno value. */
+static int lookup(const char *abs, UFSDLIST *st);
+
+/* ose_dircheck for "name/..": name must exist and be a directory. */
+static int dotdot_check(const char *prefix, void *ctx)
+{
+    UFSDLIST st;
+    int e;
+
+    (void)ctx;
+    e = lookup(prefix, &st);
+    if (e)
+        return e;
+    return st.attr[0] == 'd' ? 0 : ENOTDIR;
+}
+
+/* Open the session and resolve path into abs; 0 or an errno value. The
+** session comes first: resolving "name/.." asks UFSD about name. */
 static int prepare(const char *path, char *abs, int *must_dir)
 {
-    int e = ose_path_resolve(g_cwd, path, abs, OSE_PATH_MAX + 1, must_dir);
+    int e = session();
 
     if (e)
         return e;
-    return session();
+    return ose_resolve_chk(g_cwd, path, abs, OSE_PATH_MAX + 1, must_dir, dotdot_check, 0);
 }
 
 /* After UFSD said NOFILE for abs: ENOTDIR if the nearest existing ancestor
@@ -209,6 +225,10 @@ int open(const char *path, int flags, ...)
     isdir = exists && st.attr[0] == 'd';
     if (must_dir && exists && !isdir)
         return fail(ENOTDIR);
+    /* "new/": a trailing slash never names a file to create (review
+    ** R102-1); POSIX gives EISDIR for O_CREAT, else ENOENT */
+    if (must_dir && !exists)
+        return fail((flags & O_CREAT) ? EISDIR : ENOENT);
     e = ose_open_plan(flags, exists, isdir, exists ? (unsigned long)st.filesize : 0UL, &wr);
     if (e)
         return fail(e);
@@ -259,6 +279,36 @@ ssize_t read(int fd, void *buf, size_t n)
         return fail(ose_map_rc(o->fp->error));
     o->pos += (long)got;
     return (ssize_t)got;
+}
+
+/* Writes are synchronous (libufs sends each one; ufs_fsync only empties a
+** buffer the layer never fills), so there is nothing left to flush. */
+int fsync(int fd)
+{
+    OFILE *o = ofile(fd);
+
+    if (!o)
+        return fail(EBADF);
+    if (o->broken)
+        return fail(EIO);
+    ufs_fsync(o->fp);
+    return 0;
+}
+
+/* A UFS file is never a terminal. 0-2 are not the layer's: EBADF, as for
+** every other call on them. */
+int isatty(int fd)
+{
+    if (!ofile(fd))
+        errno = EBADF;
+    else
+        errno = ENOTTY;
+    return 0;
+}
+
+int creat(const char *path, mode_t mode)
+{
+    return open(path, O_WRONLY | O_CREAT | O_TRUNC, mode);
 }
 
 ssize_t write(int fd, const void *buf, size_t n)
@@ -412,6 +462,8 @@ int rmdir(const char *path)
     e = prepare(path, abs, 0);
     if (e)
         return fail(e);
+    if (ose_last_is_dot(path))
+        return fail(EINVAL);        /* "x/." or "x/..": never the directory it resolves to */
     if (strcmp(abs, "/") == 0)
         return fail(EBUSY);
     rc = ufs_rmdir(g_ufs, abs);

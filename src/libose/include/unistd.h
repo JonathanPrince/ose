@@ -23,5 +23,22 @@ int     rmdir(const char *path);
 int     unlink(const char *path);
 char   *getcwd(char *buf, size_t size);    /* buf must not be NULL */
 int     chdir(const char *path);
+int     fsync(int fd);                      /* 0: writes are synchronous */
+int     isatty(int fd);                     /* 0: ENOTTY on a UFS file, EBADF otherwise */
+
+/* Declared, not supported: -1 and errno ENOSYS (osestub.c, review R102-2) */
+#define F_OK 0
+#define X_OK 1
+#define W_OK 2
+#define R_OK 4
+int     dup(int fd);
+int     dup2(int fd, int fd2);
+int     pipe(int fds[2]);
+int     ftruncate(int fd, off_t len);
+int     access(const char *path, int mode);
+int     chown(const char *path, uid_t uid, gid_t gid);
+int     link(const char *from, const char *to);
+int     symlink(const char *from, const char *to);
+ssize_t readlink(const char *path, char *buf, size_t n);
 
 #endif

@@ -18,11 +18,11 @@ Seeded by OSE-012 from libc370 2.25.1 (`fcde4e88`). Per-function source location
 **OSE file layer (OSE-102, `src/libose`, single-user lab only, ADR 0009).** The rows marked `limited` below are OSE's own functions over UFSD's libufs (ADR 0010), with OSE headers `fcntl.h`, `unistd.h` (adds to libc370's), `sys/stat.h`, `sys/types.h`, `dirent.h`, `errno.h` (adds ENOSYS) and `ose/fs.h`. Limits common to every row:
 - The caller must be APF-authorized while it calls in (libufs; OSE-005 U-1.4): the OSE shell sets JSCBAUTH through RAKF SVC 244 around the calls. Unauthorized, every call fails with EPERM and no session is opened (T-PSX-007).
 - One UFSD session per program, opened on first use and closed by `ose_fs_term()` (also at `atexit`). A program that ABENDs leaves its session in UFSD (OSE-006 T008).
-- Paths are resolved by the layer against its own cwd (UFSD does not interpret `.` or `..`): at most 251 characters resolved, 59 per component (ENAMETOOLONG). No symbolic links exist on UFSD.
+- Paths are resolved by the layer against its own cwd (UFSD does not interpret `.` or `..`): at most 251 characters resolved, 59 per component (ENAMETOOLONG). No symbolic links exist on UFSD. `a/..` is resolved only if `a` exists and is a directory (ENOENT, ENOTDIR otherwise); a trailing `/` never creates a file; `rmdir` of a path ending in `.` or `..` is EINVAL.
 - Before anything that creates a name, the layer checks that the parent is a directory: UFSD itself adds a directory entry to a regular file when asked to create `file/x` (OSE-102 guest run 1).
 - Errors use libc370's errno names. Not thread-safe.
 
-Test IDs: guest tests `T-PSX-001`..`007` (`tests/guest/posix/`, run `20261202T131059Z-38500`, all pass); host test `tests/host/test_libose.py` for the mapping logic.
+Test IDs: guest tests `T-PSX-001`..`008` (`tests/guest/posix/`; first run `20261202T131059Z-38500`, r1 rework run in the OSE-102 card); host test `tests/host/test_libose.py` for the mapping logic.
 
 | Function | Header | OSE status | Upstream libc370 status | Test IDs | Notes |
 |---|---|---|---|---|---|
@@ -42,11 +42,14 @@ Test IDs: guest tests `T-PSX-001`..`007` (`tests/guest/posix/`, run `20261202T13
 | rmdir, unlink | unistd.h | limited | absent | T-PSX-001, 005 | rmdir("/") EBUSY; unlink of a directory EISDIR |
 | opendir, readdir, closedir | dirent.h | limited | absent | T-PSX-001, 002 | the directory is read whole at opendir; "." and ".." first, then names sorted |
 | getcwd, chdir | unistd.h | limited | absent | T-PSX-001, 005 | the cwd is the layer's own (starts at "/"); getcwd needs a buffer (no allocation), ERANGE if too small |
-| creat, dup, dup2, pipe, fdopen, fileno, isatty, ftruncate, fsync | — | absent | absent | — | not in OSE-102 |
-| access, chmod, fchmod, chown, umask, link, symlink, readlink, utime | — | absent | absent | — | UFSD has no rename, link, chmod, chown, utime, truncate or access (OSE-005 U-8) |
+| creat | fcntl.h | limited | absent | T-PSX-008 | `open(path, O_WRONLY\|O_CREAT\|O_TRUNC)`, with open's limits |
+| fsync | unistd.h | limited | absent | T-PSX-008 | 0 on a layer descriptor: writes are already synchronous; EBADF otherwise |
+| isatty | unistd.h | limited | absent | T-PSX-008 | 0 with ENOTTY on a layer descriptor; 0 with EBADF on any other number, 0-2 included |
+| umask | sys/stat.h | limited | absent | T-PSX-008 | keeps and returns the mask (initially 022); the mask changes nothing, because UFSD ignores the creation mode |
+| dup, dup2, pipe, ftruncate, access, chown, link, symlink, readlink (unistd.h); chmod, fchmod (sys/stat.h); utime (utime.h); fdopen, fileno (stdio.h) | see Function | absent (declared; -1/NULL with ENOSYS) | absent | T-PSX-008 | stubs in `src/libose/osestub.c` (review R102-2): UFSD has no rename, link, chmod, chown, utime, truncate or access (OSE-005 U-8); the layer has no descriptor sharing, no pipes and no bridge to libc370 FILE streams |
 | fork, vfork, exec*, posix_spawn, spawn, wait, waitpid, kill, sigaction | — | absent | absent | — | spec: spawn-first; fork deferred (§1) |
 | getpid, getppid, getuid, geteuid, getgid, getegid | — | absent | absent | — | depends on the OSE-007 identity model |
-| errno / ENOSYS | errno.h | limited | present without ENOSYS | T-PSX-004 | non-Linux numbering; `errno` is `*(__errno())`. *Corrected 2026-12-02 (OSE-102):* libc370 2.25.1 defines ENOSYS only inside `#if 0` (`include/errno.h:46-53`; 38 is ENOTSOCK), also in 2.29.2. OSE's `errno.h` defines ENOSYS as 88, a number libc370 leaves unused: provisional, for the human to confirm |
+| errno / ENOSYS | errno.h | limited | present without ENOSYS | T-PSX-004, 008 | non-Linux numbering; `errno` is `*(__errno())`. *Corrected 2026-12-02 (OSE-102):* libc370 2.25.1 defines ENOSYS only inside `#if 0` (`include/errno.h:46-53`; 38 is ENOTSOCK), also in 2.29.2. OSE's `errno.h` defines **ENOSYS = 134** (X'86', z/OS UNIX's value; unused in libc370): human decision 2026-12-02. `ose_strerror()` gives its text |
 
 ## Utilities
 

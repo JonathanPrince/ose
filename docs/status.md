@@ -57,7 +57,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
-| OSE-102 | POSIX file layer over libufs (single-user lab) | REVIEW (r1 changes requested: path errors and ENOSYS contract; human ABI choice pending) | standard → high review | coordinator |
+| OSE-102 | POSIX file layer over libufs (single-user lab) | IMPLEMENTED (r1 rework done: R102-1..3; ENOSYS = 134 by human decision; re-review pending) | standard → high review | coordinator |
 | OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | BACKLOG (after OSE-101..104 verified) | standard | — |
@@ -738,3 +738,12 @@ Focused `8c7c459..aa3f1c6` on `review/OSE-102-r1`: **changes requested**. R102-1
 
 Independent rebuild matched the author's POSIXT and XMIT hashes. Fresh leased guest run `20261202T151139Z-637` on `ose-review-102-r1` passed T-PSX-001..007 without taint, with clean shutdown (RC 0, 105 s). Full host suite RC 0, 273 tests OK; repository and range diff checks RC 0. No upstream change, merge or push.
 After the OSE-102 review, `ose-g102-a` and `ose-review-102-r1` were removed under separate leases and verified absent.
+
+## OSE-102 r1 rework — 2026-12-02
+
+All three r1 findings are addressed on `task/OSE-102-posix-file-layer-libufs`:
+- **R102-1:** `a/..` now requires `a` to be an existing directory; a trailing `/` never creates a file. Also found and fixed: `rmdir("x/..")` could have removed the parent.
+- **R102-2:** ENOSYS stubs for the 14 unsupported calls. `creat`, `fsync`, `isatty` and `umask` are implemented.
+- **R102-3:** dated correction in the OSE-012 inventory.
+
+Human decision: ENOSYS = 134 (z/OS value), replacing 88. Guest run `20261202T155530Z-326` on `ose-g102-b`: all 8 tests pass, clean shutdown. Host suite: 273 OK. Re-review next. Nothing merged or pushed.

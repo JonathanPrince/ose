@@ -13,8 +13,10 @@
 int ose_map_rc(int ufs_rc);
 
 /* Resolve path against cwd (absolute, already resolved) into out, an
-** absolute path without ".", ".." or repeated slashes. ".." of "/" is "/";
-** this is lexical, which is exact because UFSD has no symbolic links.
+** absolute path without ".", ".." or repeated slashes. ".." of "/" is "/".
+** Lexical: with no symbolic links on UFSD the result names the right
+** object, but "missing/.." and "file/.." are not refused here; the layer
+** uses ose_resolve_chk below, which refuses them.
 ** *must_dir is set when the path ends in "/", "/." or "/.." (POSIX: the
 ** result must be a directory). Returns 0 or an errno value:
 **   ENOENT        empty path
@@ -23,6 +25,22 @@ int ose_map_rc(int ufs_rc);
 **   EINVAL        path or cwd NULL, cwd not absolute, or out too small */
 int ose_path_resolve(const char *cwd, const char *path, char *out, unsigned outsz,
                      int *must_dir);
+
+/* The same, but before each ".." removes a name, check(prefix, ctx) is
+** called with the absolute path that ends in that name; a nonzero return
+** (an errno value: ENOENT, ENOTDIR ...) ends the resolution with it. POSIX
+** resolves "a/.." only when a exists and is a directory (review R102-1);
+** the layer's checker asks UFSD. "." needs no check: a "." before another
+** name leaves its directory in the path UFSD resolves, and a final "."
+** sets *must_dir. With check NULL this is ose_path_resolve. */
+typedef int (*ose_dircheck)(const char *prefix, void *ctx);
+int ose_resolve_chk(const char *cwd, const char *path, char *out, unsigned outsz,
+                         int *must_dir, ose_dircheck check, void *ctx);
+
+/* 1 if the last component of path (trailing slashes ignored) is "." or
+** "..": rmdir() must then fail with EINVAL (POSIX), not remove the
+** directory the path resolves to. */
+int ose_last_is_dot(const char *path);
 
 /* Decide what open() does, given the flags and what stat() found.
 ** exists, isdir: the path exists / is a directory; size: its size.

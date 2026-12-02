@@ -34,7 +34,7 @@ class Plan(unittest.TestCase):
     def test_every_card_fits_and_ids_unique(self):
         ids = [t[0] for t in pc.TESTS]
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertEqual(ids, [f"T-PSX-00{i}" for i in range(1, 8)])
+        self.assertEqual(sorted(ids), [f"T-PSX-00{i}" for i in range(1, 9)])
         for job, (user, tests) in pc.jobs().items():
             cmds = pc.commands(tests)
             self.assertTrue(all(len(c) <= 72 for c in cmds), job)

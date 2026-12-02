@@ -33,6 +33,8 @@
 **   FILLN dir max                   create 1-byte files until open fails
 **   MANY dir n                      hold up to n files open at once
 **   BADFD fd                        close, read, write, lseek, fstat on fd
+**   STUBS path                      every ENOSYS stub; creat(path), fsync,
+**                                   isatty, umask (review R102-2)
 **   RMTREE dir                      remove a tree with the layer's calls
 **   TERM                            ose_fs_term(); ACTIVE line
 ** Patterns: B (byte i = i mod 256), R (xorshift32 from seed), Z (zeros).
@@ -49,6 +51,7 @@
 #include <unistd.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#include <utime.h>
 #include <ose/fs.h>
 
 #define MAXBUF 8192U
@@ -83,6 +86,7 @@ static const char *ename(int e)
     case ENAMETOOLONG: return "ENAMETOOLONG";
     case ENOSYS: return "ENOSYS";
     case ENOTEMPTY: return "ENOTEMPTY";
+    case ENOTTY: return "ENOTTY";
     default: sprintf(other, "E#%d", e); return other;
     }
 }
@@ -486,6 +490,48 @@ static void do_many(const char *dir, unsigned n)
     for (i = 0; i < got; i++) close(fds[i]);
 }
 
+/* review R102-2: every declared but unsupported call links and fails with
+** ENOSYS; creat, fsync, isatty and umask do what osestub.c/osefs.c say */
+#define R2(call, var, err) do { errno = 0; var = (call); err = errno; } while (0)
+static void do_stubs(const char *path)
+{
+    struct utimbuf ut;
+    char buf[8];
+    int r, e, fds[2], fd;
+    mode_t m1, m2;
+    FILE *fp;
+
+    memset(&ut, 0, sizeof ut);
+    R2(dup(3), r, e); printf("PSXT STUB call=dup ret=%d err=%s\n", r, ename(e));
+    R2(dup2(3, 4), r, e); printf("PSXT STUB call=dup2 ret=%d err=%s\n", r, ename(e));
+    R2(pipe(fds), r, e); printf("PSXT STUB call=pipe ret=%d err=%s\n", r, ename(e));
+    R2(ftruncate(3, 0), r, e); printf("PSXT STUB call=ftruncate ret=%d err=%s\n", r, ename(e));
+    R2(access(path, F_OK), r, e); printf("PSXT STUB call=access ret=%d err=%s\n", r, ename(e));
+    R2(chown(path, 0, 0), r, e); printf("PSXT STUB call=chown ret=%d err=%s\n", r, ename(e));
+    R2(link(path, "/tmp/x"), r, e); printf("PSXT STUB call=link ret=%d err=%s\n", r, ename(e));
+    R2(symlink(path, "/tmp/x"), r, e); printf("PSXT STUB call=symlink ret=%d err=%s\n", r, ename(e));
+    R2((int)readlink(path, buf, sizeof buf), r, e); printf("PSXT STUB call=readlink ret=%d err=%s\n", r, ename(e));
+    R2(chmod(path, 0600), r, e); printf("PSXT STUB call=chmod ret=%d err=%s\n", r, ename(e));
+    R2(fchmod(3, 0600), r, e); printf("PSXT STUB call=fchmod ret=%d err=%s\n", r, ename(e));
+    R2(utime(path, &ut), r, e); printf("PSXT STUB call=utime ret=%d err=%s\n", r, ename(e));
+    R2(fileno(stdout), r, e); printf("PSXT STUB call=fileno ret=%d err=%s\n", r, ename(e));
+    errno = 0; fp = fdopen(3, "r"); e = errno;
+    printf("PSXT STUB call=fdopen ret=%d err=%s\n", fp ? 1 : -1, ename(e));
+    /* the calls that work */
+    R2(creat(path, 0644), fd, e); printf("PSXT CREAT ret=%s err=%s\n", fd >= 0 ? "fd" : "-1", fd >= 0 ? "0" : ename(e));
+    if (fd >= 0) {
+        R2((int)write(fd, "abc", 3), r, e); printf("PSXT CWRITE ret=%d err=%s\n", r, r < 0 ? ename(e) : "0");
+        R2(fsync(fd), r, e); printf("PSXT FSYNC ret=%d err=%s\n", r, r ? ename(e) : "0");
+        R2(isatty(fd), r, e); printf("PSXT ISATTY fd=file ret=%d err=%s\n", r, ename(e));
+        close(fd);
+    }
+    R2(fsync(99), r, e); printf("PSXT FSYNC99 ret=%d err=%s\n", r, ename(e));
+    R2(isatty(1), r, e); printf("PSXT ISATTY fd=1 ret=%d err=%s\n", r, ename(e));
+    m1 = umask(077);
+    m2 = umask(022);
+    printf("PSXT UMASK first=%o second=%o\n", (unsigned)m1, (unsigned)m2);
+}
+
 static void do_badfd(int fd)
 {
     struct stat st;
@@ -571,6 +617,7 @@ int main(int argc, char **argv)
         else if (!strcmp(cmd, "FILLN") && a2) do_filln(a1, num(a2));
         else if (!strcmp(cmd, "MANY") && a2) do_many(a1, num(a2));
         else if (!strcmp(cmd, "BADFD") && a1) do_badfd(atoi(a1));
+        else if (!strcmp(cmd, "STUBS") && a1) do_stubs(a1);
         else if (!strcmp(cmd, "RMTREE") && a1) {
             unsigned removed = 0, failed = rmtree(a1, &removed);
             printf("PSXT RMTREE removed=%u failed=%u path=%s\n", removed, failed, a1);

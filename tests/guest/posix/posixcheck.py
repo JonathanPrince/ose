@@ -357,6 +357,19 @@ def t005():
         ("RMDIR f1", err("RMDIR", "ENOTDIR")),
         ("UNLINK sub", err("UNLINK", "EISDIR")),
         ("UNLINK f1/", err("UNLINK", "ENOTDIR")),
+        # review R102-1: "a/.." only when a exists and is a directory; a
+        # trailing "/" never creates a file; rmdir never takes "x/." or "x/.."
+        (f"STAT {D}/missing/../f1", err("STAT", "ENOENT")),
+        ("STAT f1/../f1", err("STAT", "ENOTDIR")),
+        ("OPEN f1/../f1 R", err("OPEN", "ENOTDIR")),
+        ("CHDIR missing/..", err("CHDIR", "ENOENT")),
+        ("STAT sub/../f1", stat_is("STAT", "f", size=10000)),
+        ("OPEN new/ WC", err("OPEN", "EISDIR")),
+        ("OPEN new/ W", err("OPEN", "ENOENT")),
+        ("STAT new", err("STAT", "ENOENT")),             # nothing was created
+        ("RMDIR sub/..", err("RMDIR", "EINVAL")),
+        ("RMDIR sub/.", err("RMDIR", "EINVAL")),
+        (f"STAT {D}", stat_is("STAT", "d")),             # the parent is still there
         ("WRITE sub/inner WCT B 0 10 10", wrote("B", 0, 10)),
         ("RMDIR sub", err("RMDIR", "ENOTEMPTY")),
         ("RMDIR /", err("RMDIR", "EBUSY")),
@@ -399,6 +412,42 @@ def t006():
     ]
 
 
+STUBBED = ("dup", "dup2", "pipe", "ftruncate", "access", "chown", "link", "symlink", "readlink",
+           "chmod", "fchmod", "utime", "fileno", "fdopen")
+
+
+def stubs_ok():
+    """review R102-2: every declared but unsupported call returns -1/ENOSYS;
+    creat, fsync, isatty and umask behave as documented."""
+    def c(g):
+        stub = {r.get("call"): r for r in g or [] if r["op"] == "STUB"}
+        good = sorted(stub) == sorted(STUBBED) and all(r.get("ret") == "-1" and r.get("err") == "ENOSYS"
+                                                       for r in stub.values())
+        one = lambda op, **f: next((r for r in g or [] if r["op"] == op  # noqa: E731
+                                    and all(r.get(k) == v for k, v in f.items())), None)
+        good = (good and one("CREAT", ret="fd", err="0") is not None
+                and one("CWRITE", ret="3", err="0") is not None
+                and one("FSYNC", ret="0", err="0") is not None
+                and one("FSYNC99", ret="-1", err="EBADF") is not None
+                and one("ISATTY", fd="file", ret="0", err="ENOTTY") is not None
+                and one("ISATTY", fd="1", ret="0", err="EBADF") is not None
+                and one("UMASK", first="22", second="77") is not None)
+        return good, g
+    c.desc = "ENOSYS stubs; creat, fsync, isatty, umask"
+    return c
+
+
+def t008():
+    """Declared but unsupported calls return ENOSYS; creat, fsync, isatty, umask."""
+    s = f"{D}s"
+    return [
+        (f"MKDIR {s}", ok("MKDIR")),
+        (f"STUBS {s}/c", stubs_ok()),
+        (f"STAT {s}/c", stat_is("STAT", "f", size=3)),   # creat made it, the write reached it
+        (f"RMTREE {s}", rmtree_ok()),
+    ]
+
+
 def t007():
     """Not authorized (MVSCE02, no SVC 244 grant): every call refused with EPERM."""
     return [
@@ -419,6 +468,8 @@ TESTS = [
     ("T-PSX-004", "open() flags; nothing truncated without O_TRUNC", "OSEP1", "MVSCE01", t004),
     ("T-PSX-005", "Error mapping and limits", "OSEP1", "MVSCE01", t005),
     ("T-PSX-006", "Full file system: ENOSPC, nothing silently truncated", "OSEP2", "MVSCE01", t006),
+    ("T-PSX-008", "Declared but unsupported calls return ENOSYS; creat, fsync, isatty, umask", "OSEP2",
+     "MVSCE01", t008),
     ("T-PSX-007", "Unauthorized caller refused with EPERM", "OSEP3", "MVSCE02", t007),
 ]
 

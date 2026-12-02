@@ -42,10 +42,10 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         u=artifacts/cache/src/ufsd
         inc="-I src/libose/include -I src/libose -I $u/include"
         # the layer alone, with warnings on: none allowed
-        for f in osemap osefs; do
+        for f in osemap osefs osestub; do
             cc370 -O1 -Wall $inc -c -o $o/$f.o src/libose/$f.c >> $o/wall.log 2>&1
         done
-        cc370 -O1 $inc -o $o/POSIXT tests/guest/posix/posixt.c src/libose/osefs.c \
+        cc370 -O1 $inc -o $o/POSIXT tests/guest/posix/posixt.c src/libose/osefs.c src/libose/osestub.c \
             src/libose/osemap.c $u/client/libufs.c -flinker-output=xmit > $o/build.log 2>&1
         sha256sum $o/POSIXT $o/POSIXT.xmit > $o/sha256.txt
         file370 -v $o/POSIXT > $o/file370-lmod.txt
