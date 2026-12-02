@@ -58,7 +58,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | BACKLOG (after OSE-101 verified) | standard | — |
-| OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | IMPLEMENTED (guest 41/41 required checks; high-tier and human review pending) | standard | coordinator |
+| OSE-103 | External commands: path-to-module registry and LINK (single-user lab) | REVIEW (r1 changes requested: library-only loading unproven, environment goal unmet; human review follows rework) | standard → high and human review | coordinator |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | BACKLOG (after OSE-102/103 verified) | standard | — |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | BACKLOG (after OSE-101..104 verified) | standard | — |
 
@@ -731,3 +731,9 @@ External commands on `task/OSE-103-external-command-registry`:
 - **RAKF:** it refused MVSCE02's attempts to replace OMVS and HELLO (S913) with no profile change.
 
 For the human: the card's goal says "passes argv and environment". The shell has no environment to pass yet, and a LINKed C module reads its own from `SYSENV`. The proposal is to defer this to the card that adds shell variables. Review next. Nothing merged or pushed.
+
+## OSE-103 independent review r1 — 2026-12-02
+
+Focused `8c7c459..cbe49c9` on `review/OSE-103-r1`: **changes requested**. R103-1/P2: BLDL proves a member exists in the OSE library, but the separate LINK by name has no demonstrated guarantee that a same-named job-pack-area module cannot win. The card already discloses this untested residual while source comments still claim library-only execution. R103-2/P2: the card goal promises environment delivery, but the shell sends only an EXEC-style PARM. The human must decide any change to the goal and review the authorized-code context after rework. The card answers six security questions and records the pinned-source and binary checks.
+
+Independent rebuild matched all author payload hashes. A byte scan of the built OMVS module found no test registry paths or hooks; OMVST contains them. Fresh leased guest run `20261202T151442Z-1749` on `ose-review-103-r1` passed 41/41 required checks, clean shutdown, 404 s. Full host suite RC 0, 263 tests OK; targeted host tests 22 OK; repository and range diff checks RC 0. Author `ose-g103-a` and reviewer volume were removed under separate leases and verified absent. No profile change, merge or push.
