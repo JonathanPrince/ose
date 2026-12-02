@@ -53,9 +53,22 @@ class Source(unittest.TestCase):
         body = src[src.index("static void run_external"):src.index("static int shell(")]
         self.assertLess(body.index("if (!dcb)"), body.index("ext_run("))
         self.assertLess(body.index("auth_end()"), body.index("ext_run("))
-        # BLDL in the OSE library must pass before LINK (run 2: a DCB alone does not confine LINK)
-        self.assertLess(body.index("ext_in_library("), body.index("ext_run("))
-        self.assertIn("if (rc != 1)", body)
+
+    def test_run_order_in_omvsexec(self):
+        """Review R103-1: the module is called only after: no copy of that name in the
+        job pack area, BLDL finds it in the OSE library, LOAD with that DCB, and the
+        new CDE is a job-pack-area CDE (CDJPA, not minor, not NIP) at LOAD's entry point.
+        And the shell never LINKs (a DCB alone did not confine LINK in run 2)."""
+        src = (ROOT / "src" / "omvs" / "omvsexec.c").read_text(encoding="utf-8")
+        body = src[src.index("int ext_run("):]
+        order = ["if (ext_jpa_find(member, 0))", "ext_in_library(member, dcb) != 1",
+                 "ext_load(member, dcb,", "c->CDATTR & CDJPA", "CDMIN | CDNIP",
+                 "A24(c->CDENTPT) != A24(epa)", "try(do_call", "res->delete_rc = __delete(member)"]
+        pos = [body.index(o) for o in order]
+        self.assertEqual(pos, sorted(pos))
+        code = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+        self.assertNotIn("__linkx", code)
+        self.assertNotIn("SVC\t6", code)
 
 
 if __name__ == "__main__":

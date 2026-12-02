@@ -1,5 +1,5 @@
 # OSE-103 — External commands: path-to-module registry and LINK (single-user lab)
-Status: IMPLEMENTED (2026-12-02; single-user lab only; independent high-tier review and human review required: loads code)
+Status: IMPLEMENTED (r1 rework 2026-12-02; single-user lab only; independent high-tier re-review, then human review: loads code)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-101
 Owner: coordinator
@@ -12,7 +12,7 @@ Guest resources: lease required (disposable images)
 Baseline commit: 8c7c459
 
 ## Goal and non-goals
-Goal: the shell runs external commands as synchronous MVS load modules (spec §3.1 first step), resolved only through a **path-to-module registry** that command text and ordinary unprivileged users cannot change. **Trust boundary:** in the lab the shell user is an ADMIN with `DATASET * ALTER` and SVC 244 (ADR 0009), so that user *can* change the registry; the registry protects against command input and against other, unprivileged users only. *[Revised 2026-12-01 (OSE-010 review R10-2)]*  It passes argv and environment, returns exit codes, and never LOADs a module named by an arbitrary path or user input (spec §3.1; T-13 lesson: nothing selectable by untrusted input). `hello` is the first external command.
+Goal: the shell runs external commands as synchronous MVS load modules (spec §3.1 first step), resolved only through a **path-to-module registry** that command text and ordinary unprivileged users cannot change. **Trust boundary:** in the lab the shell user is an ADMIN with `DATASET * ALTER` and SVC 244 (ADR 0009), so that user *can* change the registry; the registry protects against command input and against other, unprivileged users only. *[Revised 2026-12-01 (OSE-010 review R10-2)]*  It passes argv, returns exit codes, and never LOADs a module named by an arbitrary path or user input (spec §3.1; T-13 lesson: nothing selectable by untrusted input). `hello` is the first external command. *[Revised 2026-12-02 (OSE-103 review R103-2; human decision): "and environment" removed; passing the shell environment to external commands moved to OSE-104 acceptance 4.]*
 
 Non-goals (all M1 cards): multi-user use or claims, new SVCs or other authorized code (spec §3.2), fork, network access, upstream patches. Every artefact is labelled "single-user lab only" (ADR 0009).
 
@@ -82,6 +82,44 @@ Tasks and storage after the commands were 4 / 7924 / 7924 KiB, the same as the s
 Tests not run: a real attention while a command runs (the CVTBRET exit absorbs it, per OSE-101; the module is not interrupted); a command that needs authorization (escalation trigger; none exists); the job-pack-area residual (finding 2).
 
 Next action: independent high-tier review and human review (the card loads code), including finding 5. The disposable volume `ose-g103-a` is kept for the review.
+### Human decision — 2026-12-02
+
+R103-2: the environment is not passed in OSE-103. The goal sentence is amended to argv only, and passing the shell environment to external commands moves to OSE-104 acceptance 4. While recording that, the coordinator noted on the OSE-104 card an open design question for the human: its external `ls`, `cat`, `cp`, `mkdir` and `rm` need libufs, which needs authorization, but acceptance 6 here runs every external command with JSCBAUTH clear.
+
+### Rework after review r1 — 2026-12-02
+
+Review record `abcf0f1` fast-forwarded into the task branch; the rework is in the commit after it.
+
+- **R103-1 (library-only loading not proven): fixed by not using LINK.** `src/omvs/omvsexec.c` `ext_run()` runs a module only as a copy the shell fetched itself:
+  1. Refuse if a CDE of that name is already on a job pack queue (TCBJPQ, TCB+X'2C', of this task or of the job step task): the shell cannot tell where such a copy came from.
+  2. BLDL against the OSE library's DCB must find the member there.
+  3. `LOAD EPLOC=,DCB=` that library (libc370 `__loadx`).
+  4. The new CDE must be on a job pack queue, flagged `CDJPA`, not `CDMIN` and not `CDNIP`, with the entry point LOAD returned (pinned `ihacde.h`). Since step 1 found none, the copy was fetched just now from a library into the job pack area: not from LPA (that would be an LPA CDE), and not from a later library (BLDL found it in the first one searched for that DCB). Otherwise DELETE and refuse.
+  5. Call it at that entry point (BALR, libc370 `__call`) inside `try()`, with the PARM.
+  6. DELETE it. A copy still queued makes the next run refuse at step 1 (fail closed).
+
+  So which copy runs no longer depends on LINK's search order: the shell calls the entry point of the copy it checked. The shell issues no LINK at all (host test `test_run_order_in_omvsexec` checks the order of these steps, and that no `__linkx` or SVC 6 remains).
+  - Test hooks in OMVST: `_jpa M`, `_preload M`, `_unload M`. `_status` now reports RUNS (modules called) and REFUSED (the `EXT_*` reason) in place of LINKS and LINKCODE.
+  - **New guest checks:** `x_unloaded_after_run` (no HELLO in the job pack area after the runs) and `x_loaded_copy_refused`. After `_preload HELLO`, `hello 61` was refused with "a module HELLO is already loaded in this job step - not run": it did not run, REFUSED=1 and RUNS stayed 7. After `_unload`, `hello 62` ran.
+  - **Observed:** the copy LOAD made was queued on the **job step** task's JPQ (`FOUND=2`, CDE `9D56A0`), not on the shell task's own queue, so checking both queues is needed.
+  - **Calling by BALR instead of LINK:** libc370 documents a C module that is LINKed. The guest run shows the called module behaves the same: hello's output and exit codes, ABENDT's U0042 recovered by the shell, and OSEJSCB reading JSCBAUTH 0. Tasks and storage after the commands were 4 / 7924 / 7924 KiB, as at the baseline.
+  - **Residual:** steps 1 to 5 are not atomic against another task of the same job step loading a module of that name in between. In the TSO session no other task does; recorded.
+- **R103-2 (environment): human decision, see above.** The card goal is amended; no code change.
+
+| What | Command | Date (UTC) | RC | Result / evidence |
+|---|---|---|---|---|
+| Build | `sh tests/guest/omvs/build.sh` | 2026-12-02 | 0 | OMVS and OMVST with `-Wall`: no warnings. sha256 OMVS `92d15d39…9845606a`, OMVST `40ce0bbf…4df33d24`, OSELOAD.xmit `82310741…0132b6c5`; HELLO, ABENDT and OSEJSCB unchanged. Full values in `artifacts/evidence/ose-101/build/sha256.txt` |
+| Host tests (changed) | `python -m unittest tests.host.test_omvsreg tests.host.test_omvs_guest` | 2026-12-02 | 0 | 24 OK |
+| Guest run 5 | `OSE_TASK=OSE-103 DASD_VOLUME=ose-g103-b sh tests/guest/omvs/run.sh` | 2026-12-02 16:06 | 1 | Harness: `status()` still waited for the old `LINKS=` text, so session E stopped at its first step. OSE-101's checks, 4b and session F passed. `ose-101/guest/runs/20261202T160646Z-454/` |
+| Guest run 6 | same, fresh restore of `h009-base-20261127t165549z-1614` under the script's lease | 2026-12-02 16:13 | 0 | **All 43 required checks True** (OSE-101's 29 and OSE-103's 14), clean shutdown, 775 s. `…/runs/20261202T161313Z-626/`: `summary.txt` sha256 `526d5c6ff0ea9e206177edac08c8f07b5c330876f410a19ecb123ac6a47fc58b`, `run/result.json` sha256 `0b7c7dfd99a2750f032ac9258c580883ae2ac2384ab1efd64a56497f7d90085f` |
+| Host suite | `python -m unittest discover -s tests/host` | 2026-12-02 | 0 | 265 OK, none skipped, 330 s |
+| Repository checks | `python scripts/check_repo.py`; `git diff --check` | 2026-12-02 | 0 | OK |
+| Redaction | files of runs 5 and 6 containing the MVSCE01 or MVSCE02 password | 2026-12-02 | — | 0 and 0. IBMUSER's published default, not used by this harness: 86 occurrences, all system names (84 data set qualifiers, 2 IPL `N1=` lines) |
+
+Run 6 took 775 s against 409 s for run 4. The extra time is in session A, the OSE-101 scenario: 8 min against 2 min by the console's TSU start and end times. Session A runs no external command, no step timed out, and every check passed. **Cause not identified;** host load is a guess, not a finding.
+
+Next action: focused independent high-tier re-review of `abcf0f1..` the rework commit, recorded on `review/OSE-103-r2`, then the human authorized-code review. The disposable volume `ose-g103-b` is kept for it.
+
 ## Independent review and gate result
 ### Round r1 — 2026-12-02, independent high-tier security review
 

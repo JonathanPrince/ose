@@ -121,10 +121,18 @@ class TestExternalCommands(unittest.TestCase):
     """OSE-103 parts of the harness."""
 
     def test_last_status(self):
-        scr = ("OMVST STATUS LINKS=1 RC=0 ABEND=000000 LINKCODE=000 JLB=9D4F10\n$\n"
-               "OMVST STATUS LINKS=5 RC=-1 ABEND=000000 LINKCODE=806 JLB=9D4F10\n$\n")
-        self.assertEqual(oc.last_status(scr), {"links": 5, "rc": -1, "abend": "000000", "link_code": "806",
-                                               "jlb": "9D4F10"})
+        scr = ("OMVST STATUS RUNS=1 RC=0 ABEND=000000 LOADCODE=000 REFUSED=0 JLB=9D4F10\n$\n"
+               "OMVST STATUS RUNS=5 RC=-1 ABEND=000000 LOADCODE=806 REFUSED=3 JLB=9D4F10\n$\n")
+        self.assertEqual(oc.last_status(scr), {"runs": 5, "rc": -1, "abend": "000000", "load_code": "806",
+                                               "refused": 3, "jlb": "9D4F10"})
+        # the old LINK-era format must not parse
+        self.assertIsNone(oc.last_status("OMVST STATUS LINKS=1 RC=0 ABEND=000000 LINKCODE=000 JLB=9D4F10\n"))
+
+    def test_last_jpa(self):
+        scr = "OMVST JPA HELLO FOUND=0 CDE=000000\n$\nOMVST JPA HELLO FOUND=2 CDE=9C1230\n"
+        self.assertEqual(oc.last_jpa(scr), ("HELLO", 2, "9C1230"))
+        self.assertIsNone(oc.last_jpa("nothing"))
+        self.assertIn("x_loaded_copy_refused", oc.REQUIRED)
         self.assertIsNone(oc.last_status("OSEJSCB JSCBAUTH=0\n"))
         self.assertIsNone(oc.last_status(None))
 

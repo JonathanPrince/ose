@@ -121,14 +121,17 @@ REQUIRED = {
     "x_jscbauth_clear_in_command": "103-6",
     "x_jscbauth_clear_at_ready": "103-6",
     "x_test_entries_absent_in_omvs": "103-4a",
+    "x_unloaded_after_run": "R103-1",
+    "x_loaded_copy_refused": "R103-1",
     "x_mvsce02_update_refused": "103-4b",
     "x_registry_unchanged_after_attempt": "103-4b",
     "shutdown_clean": "setup",
 }
 
 # OSE-103
-STATUS = re.compile(r"OMVST STATUS LINKS=(\d+) RC=(-?\d+) ABEND=([0-9A-F]{6}) LINKCODE=([0-9A-F]{3}) "
-                    r"JLB=([0-9A-F]{6})")
+STATUS = re.compile(r"OMVST STATUS RUNS=(\d+) RC=(-?\d+) ABEND=([0-9A-F]{6}) LOADCODE=([0-9A-F]{3}) "
+                    r"REFUSED=(\d+) JLB=([0-9A-F]{6})")
+JPA = re.compile(r"OMVST JPA (\S+) FOUND=(\d) CDE=([0-9A-F]{6})")
 HELLO = re.compile(r"OSE-004 HELLO RC=(-?\d+)")
 NOT_FOUND = "command not found"
 
@@ -138,8 +141,15 @@ def last_status(screen: str):
     found = STATUS.findall(screen or "")
     if not found:
         return None
-    links, rc, abend, code, jlb = found[-1]
-    return {"links": int(links), "rc": int(rc), "abend": abend, "link_code": code, "jlb": jlb}
+    runs, rc, abend, code, refused, jlb = found[-1]
+    return {"runs": int(runs), "rc": int(rc), "abend": abend, "load_code": code, "refused": int(refused),
+            "jlb": jlb}
+
+
+def last_jpa(screen: str):
+    """The last _jpa line: (name, where 0/1/2, CDE address), or None."""
+    found = JPA.findall(screen or "")
+    return (found[-1][0], int(found[-1][1]), found[-1][2]) if found else None
 
 
 def verdict(checks: dict) -> tuple:

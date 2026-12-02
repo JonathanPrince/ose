@@ -342,7 +342,7 @@ REFUSED = ["HELLO", "IEFBR14", "'SYS1.LINKLIB(IEFBR14)'", "hello(IEFBR14)", "/sy
 
 
 def status(s: Tso, label):
-    scr = shell_cmd(s, "_status", label, r"OMVST STATUS LINKS=")
+    scr = shell_cmd(s, "_status", label, r"OMVST STATUS RUNS=")
     return oc.last_status(scr)
 
 
@@ -351,13 +351,13 @@ def session_ext(s: Tso, dsn, checks, data):
     call(s, dsn, "OMVST", "x-start", PROMPT)
     st = status(s, "x-status-0")
     data["x_status_0"] = st
-    checks["x_library_dcb"] = st is not None and st["jlb"] != "000000" and st["links"] == 0
+    checks["x_library_dcb"] = st is not None and st["jlb"] != "000000" and st["runs"] == 0
 
     # 1: hello runs, prints, and its exit status is shown when not 0
     scr = shell_cmd(s, "hello", "x-hello", r"OSE-004 HELLO RC=0")
     st = status(s, "x-status-hello")
     data["x_status_hello"] = st
-    ok1 = st is not None and st["links"] == 1 and st["rc"] == 0 and st["abend"] == "000000"
+    ok1 = st is not None and st["runs"] == 1 and st["rc"] == 0 and st["abend"] == "000000"
     scr = shell_cmd(s, "/bin/hello 7", "x-hello7", r"/bin/hello: exit status 7")
     checks["x_hello_runs"] = ok1 and "OSE-004 HELLO RC=7" in scr
     checks["x_exit_status_shown"] = "/bin/hello: exit status 7" in scr
@@ -370,8 +370,8 @@ def session_ext(s: Tso, dsn, checks, data):
     st = status(s, "x-status-args")
     data["x_status_args"] = st
     # five LINKs so far: hello, 7, 11, 13, 12
-    checks["x_args_do_not_redirect"] = (st is not None and st["links"] == 5 and st["rc"] == 12
-                                        and st["link_code"] == "000")
+    checks["x_args_do_not_redirect"] = (st is not None and st["runs"] == 5 and st["rc"] == 12
+                                        and st["load_code"] == "000")
 
     # 2/4a: unregistered words never reach LINK
     con0 = len(s.herc.console)
@@ -383,7 +383,7 @@ def session_ext(s: Tso, dsn, checks, data):
     data["x_status_refused"] = st
     window = s.herc.console[con0:]
     data["x_refused_console"] = [l for l in window if re.search(r"806|CSV\d+|IEW\d+|ABEND", l)]
-    checks["x_refused_no_link"] = (seen == REFUSED and st is not None and st["links"] == 5
+    checks["x_refused_no_link"] = (seen == REFUSED and st is not None and st["runs"] == 5
                                    and not data["x_refused_console"])
 
     # 2: a registered module that is not in the OSE library is not taken from
@@ -394,7 +394,7 @@ def session_ext(s: Tso, dsn, checks, data):
     st = status(s, "x-status-br14")
     data["x_status_br14"] = st
     data["x_br14_console"] = [l for l in s.herc.console[con0:] if re.search(r"806|CSV\d+|IEFBR14|ABEND", l)]
-    checks["x_no_linklist_fallback"] = (st is not None and st["links"] == 5 and "(BLDL failed)" not in scr
+    checks["x_no_linklist_fallback"] = (st is not None and st["runs"] == 5 and st["refused"] == 2
                                         and not data["x_br14_console"])
 
     # 3: a module that ABENDs returns to the shell, which goes on
@@ -404,6 +404,32 @@ def session_ext(s: Tso, dsn, checks, data):
     st = status(s, "x-status-abend")
     data["x_status_abend"] = st
     checks["x_abend_reported_shell_survives"] = abend_seen and st is not None and st["rc"] == 21
+
+    # review R103-1: the shell runs only the copy it fetched itself. After a run
+    # no copy stays loaded; with a copy of the same name already in the job pack
+    # area (here loaded by the test hook) the command is refused, not run.
+    scr = shell_cmd(s, "_jpa HELLO", "x-jpa-after-runs", r"OMVST JPA HELLO FOUND=")
+    j0 = oc.last_jpa(scr)
+    data["x_jpa_after_runs"] = j0
+    checks["x_unloaded_after_run"] = j0 is not None and j0[1] == 0
+    scr = shell_cmd(s, "_preload HELLO", "x-preload", r"OMVST PRELOAD HELLO EPA=")
+    data["x_preload"] = [l.strip() for l in scr.split("\n") if "OMVST PRELOAD" in l][-1:]
+    scr = shell_cmd(s, "_jpa HELLO", "x-jpa-preloaded", r"OMVST JPA HELLO FOUND=[12]")
+    j1 = oc.last_jpa(scr)
+    data["x_jpa_preloaded"] = j1
+    scr = shell_cmd(s, "hello 61", "x-hello-preloaded",
+                    r"hello: a module HELLO is already loaded in this job step - not run")
+    ran61 = "HELLO RC=61" in scr
+    st = status(s, "x-status-preloaded")
+    data["x_status_preloaded"] = st
+    scr = shell_cmd(s, "_unload HELLO", "x-unload", r"OMVST UNLOAD HELLO RC=")
+    unload_ok = "OMVST UNLOAD HELLO RC=0" in scr
+    scr = shell_cmd(s, "hello 62", "x-hello-after-unload", r"OSE-004 HELLO RC=62")
+    st2 = status(s, "x-status-after-unload")
+    data["x_status_after_unload"] = st2
+    checks["x_loaded_copy_refused"] = (j1 is not None and j1[1] in (1, 2) and not ran61 and st is not None
+                                       and st["refused"] == 1 and st["runs"] == 7 and unload_ok
+                                       and st2 is not None and st2["runs"] == 8 and st2["rc"] == 62)
 
     # 6: JSCBAUTH while a command runs (the command reads it) and at READY after
     scr = shell_cmd(s, "osejscb", "x-osejscb", r"OSEJSCB-ADDR")

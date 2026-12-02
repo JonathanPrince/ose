@@ -26,6 +26,9 @@ Non-goals (all M1 cards): multi-user use or claims, new SVCs or other authorized
 1. Each command has a guest test covering success and at least one error path, with an exact exit code and message.
 2. `cp` of a binary file preserves every byte (sha256 on both sides).
 3. Repository checks and the host suite pass.
+4. The shell passes its environment to external commands: a variable the shell sets is visible to an external command through `getenv`, and a command cannot change the shell's environment. *[Added 2026-12-02: moved from OSE-103's goal (review R103-2), human decision. A LINKed or called libc370 C module reads its environment from the `SYSENV` DD (libc370 `docs/startup.md:56-60`), so this needs a mechanism; it is not there yet.]*
+
+**Open design question (recorded 2026-12-02, for the human before this card starts):** `ls`, `cat`, `cp`, `mkdir` and `rm` are planned as external commands on the OSE-102 layer, and libufs requires an authorized caller (OSE-005 U-1.4). OSE-103 acceptance 6 requires that every external command runs with JSCBAUTH clear. As written, these commands could not reach UFSD. Options to decide: make them built-ins, which run in the shell's authorized window as OSE-101 allows; or give them a reviewed way to reach files through the shell. A command that needs authorization of its own is an OSE-103 escalation trigger.
 
 ## Escalation triggers
 - Anything that needs new authorized code, an SVC, an exit, or a change to RAKF profiles or upstream code → stop; human decision.

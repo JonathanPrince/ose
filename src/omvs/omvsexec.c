@@ -1,40 +1,53 @@
-/* omvsexec.c - OSE-103 external commands: LINK a registered module from the
-** OSE load library only. SINGLE-USER LAB ONLY (ADR 0009).
+/* omvsexec.c - OSE-103 external commands: run a registered module, and only
+** the copy fetched from the OSE load library. SINGLE-USER LAB ONLY (ADR 0009).
 **
-** The module is LINKed (SVC 6) synchronously on the shell's own task, with
-** the DCB of the library OMVS was CALLed from: TSO CALL attaches the program
+** The library is the one OMVS was CALLed from: TSO CALL attaches the program
 ** with that library as its task library, which MVS keeps in TCBJLB (TCB+X'28',
 ** IKJTCB tcbjlb, libc370 include/ibm/mvs/ikjtcb.h:219 at fcde4e88; observed
-** non-zero in the guest). When TCBJLB is 0 (OMVS not CALLed from a library),
-** external commands are refused: there is no library to confine LINK to.
+** non-zero in every guest run). When TCBJLB is 0 (OMVS not CALLed from a
+** library), external commands are refused.
 **
-** A DCB does not confine LINK to that library: OSE-103 guest run 2 LINKed
-** IEFBR14 (registered in the test build, not in the OSE library) with the
-** DCB, and it ran (RC 0), found elsewhere (the link pack area is the likely
-** place; not identified). So the shell first issues BLDL against the same
-** DCB (ext_in_library) and LINKs only a member found in that library ("z"
-** byte DE_PRIVATE); otherwise it refuses without a LINK. LINK then takes the
-** member from that library before the link pack area. Residual: the job pack
-** area is searched before any library, so a module of the same name already
-** loaded in this task chain would be used (single-user lab: accepted,
-** recorded for review).
+** Why not LINK: a DCB does not confine LINK to that library. OSE-103 guest
+** run 2 LINKed IEFBR14, which is not in the OSE library, with the DCB, and it
+** ran. A BLDL check of the library before LINK fixes a missing member, but
+** LINK still fetches by name and would take a module of the same name
+** already in the job pack area (review R103-1). So the shell does not LINK.
+** ext_run():
+**   1. refuses when a contents directory entry (CDE) of that name is already
+**      on a job pack queue (TCBJPQ of this task or of the job step task): the
+**      shell cannot tell where such a copy came from;
+**   2. BLDL against the library's DCB must find the member there (ext_in_library);
+**   3. LOAD EPLOC=,DCB= that library (libc370 __loadx);
+**   4. the CDE the LOAD made must be on a job pack queue, marked CDJPA ("module
+**      is in job pack area"), not a minor CDE, not NIP/LPA, with the entry
+**      point LOAD returned (IHACDE fields, libc370 include/ibm/mvs/ihacde.h).
+**      Step 1 showed no such CDE before, so this copy was fetched now, from
+**      a library into the job pack area: not from the link pack area (that
+**      would be an LPA CDE), and not from a later library (BLDL found the
+**      member in the first one searched for that DCB). Otherwise the copy is
+**      deleted and the command refused;
+**   5. call that copy at its entry point (BALR, libc370 __call) inside try()
+**      (ESTAE), with the PARM, so an ABEND returns to the shell;
+**   6. DELETE it; a copy still on the queue afterwards makes the next run
+**      refuse at step 1 (fail closed).
+** Steps 1-4 and 6 cost one BLDL, LOAD and DELETE per command.
 **
-** LINK goes through libc370 __linkx (src/mvs/link/@@linkx.c), which turns
-** LINK's error exit (S806 for a missing module, S106 ...) into a return
-** value, inside try() (ESTAE), so that a module that ABENDs returns to the
-** shell with its completion code instead of ending the shell.
+** Calling by BALR instead of LINK: the module runs on the shell's task and
+** request block, like a subroutine. A libc370 C module builds its own runtime
+** (PPA/CRT/GRT) from its @@CRT0 and gives the caller's back at exit (libc370
+** docs/startup.md:29-33, written for LINK; that it holds for a BALR call is
+** what the guest test checks: hello, its exit code, and an ABEND).
 **
 ** Arguments reach the module as an EXEC-style PARM: R1 -> A(X'80' + parm),
 ** parm = halfword length + text (the rest of the command line, at most 100
-** characters, as for a batch PARM); libc370's @@CRT0 makes argv from it. A
-** LINKed C module builds its own runtime on the shell's task and inherits
-** only the heap subpool (libc370 docs/startup.md:29-33). Its environment is
-** its own (SYSENV DD); the shell passes none (it has no variables yet).
+** characters, as for a batch PARM; omvs.c refuses longer). No environment is
+** passed: the shell has none yet (human decision 2026-12-02: OSE-104).
 **
 ** Authorization: the caller (omvs.c) clears JSCBAUTH and checks it before
-** every LINK (card acceptance 6), so a module never runs authorized.
+** every command and again after it (card acceptance 6).
 */
 #include <string.h>
+#include <ibm/mvs/ihacde.h>
 #include <mvs/link.h>
 #include <mvs/pds.h>
 #include <mvs/recovery.h>
@@ -46,21 +59,63 @@ typedef struct {
 } PARM;
 
 typedef struct {
-    const char *member;
-    void       *dcb;
-    void       *plist;
-    int         rc;
-    unsigned    link_code;
-} LINKREQ;
+    void *epa;
+    void *plist;
+    int   rc;
+} CALLREQ;
 
 static PARM     g_parm;
 static unsigned g_plist[1];
 
+#define A24(x) ((unsigned)(x) & 0x00FFFFFFU)
+
+static unsigned char *cur_tcb(void)
+{
+    return (unsigned char *)A24(*(unsigned *)540);                         /* PSATOLD */
+}
+
 void *ext_library_dcb(void)
 {
-    unsigned char *tcb = (unsigned char *)(*(unsigned *)540 & 0x00FFFFFFU);  /* PSATOLD */
+    return (void *)A24(*(unsigned *)(cur_tcb() + 0x28));                   /* TCBJLB */
+}
 
-    return (void *)(*(unsigned *)(tcb + 0x28) & 0x00FFFFFFU);              /* TCBJLB */
+/* The CDE named member on the job pack queue of tcb (TCBJPQ, TCB+X'2C'). */
+static CDE *jpq_find(unsigned char *tcb, const char *member)
+{
+    char name[8];
+    CDE *c;
+    int i, n = 0;
+
+    memset(name, ' ', 8);
+    for (i = 0; i < 8 && member[i]; i++)
+        name[i] = member[i];
+    for (c = (CDE *)A24(*(unsigned *)(tcb + 0x2C)); c && n < 4096; c = (CDE *)A24(c->CDCHAIN), n++)
+        if (memcmp(c->CDNAME, name, 8) == 0)
+            return c;
+    return 0;
+}
+
+/* The CDE named member on this task's or the job step task's job pack queue;
+** *where is 1 (this task) or 2 (job step task). */
+void *ext_jpa_find(const char *member, int *where)
+{
+    unsigned char *tcb = cur_tcb();
+    unsigned char *js = (unsigned char *)A24(*(unsigned *)(tcb + 0x7C));   /* TCBJSTCB */
+    CDE *c = jpq_find(tcb, member);
+
+    if (c) {
+        if (where)
+            *where = 1;
+        return c;
+    }
+    if (js && js != tcb && (c = jpq_find(js, member)) != 0) {
+        if (where)
+            *where = 2;
+        return c;
+    }
+    if (where)
+        *where = 0;
+    return 0;
 }
 
 int ext_in_library(const char *member, void *dcb)
@@ -82,31 +137,56 @@ int ext_in_library(const char *member, void *dcb)
     return b.de14[0].z == DE_PRIVATE ? 1 : 0;
 }
 
-static int do_link(LINKREQ *r)
+void *ext_load(const char *member, void *dcb, unsigned *load_code)
 {
-    __linkx(r->member, r->dcb, r->plist, &r->rc, &r->link_code);
+    unsigned size = 0, reason = 0;
+    char ac = 0;
+
+    *load_code = 0;
+    return __loadx(dcb, member, &size, &ac, load_code, &reason);
+}
+
+static int do_call(CALLREQ *r)
+{
+    r->rc = __call(r->epa, r->plist);
     return 0;
 }
 
-int ext_run(const char *member, void *dcb, const char *args, int *rc, unsigned *link_code)
+int ext_run(const char *member, void *dcb, const char *args, EXTRES *res)
 {
-    LINKREQ r;
+    CALLREQ r;
+    CDE *c;
+    void *epa;
     unsigned n = strlen(args);
-    int trc;
+
+    memset(res, 0, sizeof *res);
+    res->rc = -1;
+    if (ext_jpa_find(member, 0))
+        return res->refused = EXT_IN_JPA;
+    if (ext_in_library(member, dcb) != 1)
+        return res->refused = EXT_NOT_IN_LIBRARY;
+    epa = ext_load(member, dcb, &res->load_code);
+    if (!epa)
+        return res->refused = EXT_LOAD_FAILED;
+    c = (CDE *)ext_jpa_find(member, 0);
+    if (!c || !(c->CDATTR & CDJPA) || (c->CDATTR & (CDMIN | CDNIP))
+        || A24(c->CDENTPT) != A24(epa)) {
+        __delete(member);
+        return res->refused = EXT_NOT_FETCHED;
+    }
 
     if (n > EXT_PARM_MAX)
         n = EXT_PARM_MAX;
     memcpy(g_parm.text, args, n);
     g_parm.len = (unsigned short)n;
     g_plist[0] = (unsigned)&g_parm | 0x80000000U;
-
-    r.member = member;
-    r.dcb = dcb;
+    r.epa = epa;
     r.plist = g_plist;
     r.rc = -1;
-    r.link_code = 0;
-    trc = try(do_link, &r);
-    *rc = r.rc;
-    *link_code = r.link_code;
-    return trc;
+    res->ran = 1;
+    res->abend = try(do_call, &r);
+    res->rc = r.rc;
+    res->delete_rc = __delete(member);
+    res->left_loaded = ext_jpa_find(member, 0) != 0;
+    return 0;
 }

@@ -4,8 +4,8 @@
 ** `exit [n]`, and returns to READY cleanly, also after attention or an
 ** ABEND inside the shell. Any other command word is an external command
 ** (OSE-103): only a module named in the compiled-in registry (omvsreg.c),
-** LINKed only from the library OMVS was CALLed from (omvsexec.c), never
-** while JSCBAUTH is set. No file access yet (OSE-102/104): at start it only checks whether this user can obtain
+** run only as a copy the shell itself fetched from the library OMVS was
+** CALLed from (omvsexec.c), never while JSCBAUTH is set. No file access yet (OSE-102/104): at start it only checks whether this user can obtain
 ** SVC 244 authorization, which libufs needs (ADR 0009 decision 2), and says
 ** so. It is not a multi-user or a secure system, and says that too.
 **
@@ -33,8 +33,13 @@
 **   _abendx    leave the shell, obtain authorization, then ABEND U3902 with
 **              no shell recovery active; the state after it is measured
 **   _echo text print the line exactly as TGET returned it (length, text)
-**   _status    LINKs issued so far, the last module's RC, ABEND and LINK
-**              completion code, and TCBJLB (OSE-103)
+**   _status    modules run so far, the last module's RC, ABEND, LOAD
+**              completion code and refusal (EXT_*), and TCBJLB (OSE-103)
+**   _jpa M     whether a module M is in the job pack area (1 this task,
+**              2 the job step task), with its CDE address
+**   _preload M LOAD M from the OSE library and keep it loaded, so that
+**              the next command M must be refused (review R103-1)
+**   _unload M  DELETE M
 **   _clearfail leave the shell holding authorization with the SVC 244 clear
 **              skipped, as if RAKF refused it; finish() must catch it (U3903)
 **   _staxfail  leave the shell with the STAX cancel skipped and reported as
@@ -44,6 +49,7 @@
 */
 #include <stdio.h>
 #include <string.h>
+#include <mvs/link.h>
 #include <mvs/recovery.h>
 #include "omvs.h"
 
@@ -61,10 +67,11 @@ typedef struct {
 } SHELLCTX;
 
 /* Last external command (OSE-103), for the test build's _status hook. */
-static int      g_links;            /* LINKs issued since the shell started */
-static int      g_last_rc;          /* module return code, -1 if LINK failed */
+static int      g_runs;             /* modules called since the shell started */
+static int      g_last_refused;     /* EXT_* of the last command, 0 if it ran */
+static int      g_last_rc;          /* module return code, -1 if it did not run */
 static int      g_last_abend;       /* try() code of the module, 0 if none */
-static unsigned g_last_link_code;   /* LINK's completion code (0x806 ...) */
+static unsigned g_last_load_code;   /* LOAD's completion code (0x806 ...) */
 
 static void say(const char *text)
 {
@@ -117,9 +124,22 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
         hook_state("ABEND-HELD");
         __asm__("ABEND\t3901" : : : "0", "1", "14", "15", "memory");
     } else if (strcmp(arg, "_status") == 0) {
-        sprintf(msg, "OMVST STATUS LINKS=%d RC=%d ABEND=%06X LINKCODE=%03X JLB=%06X",
-                g_links, g_last_rc, (unsigned)g_last_abend & 0xFFFFFFU, g_last_link_code & 0xFFFU,
-                (unsigned)ext_library_dcb());
+        sprintf(msg, "OMVST STATUS RUNS=%d RC=%d ABEND=%06X LOADCODE=%03X REFUSED=%d JLB=%06X",
+                g_runs, g_last_rc, (unsigned)g_last_abend & 0xFFFFFFU, g_last_load_code & 0xFFFU,
+                g_last_refused, (unsigned)ext_library_dcb());
+        term_put(msg);
+    } else if (strncmp(arg, "_jpa ", 5) == 0) {
+        int where = 0;
+        void *c = ext_jpa_find(arg + 5, &where);
+        sprintf(msg, "OMVST JPA %.8s FOUND=%d CDE=%06X", arg + 5, where, (unsigned)c & 0xFFFFFFU);
+        term_put(msg);
+    } else if (strncmp(arg, "_preload ", 9) == 0) {
+        unsigned code = 0;
+        void *epa = ext_load(arg + 9, ext_library_dcb(), &code);
+        sprintf(msg, "OMVST PRELOAD %.8s EPA=%06X CODE=%03X", arg + 9, (unsigned)epa & 0xFFFFFFU, code & 0xFFFU);
+        term_put(msg);
+    } else if (strncmp(arg, "_unload ", 8) == 0) {
+        sprintf(msg, "OMVST UNLOAD %.8s RC=%d", arg + 8, __delete(arg + 8));
         term_put(msg);
     } else if (strncmp(arg, "_echo", 5) == 0) {
         sprintf(msg, "OMVST ECHO len=%d [%s]", len, arg);
@@ -159,8 +179,8 @@ static void finish(void)
         fatal_end(auth_set, stax_rc);
 }
 
-/* An external command (OSE-103): only a registered module, only from the
-** OSE library, never authorized. */
+/* An external command (OSE-103): only a registered module, only a copy
+** fetched from the OSE library (omvsexec.c), never authorized. */
 static void run_external(const char *line)
 {
     char word[OMVS_LINE_MAX + 1];
@@ -168,8 +188,7 @@ static void run_external(const char *line)
     const char *args = reg_split(line, word);
     const char *member = reg_resolve(word, 0);
     void *dcb;
-    int rc, trc;
-    unsigned code;
+    EXTRES res;
 
     if (!member) {
         sprintf(msg, "omvs: %.200s: command not found", word);
@@ -191,32 +210,44 @@ static void run_external(const char *line)
         say(msg);
         return;
     }
-    rc = ext_in_library(member, dcb);
-    if (rc != 1) {
-        sprintf(msg, "omvs: %.200s: module %s is not in the OSE library%s", word, member,
-                rc < 0 ? " (BLDL failed)" : "");
-        say(msg);
-        return;
-    }
-    g_links++;
-    trc = ext_run(member, dcb, args, &rc, &code);
-    g_last_rc = rc;
-    g_last_abend = trc;
-    g_last_link_code = code;
+    g_last_refused = ext_run(member, dcb, args, &res);
+    if (res.ran)
+        g_runs++;
+    g_last_rc = res.rc;
+    g_last_abend = res.abend;
+    g_last_load_code = res.load_code;
     if (auth_jscb())                        /* a module must not leave it set */
         fatal_end(1, attn_off());
-    if (trc != 0) {
-        if ((trc >> 12) & 0xFFF)
-            sprintf(msg, "omvs: %.200s: ended by ABEND S%03X", word, (trc >> 12) & 0xFFF);
-        else
-            sprintf(msg, "omvs: %.200s: ended by ABEND U%04d", word, trc & 0xFFF);
-        say(msg);
-    } else if (rc == -1 && code != 0) {
+    switch (res.refused) {
+    case EXT_IN_JPA:
+        sprintf(msg, "omvs: %.200s: a module %s is already loaded in this job step - not run", word, member);
+        break;
+    case EXT_NOT_IN_LIBRARY:
+        sprintf(msg, "omvs: %.200s: module %s is not in the OSE library", word, member);
+        break;
+    case EXT_LOAD_FAILED:
         sprintf(msg, "omvs: %.200s: module %s could not be loaded from the OSE library (S%03X)",
-                word, member, code & 0xFFF);
+                word, member, res.load_code & 0xFFF);
+        break;
+    case EXT_NOT_FETCHED:
+        sprintf(msg, "omvs: %.200s: module %s did not come from the OSE library - not run", word, member);
+        break;
+    default:
+        if (res.abend != 0 && ((res.abend >> 12) & 0xFFF))
+            sprintf(msg, "omvs: %.200s: ended by ABEND S%03X", word, (res.abend >> 12) & 0xFFF);
+        else if (res.abend != 0)
+            sprintf(msg, "omvs: %.200s: ended by ABEND U%04d", word, res.abend & 0xFFF);
+        else if (res.rc != 0)
+            sprintf(msg, "omvs: %.200s: exit status %d", word, res.rc);
+        else
+            msg[0] = '\0';
+        break;
+    }
+    if (msg[0])
         say(msg);
-    } else if (rc != 0) {
-        sprintf(msg, "omvs: %.200s: exit status %d", word, rc);
+    if (res.ran && (res.delete_rc || res.left_loaded)) {
+        sprintf(msg, "omvs: %.200s: module %s is still loaded (DELETE rc=%d); it will not run again here",
+                word, member, res.delete_rc);
         say(msg);
     }
 }
