@@ -1,15 +1,15 @@
 # OSE-101 — OMVS shell skeleton: start, prompt, exit (single-user lab)
-Status: READY (2026-12-02 M0b gate; single-user lab only)
+Status: CLAIMED (2026-12-02; single-user lab only)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-010 (human M0b acceptance); ADR 0009
-Owner:
+Owner: coordinator
 Risk: high (the shell runs authorized through SVC 244 in the lab)
 Model tier: standard
 Reviewer tier: high and human (authorized execution context)
 Budget: local-only
 Branch: task/OSE-101-omvs-shell-skeleton
 Guest resources: lease required (disposable images)
-Baseline commit:
+Baseline commit: b9d75d7
 
 ## Goal and non-goals
 Goal: a TSO command `OMVS` (name cleared by OSE-011) that starts, shows a prompt, reads lines through the TSO terminal APIs (OSE-011), runs built-in `exit`, and returns to READY cleanly, also after attention or an error. Per ADR 0009 it obtains authorization through SVC 244 only as a user who holds that grant, and states its lab-only status at start.
