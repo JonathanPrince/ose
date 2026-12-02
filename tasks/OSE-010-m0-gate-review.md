@@ -1,5 +1,5 @@
 # OSE-010 — M0 gate review and M1 task decomposition
-Status: IMPLEMENTED (2026-12-01; independent review, then the human decides M0b and the ADRs)
+Status: MERGED (2026-12-02; r2 VERIFIED; M0b accepted by owner delegation)
 Milestone: M0b (OSE gate after M0a)
 Dependencies: OSE-014 (M0a independently accepted with human gate approval), OSE-001 to OSE-009, OSE-011, OSE-012, OSE-013
 Owner: coordinator (integration owner); human maintainer decides

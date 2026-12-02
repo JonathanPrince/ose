@@ -49,7 +49,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-007 | RAKF/SSI identity audit | MERGED (ed18270; VERIFIED r9 0d42421; human security review accepted; M-5 chosen; partial-card case open until NEG-PL-05d) | high | coordinator |
 | OSE-008 | Execution model and runtime audit | MERGED (1483b0c; VERIFIED r9; EXP-007 merged 96b641b, UD-5 upstream issue) | high | coordinator |
 | OSE-009 | Generic guest lease, snapshot, recovery | MERGED (VERIFIED at 6f13967; lease protocol active) | high re-review | coordinator |
-| OSE-010 | M0b OSE gate review | VERIFIED (r2; M0b accepted 2026-12-02 by owner delegation; ADRs 0009–0011 accepted) | high and human | coordinator |
+| OSE-010 | M0b OSE gate review | MERGED (2026-12-02, `4a062d4`; r2 VERIFIED; M0b accepted 2026-12-02 by owner delegation; ADRs 0009–0011 accepted) | high and human | coordinator |
 | OSE-011 | TSO terminal and name audit | MERGED (VERIFIED; source part and guest listing: no name collision) | economy → standard | coordinator |
 | OSE-012 | C subset and libc POSIX inventory | MERGED (VERIFIED, static inventory and compile probes) | economy, standard review | — |
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
@@ -645,3 +645,7 @@ R10-1..R10-5 addressed on `task/OSE-010-m0-gate`; see the card's "Rework after r
 `review/OSE-010-r2` of `d67c446..bb80178`: **VERIFIED**. R10-1..R10-5 closed, no new finding. The owner delegated the gate/ADR/spec/queue decisions to the independent reviewer. M0b passes as feasibility, completing M0; it does not establish multi-user security. ADRs 0009–0011 are Accepted, including the ADMIN/SVC244 single-user lab exposure. Spec §2 now names installed RAKF v2.1.0 (`941b07dc`). The M1 queue is released in dependency order: OSE-101 READY; OSE-102..105 BACKLOG until their listed predecessors are VERIFIED/MERGED. M2/M3, P-4..P-6, negative tests and known upstream defects remain open. No guest/host rerun, merge or push in this review.
 
 After the review, `ose-g010-a` was removed under an OSE-010-REVIEW lease: `docker ps -a --filter volume=ose-g010-a` returned no containers, `docker volume rm ose-g010-a` RC 0, the lease was released, and follow-up volume and lease checks returned empty/no leases.
+
+## OSE-010 merged — 2026-12-02
+
+`task/OSE-010-m0-gate` (with reviews r1 and r2) merged to `main` as `4a062d4`. M0 is complete; ADRs 0009–0011 Accepted; OSE-101 READY. Not pushed.
