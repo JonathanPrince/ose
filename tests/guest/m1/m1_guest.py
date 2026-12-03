@@ -467,6 +467,11 @@ def main():
                                           {"DELOLD": "0000", "GONE": "0004", "STAGE": "0000", "RECV": "0000",
                                            "CLEANUP": "0000"}, result)
             members = og.hello.members_listed(text, dsn)
+            for _ in range(30):         # run 1: step RCs print before SYSTSPRT
+                if members:
+                    break
+                time.sleep(2)
+                members = og.hello.members_listed(guestjob.printer_text(args.mvsce), dsn)
             data["members"] = members
             checks["deploy"] = good and {"OMVS", "OMVST", "OSEJSCB", "HELLO", "ABENDT"} <= set(members)
         operator("ufsd-start", lambda: og.ufsd_start(h, checks, data), data)
@@ -487,6 +492,7 @@ def main():
             else:
                 clear.append(tso_session(tso, ev, h, secrets, "s4", au, ap,
                                          lambda s: p2_session(s, dsn, checks, data, expect), data))
+        if checks.get("c_ufsd_up") and data.get("ufsd_restart_up") is not False:   # run 1: always stop
             operator("ufsd-stop", lambda: ufsd_stop(h, data, "ufsd_stop"), data)
         checks["m1_jscbauth_clear"] = bool(clear) and all(clear)
         h._poll()
