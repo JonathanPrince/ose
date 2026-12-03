@@ -56,6 +56,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
+| OSE-018 | Strategy for reusing public software (ADR 0012) | VERIFIED (ADR 0012 accepted by the human 2026-12-03; merge next, then a card for controls 7(a), 7(c), 7(e)) | standard → high review | coordinator |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
@@ -829,3 +830,26 @@ R104-1 closed by the author, pending re-review. The shell returns to READY norma
 ## OSE-104 independent review r2 — 2026-12-03
 
 Focused `9f3b629..ff98485` on `review/OSE-104-r2`: **VERIFIED; R104-1 closed for the single-user lab boundary.** The close now proves local inactivity or fails after clearing authorization and cancelling the attention exit; neither hostile path can return normally to READY. Independent fresh leased guest run `20261203T080837Z-787` on `ose-review-104-r2` passed 61/61 required checks and clean shutdown, with UFSD counts 0/0/1/2 and 0 after pruning the two intentional leaks. Rebuilt hashes match the author; focused host tests 41 OK, full host suite 299 OK, repository/range checks pass, and 0 of 256 run files contains either password value. All four stopped review/author volumes were retained. No merge or push; human authorization review remains required.
+
+## OSE-018 reuse strategy proposed — 2026-12-02
+
+The human asked whether a control stops OSE rebuilding what public software already provides (for example a shell like bash). None existed: spec §2 and ADR 0004/0010 cover named MVS components only, and spec §63's "evaluate V7/BSD/sbase utilities" was never tasked. The proposal is ADR 0012 (Proposed), on `task/OSE-018-reuse-strategy`:
+- **Reuse check:** lightweight for small helpers; full for commands, dependencies, non-trivial algorithms, security/authorized code and maintained reproducibility/security tooling.
+- **Candidate choice:** R0 existing OSE/platform code first; MVS and portable candidates compared by rights, target fit, trusted audit surface, evidence, patch/storage cost and maintenance rather than a fixed R1-before-R2 order.
+- **Fit criteria** for the MVS 3.8j ABI, data model, runtime, security, reproducibility and maintenance.
+- **Authorized code:** minimize the independently reviewable trusted surface; local code is not presumed safer merely because it is bespoke.
+- **Licences:** obligations-based primary-source check, including bundled components, notices, source/relinking duties, patents and runtime terms; copyleft and unclear rights go to the human.
+- **Controls:** template forms, substantive reviewer checklist, presence-only `check_repo` rule and a candidate register with evidence and reconsideration triggers.
+
+The independent evaluation found eight changes; all are incorporated. The evidence now distinguishes the `2510846` baseline's two sha256 copies from the third added by OSE-104 `d8160c3`, and limits the authorization claim to the OSE/UFSD path. ADR 0012 remains Proposed and no control is in force until the human accepts it. The OSE-104 review is not affected. Nothing is merged or pushed.
+
+## ADR 0012 accepted — 2026-12-03
+
+The project owner accepted ADR 0012, "Reuse of public software before building", as revised after the OSE-018 evaluation (`task/OSE-018-reuse-strategy`).
+- **In force from today:**
+  - a reuse check on every new card that is in scope;
+  - the reviewer checks its substance;
+  - copyleft code and unclear licences go to the human.
+- **Still to build:** the template section, the `check_repo` rule (with an exempt list of older cards) and the candidate register, on a follow-up card.
+- **Not reopened:** OSE-101..104 predate acceptance. Their retrospective is due before M1 closes (OSE-105).
+- The branch is not merged or pushed; merging is the human's.
