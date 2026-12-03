@@ -53,6 +53,26 @@ Test IDs: guest tests `T-PSX-001`..`008` (`tests/guest/posix/`; first run `20261
 
 ## Utilities
 
+**OMVS shell built-ins (OSE-104, `src/omvs/omvscmd.c`, single-user lab only, ADR 0009).** Common to every row:
+- Built-ins run in the shell. Those that use files (cd, ls, cat, cp, mkdir, rm) run inside the shell's SVC 244 window on the OSE-102 layer, so the layer's limits above apply. A user without the SVC 244 grant gets `cmd: file access refused: this user has no SVC 244 grant`, exit status 1.
+- Access to a file is what UFSD allows on that object (human decision 2026-12-02). UFSD 1.5.2 checks only that a mount is writable (OSE-005 G-3), so in the lab the ADMIN user reaches every file. The built-ins add no access check of their own.
+- Words are split at blanks; `'...'` and `"..."` quote, with no escapes. There is no `$` expansion, globbing, redirection, pipe or `;`.
+- Messages follow GNU coreutils (`cmd: 'path': reason`, libc370's strerror words). Exit status 1 on failure, 2 for `ls` when an operand cannot be read and for any invalid `ls` option. Options: only `ls -a`; any other is `invalid option`. `--` ends options.
+- Exit status of an external command: its return code; 127 not found; 126 not run; 134 ABEND.
+- Guest checks: `omvscheck.REQUIRED` items `104-1`, `104-2`, `104-4` (session G of `tests/guest/omvs/omvs_guest.py`). Host: `tests/host/test_omvscmd.py`.
+
 | Utility | Built-in / external | Status | Test IDs | Notes |
 |---|---|---|---|---|
-| pwd, cd, ls, cat, echo, mkdir, rm, cp, exit, hello | M1 scope | absent | | |
+| exit | built-in | limited | OSE-101 checks | `exit [n]`, n 0-255 |
+| echo | built-in | limited | c_echo | the words, one blank between them; no `-n`, no escapes. A terminal write failure: `echo: write error (TPUT rc=n)`, status 1 |
+| pwd | built-in | limited | c_pwd, c_cd | the layer's cwd (starts at `/`); no `-L`/`-P`; operands: `pwd: too many arguments` |
+| cd | built-in | limited | c_cd | `cd [dir]`; no operand: `$HOME` if exported, else `/`; no `cd -`, no `CDPATH`, `PWD` not set |
+| ls | built-in | limited | c_ls, c_cp, c_rm | names one per line, sorted by byte value (EBCDIC order); `-a` shows names starting with `.`; a file operand prints its name; at most 512 names per directory (more: a message and status 1); no `-l`, no columns |
+| cat | built-in | limited | c_cat, c_cp | files only (reading the terminal is not supported); each `\n`-ended line is one terminal line, cut at 160 characters; bytes below X'40' and X'FF' are shown as `.` |
+| cp | built-in | limited | c_cp, c_cp_binary | `cp src dst`, `cp src... dir`; every byte copied (sha256 checked with all 256 byte values); the target is created or truncated; same file (same resolved path) refused; no `-r`, `-p`, `-i` |
+| mkdir | built-in | limited | c_mkdir | no `-p`, no `-m` (UFSD creates 0755) |
+| rm | built-in | limited | c_rm | files only (a directory: `Is a directory`); no `-r`, `-f`, `-i`; there is no rmdir built-in yet |
+| export, unset | built-in | limited | c_env_visible, c_env_not_changed | `export NAME=value` (every variable is exported); `export` lists `export NAME='value'`; `unset NAME`. At most 32 variables, names up to 32 characters, values up to 200 |
+| hello | external (OSE-103 registry) | limited | OSE-103 checks | `/bin/hello` |
+
+**Environment of an external command (OSE-104 acceptance 4).** The shell passes all its variables as an environment block, the second word of the parameter list (`src/cmds/oseenv.h`). A libc370 C command calls `ose_envimport()` (`src/cmds/oseenv.c`) to copy them into its own environment with `setenv()`; then `getenv()` sees them. Each command gets a fresh copy, so `setenv()` in the command, or a store into the block, does not change the shell's variables (check c_env_not_changed). A command that does not call `ose_envimport()` sees only its own `SYSENV` DD, as before.

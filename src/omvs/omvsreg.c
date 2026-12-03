@@ -37,6 +37,7 @@ static const REGENT registry[] = {
     {"/bin/osejscb", "OSEJSCB"},    /* reads JSCBAUTH while it runs (acceptance 6) */
     {"/bin/abendt", "ABENDT"},      /* ABENDs U0042 (acceptance 3) */
     {"/bin/br14", "IEFBR14"},       /* a system module, not in the OSE library: refused, no LINK */
+    {"/bin/envt", "ENVT"},          /* prints getenv() results; OSE-104 acceptance 4 */
 #endif
     {0, 0}
 };

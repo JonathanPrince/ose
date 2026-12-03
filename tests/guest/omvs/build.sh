@@ -7,6 +7,11 @@
 #   OSEJSCB  the read-only JSCBAUTH probe (guest tests only)
 #   HELLO    OSE-004 hello (src/utils/hello), the registered /bin/hello
 #   ABENDT   test module that ABENDs U0042 (OSE-103, test registry only)
+#   ENVT     test command that prints getenv() results (OSE-104, test
+#            registry only)
+# OMVS and OMVST include the OSE-102 file layer (src/libose) and libufs
+# from the pinned UFSD source (OSE-104 built-ins). The OSE sources are
+# compiled once more with -Wall alone; any warning fails the build.
 # and packs them into one library XMIT for the guest (RECEIVE into
 # <user>.OSE.LOAD). Needs: scripts/build.sh toolchain and libc. Output:
 # artifacts/evidence/ose-101/build/{OMVS,OMVST,OSEJSCB,OSELOAD.xmit,
@@ -22,6 +27,17 @@ die() { echo "omvs build: $*" >&2; exit 1; }
 [ -f "$ROOT/artifacts/toolchain/cc370/lib/libc.a" ] || die "run 'sh scripts/build.sh libc' first"
 DEB_DIGEST=$("$PY" -I "$ROOT/scripts/lib/debpins.py" digest toolchain) || die "debpins: lock invalid"
 IMAGE_TAG="ose-toolchain:ose004-$DEB_DIGEST"
+UFSD_COMMIT=$("$PY" -I -c 'import json,sys
+d=json.load(open(sys.argv[1],encoding="utf-8"))
+print(next(c["commit"] for c in d["components"] if c["name"]=="ufsd"))' "$ROOT/dependencies.lock.json")
+SRC="$ROOT/artifacts/cache/src/ufsd"
+if [ ! -d "$SRC/.git" ]; then
+    git -c core.autocrlf=false clone -q https://github.com/mvslovers/ufsd.git "$SRC" || die "clone ufsd failed"
+    git -C "$SRC" config core.autocrlf false
+fi
+git -C "$SRC" -c core.autocrlf=false checkout -q "$UFSD_COMMIT" || die "checkout ufsd@$UFSD_COMMIT failed"
+[ "$(git -C "$SRC" rev-parse HEAD)" = "$UFSD_COMMIT" ] || die "ufsd is not at the pin $UFSD_COMMIT"
+[ -z "$(git -C "$SRC" status --porcelain)" ] || die "ufsd working tree is not clean"
 docker image inspect "$IMAGE_TAG" >/dev/null 2>&1 || die "no image $IMAGE_TAG: run 'sh scripts/build.sh toolchain' first"
 hostpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 
@@ -32,10 +48,21 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
     -v "$(hostpath "$ROOT"):/ose" -w /ose "$IMAGE_TAG" sh -euc '
         o=artifacts/evidence/ose-101/build
         s=src/omvs
+        u=artifacts/cache/src/ufsd
         lib="$s/omvsterm.c $s/omvsauth.c"
-        shell="$s/omvs.c $s/omvsline.c $s/omvsreg.c $s/omvsexec.c $lib"
-        cc370 -O1 -Wall -o $o/OMVS $shell -flinker-output=iebcopy > $o/omvs.log 2>&1
-        cc370 -O1 -Wall -DOMVS_TEST_HOOKS -o $o/OMVST $shell \
+        inc="-I src/libose/include -I src/libose -I $u/include -I $s"
+        own="$s/omvs.c $s/omvsline.c $s/omvsreg.c $s/omvsexec.c $s/omvsargs.c $s/omvsenv.c $s/omvscmd.c $lib"
+        fs="src/libose/osefs.c src/libose/osemap.c src/libose/osestub.c"
+        # warnings: the OSE sources alone, both builds; none allowed
+        for f in $own $fs; do
+            cc370 -O1 -Wall $inc -c -o /tmp/w.o $f >> $o/wall.log 2>&1
+            cc370 -O1 -Wall -DOMVS_TEST_HOOKS $inc -c -o /tmp/w.o $f >> $o/wall.log 2>&1
+        done
+        for f in tests/guest/omvs/omvsth.c tests/guest/omvs/envt.c src/cmds/oseenv.c src/cmds/oseenvw.c; do
+            cc370 -O1 -Wall -DOMVS_TEST_HOOKS $inc -I src/cmds -c -o /tmp/w.o $f >> $o/wall.log 2>&1
+        done
+        cc370 -O1 $inc -o $o/OMVS $own $fs $u/client/libufs.c -flinker-output=iebcopy > $o/omvs.log 2>&1
+        cc370 -O1 -DOMVS_TEST_HOOKS $inc -o $o/OMVST $own $fs tests/guest/omvs/omvsth.c $u/client/libufs.c \
             -flinker-output=iebcopy > $o/omvst.log 2>&1
         cc370 -O1 -o $o/OSEJSCB $s/osejscb.c $lib -flinker-output=iebcopy > $o/osejscb.log 2>&1
         # OSE-103: the registered external commands (HELLO from OSE-004,
@@ -43,12 +70,17 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         cc370 -O1 -o $o/HELLO src/utils/hello/hello.c -flinker-output=iebcopy > $o/hello.log 2>&1
         cc370 -O1 -I $s -o $o/ABENDT tests/guest/omvs/abendt.c $s/omvsterm.c \
             -flinker-output=iebcopy > $o/abendt.log 2>&1
+        # OSE-104: the test command ENVT, with the command-side environment import
+        cc370 -O1 -I $s -I src/cmds -o $o/ENVT tests/guest/omvs/envt.c src/cmds/oseenv.c src/cmds/oseenvw.c \
+            $s/omvsterm.c -flinker-output=iebcopy > $o/envt.log 2>&1
         ld370 --pack $o/OMVS.iebcopy $o/OMVST.iebcopy $o/OSEJSCB.iebcopy $o/HELLO.iebcopy \
-            $o/ABENDT.iebcopy -o $o/OSELOAD -xmit > $o/pack.log 2>&1
+            $o/ABENDT.iebcopy $o/ENVT.iebcopy -o $o/OSELOAD -xmit > $o/pack.log 2>&1
         # assembler listing of the terminal adapter, for review of the SVC 93/96 code
         cc370 -O1 -S -o $o/omvsterm.s $s/omvsterm.c
         as370 -a=$o/omvsterm.lst -o $o/omvsterm.o $o/omvsterm.s > $o/as370.log 2>&1
-        sha256sum $o/OMVS $o/OMVST $o/OSEJSCB $o/HELLO $o/ABENDT $o/OSELOAD.xmit > $o/sha256.txt
-        for m in OMVS OMVST OSEJSCB HELLO ABENDT; do file370 -v $o/$m > $o/file370-$m.txt; done
+        sha256sum $o/OMVS $o/OMVST $o/OSEJSCB $o/HELLO $o/ABENDT $o/ENVT $o/OSELOAD.xmit > $o/sha256.txt
+        for m in OMVS OMVST OSEJSCB HELLO ABENDT ENVT; do file370 -v $o/$m > $o/file370-$m.txt; done
     ' || { cat "$OUT"/*.log >&2 2>/dev/null; die "build failed (see $OUT/*.log)"; }
+if [ -s "$OUT/wall.log" ]; then cat "$OUT/wall.log" >&2; die "warnings in the OSE sources (see $OUT/wall.log)"; fi
+echo "ufsd $UFSD_COMMIT" >> "$OUT/sha256.txt"
 cat "$OUT/sha256.txt"

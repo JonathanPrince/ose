@@ -27,10 +27,16 @@
 static int held;
 #ifdef OMVS_TEST_HOOKS
 static int skip_clear;          /* _clearfail: simulate a refused clear */
+static int fail_begin;          /* _termauthfail: the next begin is refused */
 
 void ahook_noclear(void)
 {
     skip_clear = 1;
+}
+
+void ahook_refuse(void)
+{
+    fail_begin = 1;
 }
 #endif
 
@@ -78,6 +84,12 @@ static void svc244(int on)
 
 int auth_begin(void)
 {
+#ifdef OMVS_TEST_HOOKS
+    if (fail_begin) {           /* as if RAKF refused it: no SVC issued */
+        fail_begin = 0;
+        return 1;
+    }
+#endif
     svc244(1);
     if (auth_testauth() == 0) {
         held = 1;

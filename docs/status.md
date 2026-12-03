@@ -59,7 +59,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
-| OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | READY (OSE-102 and OSE-103 merged; built-ins decided 2026-12-02, on the task branch) | standard | — |
+| OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | IMPLEMENTED (r1: R104-1 reworked, guest 61/61; focused re-review next, then the human) | standard → independent review | coordinator |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | BACKLOG (after OSE-101..104 verified) | standard | — |
 
 ## Decisions needed from the human
@@ -805,3 +805,27 @@ The retained author volume and reviewer volume were removed under separate lease
 ## OSE-103 merged — 2026-12-02
 
 `task/OSE-103-external-command-registry` (with reviews r1, r2 and r3, and the human's merge clearance) merged to `main` as `916fdcf`. The conflicts in this file and `tasks/usage.jsonl` were both sides' appended entries; both were kept, OSE-102's first. Host suite on the merge: 283 OK. The branch also carried the OSE-104 card's environment acceptance 4 and the design question about the file commands. The human's answer (built-ins; access by filesystem permissions on the objects) is on `task/OSE-104-basic-commands` (`1094970`) and reaches `main` with that card. OSE-104 is READY.
+
+## OSE-104 implementation — 2026-12-02
+
+Built-ins on `task/OSE-104-basic-commands`: `echo`, `pwd`, `cd`, `ls`, `cat`, `cp`, `mkdir`, `rm`, with `export` and `unset` for acceptance 4.
+- **Files:** the file built-ins run inside the shell's SVC 244 window on the OSE-102 layer; no access check of their own (human decision). Without the grant: refused.
+- **Environment:** a fresh block per external command, word 2 of the R1 list; `ose_envimport()` copies it into the command's environment. ENVT read it and could not change the shell's variables.
+- **Guest run `20261202T205730Z-1773`** on `ose-g104-b`: 58/58 required checks, clean shutdown; `cp` of 70,000 bytes with every byte value: same sha256 both sides. Run 1 failed on harness errors only (fixed). Host suite: 297 OK, none skipped, 323 s.
+
+For the human: confirm `export`/`unset` as the way the shell sets variables. Independent review next. Nothing merged or pushed.
+
+## OSE-104 independent review r1 — 2026-12-02
+
+Reviewed `2510846..d8160c3` on `review/OSE-104-r1`: **changes requested, R104-1/P2**. The built-in authorization window and environment ABI match the implementation claims, the production OMVS contains no test markers, and an independent fresh leased guest run (`20261202T215445Z-644`) passed all 58 required checks with a clean shutdown. Full host suite: 297 OK; repository/range checks passed. `fs_close()` nevertheless ignores failure to obtain authorization and an ABEND from `ose_fs_term()`, does not prove `ose_fs_active()==0`, and then permits normal return to READY. Make active-session termination fail closed and cover both failure paths. Author and reviewer volumes are stopped and retained for re-review. No merge or push; human review remains required after technical closure.
+
+## OSE-104 r1 rework — 2026-12-02
+
+R104-1 closed by the author, pending re-review. The shell returns to READY normally only if its UFSD session is proven closed: the close ran without ABEND under authorization the shell obtained, and the layer holds no session afterwards. Otherwise it reports why, clears authorization, cancels the attention exit, and ends with U3905, telling the user to LOGOFF.
+- libufs 1.5.2 ignores UFSD's answer to the close, so the guest run checks UFSD's own session count (`F UFSD,SESSIONS`): back to 0 after a normal exit; one more session left after each failure case (refused authorization; ABEND in the close).
+- Guest run `20261202T221330Z-467` on `ose-g104-c`: 61/61 required checks, clean shutdown. Host suite 299 OK.
+- For the human: `export`/`unset` (still open); possibly an upstream request for a libufs close that reports UFSD's answer. Nothing merged or pushed.
+
+## OSE-104 independent review r2 — 2026-12-03
+
+Focused `9f3b629..ff98485` on `review/OSE-104-r2`: **VERIFIED; R104-1 closed for the single-user lab boundary.** The close now proves local inactivity or fails after clearing authorization and cancelling the attention exit; neither hostile path can return normally to READY. Independent fresh leased guest run `20261203T080837Z-787` on `ose-review-104-r2` passed 61/61 required checks and clean shutdown, with UFSD counts 0/0/1/2 and 0 after pruning the two intentional leaks. Rebuilt hashes match the author; focused host tests 41 OK, full host suite 299 OK, repository/range checks pass, and 0 of 256 run files contains either password value. All four stopped review/author volumes were retained. No merge or push; human authorization review remains required.

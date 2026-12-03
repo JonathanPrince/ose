@@ -91,15 +91,17 @@ static void t_table(void)
     }
     CHECK(reg_entry(n, 0) == 0 && reg_entry(-1, 0) == 0, "out of range");
 #ifdef OMVS_TEST_HOOKS
-    CHECK(n == 4, "OMVST has %d entries", n);
+    CHECK(n == 5, "OMVST has %d entries", n);
     is("osejscb", "OSEJSCB");
     is("abendt", "ABENDT");
     is("br14", "IEFBR14");
+    is("envt", "ENVT");             /* OSE-104 acceptance 4 */
 #else
     CHECK(n == 1, "OMVS has %d entries", n);
     is("osejscb", 0);
     is("abendt", 0);
     is("br14", 0);
+    is("envt", 0);
 #endif
 }
 

@@ -30,6 +30,18 @@ guest_run) in the MVSCE/ directory of a leased, disposable DASD volume. One IPL:
   4b        OSE-103: batch job OSEX103U as MVSCE02 tries to replace OMVS and
             HELLO in the OSE library; RAKF must refuse both (S913)
   session F TSO as MVSCE01: OMVS hello still works (nothing was replaced)
+  UFSD      OSE-104: S UFSD (the baseline's UFS, /tmp read-write)
+  session G OSE-104, TSO as MVSCE01: every built-in with its exact output
+            and exit status (_rc), success and error paths; cp of a binary
+            file (sha256 of both sides); export, and ENVT reading the
+            variables through getenv() and failing to change them; JSCBAUTH
+            clear at READY. UFSD's own session count (F UFSD,SESSIONS) is
+            back at its start value after exit. Review R104-1: the session
+            close refused authorization (_termauthfail) or ABENDing
+            (_termabend) must not return to READY normally (U3905), with
+            JSCBAUTH clear, and UFSD shows the session still open. After
+            LOGOFF, F UFSD,SESSIONS PRUNE (recorded), then P UFSD.
+  (session B also checks that a file built-in is refused without the grant)
   shutdown  clean, as OSE-003 requires
 
 The scenario is the OSE-101 card's acceptance 1, 2, 2a and 3; omvscheck.REQUIRED
@@ -322,6 +334,10 @@ def session_user(s: Tso, dsn, checks, data):
     data["u_probe_baseline"] = p
     scr = call(s, dsn, "OMVS", "u-omvs-start", PROMPT)
     checks["mvsce02_refused_message"] = "file access refused" in scr and "no SVC 244 grant" in scr
+    # OSE-104: a file built-in needs the grant; without it the shell says so
+    # and never calls the file layer
+    scr = shell_cmd(s, "ls /", "u-ls", r"ls: file access refused")
+    checks["c_no_grant_refused"] = " ls: file access refused: this user has no SVC 244 grant" in scr
     scr = shell_cmd(s, "exit", "u-omvs-exit", READY)
     no_abend = not re.search(r"ABEND|IKJ56641I", scr)
     call(s, dsn, "OMVST", "u-hooks-start", PROMPT)
@@ -527,6 +543,218 @@ def update_attempt(smoke, h, mvsce, user, pw, dsn, data, checks):
     checks["x_mvsce02_update_refused"] = (not any(c == "0000" for _, c in rcs) and len(refused) == 2)
 
 
+# ------------------------------------------------------------------ OSE-104
+UFSD_READY = r"UFSD001I UFSD .* READY"
+UFSD_DOWN = r"UFSD099I UFSD SHUTDOWN COMPLETE"
+D104 = "/tmp/t4"
+BIN_SIZE = 70000
+
+
+def cmd_lines(s: Tso, cmd, label, timeout=60):
+    """Type one shell command; return its output lines (the leading blank of
+    TPUT lines removed) between the typed line and the next prompt, or None.
+    Screens that end in *** are collected and continued."""
+    for _ in range(3):
+        if not re.search(MORE, s.t.screen(), re.M):
+            break
+        s.t.do("Enter()")
+        time.sleep(2)
+    s.send(cmd.replace('"', '\\"'))        # s3270 String("..."): quote the quotes
+    pages = []
+    end = time.time() + timeout
+    while time.time() < end:
+        time.sleep(1)
+        s.t.do("Wait(3,Output)")
+        lines = [l.rstrip() for l in s.t.screen().split("\n")]
+        while lines and not lines[-1]:
+            lines.pop()
+        if lines and re.search(MORE, lines[-1]):
+            pages.append(lines[:-1])
+            s.t.do("Enter()")
+            continue
+        seen = [l for p in pages for l in p] + lines
+        # the typed line; after a *** page TSO shows it again with a leading blank
+        idx = [i for i, l in enumerate(seen) if l in (cmd, " " + cmd)]
+        if idx and len(seen) > idx[-1] + 1 and seen[-1].strip() == "$":
+            s.snap(label)
+            time.sleep(0.5)
+            return [l[1:] if l.startswith(" ") else l for l in seen[idx[-1] + 1:-1]]
+    s.snap(label + "-timeout")
+    return None
+
+
+def run_rc(s: Tso, cmd, label):
+    """The command's output lines and its exit status (OMVST _rc)."""
+    out = cmd_lines(s, cmd, label)
+    rc_out = cmd_lines(s, "_rc", label + "-rc")
+    m = re.fullmatch(r"OMVST RC=(-?\d+)", rc_out[-1]) if rc_out else None
+    return out, (int(m.group(1)) if m else None)
+
+
+def console_new(h, pattern, timeout, after):
+    """The first console line after index `after` that matches; Herc.wait
+    would also match lines seen before (an earlier SESSIONS answer)."""
+    rx = re.compile(pattern)
+    end = time.time() + timeout
+    while True:
+        for l in h.console[after:]:
+            if rx.search(l):
+                return l
+        if time.time() >= end:
+            raise TimeoutError(f"no {pattern!r} on the console within {timeout}s")
+        h._poll()
+        time.sleep(1)
+
+
+def ufsd_sessions(h, data, label):
+    """UFSD's own count of active sessions (UFSD050I), or None."""
+    mark = len(h.console)
+    h.send("/F UFSD,SESSIONS")
+    try:
+        line = console_new(h, r"UFSD050I ACTIVE SESSIONS: (\d+)", 60, mark)
+    except TimeoutError:
+        data.setdefault("ufsd_sessions", {})[label] = None
+        return None
+    n = int(re.search(r"UFSD050I ACTIVE SESSIONS: (\d+)", line).group(1))
+    data.setdefault("ufsd_sessions", {})[label] = n
+    return n
+
+
+def session_cmds(s: Tso, dsn, checks, data):
+    """OSE-104 acceptance 1, 2 and 4 in OMVST, with UFSD up."""
+    n0 = ufsd_sessions(s.herc, data, "g-before")
+    call(s, dsn, "OMVST", "g-start", PROMPT)
+    steps = data["g_steps"] = []
+
+    def step(cmd, label, want_out, want_rc):
+        out, rc = run_rc(s, cmd, label)
+        good = out == want_out and rc == want_rc
+        steps.append({"cmd": cmd, "out": out, "rc": rc, "ok": good})
+        if not good:
+            print(f"step {label}: {cmd!r} -> {out} rc {rc}; want {want_out} rc {want_rc}")
+        return good
+
+    def all_of(results):
+        return all(results)                 # every step ran; none short-circuited
+
+    D = D104
+    checks["c_pwd"] = all_of([step("pwd", "pwd", ["/"], 0),
+                              step("pwd x", "pwd-args", ["pwd: too many arguments"], 1)])
+    checks["c_mkdir"] = all_of([
+        step(f"mkdir {D}", "mkdir", [], 0),
+        step(f"mkdir {D}", "mkdir-exists", [f"mkdir: cannot create directory '{D}': File exists"], 1),
+        step("mkdir", "mkdir-none", ["mkdir: missing operand"], 1),
+        step("mkdir /tmp/no/x", "mkdir-noparent",
+             ["mkdir: cannot create directory '/tmp/no/x': No such file or directory"], 1)])
+    checks["c_cd"] = all_of([
+        step(f"cd {D}", "cd", [], 0),
+        step("pwd", "pwd-after-cd", [D], 0),
+        step("cd /nope", "cd-missing", ["cd: /nope: No such file or directory"], 1),
+        step("cd a b", "cd-args", ["cd: too many arguments"], 1),
+        step("pwd", "pwd-unchanged", [D], 0)])
+    made = step("_mkfile f1 3", "mkfile", ["OMVST MKFILE f1 LINES=3"], 0)
+    checks["c_cat"] = made and all_of([
+        step("cat f1", "cat", ["line 1", "line 2", "line 3"], 0),
+        step("cat nofile", "cat-missing", ["cat: nofile: No such file or directory"], 1),
+        step("cat", "cat-none", ["cat: reading the terminal is not supported; name a file"], 1),
+        step(f"cat {D}", "cat-dir", [f"cat: {D}: Is a directory"], 1)])
+    checks["c_ls"] = all_of([
+        step("ls", "ls", ["f1"], 0),
+        step("ls -a", "ls-a", [".", "..", "f1"], 0),
+        step("ls nofile", "ls-missing", ["ls: cannot access 'nofile': No such file or directory"], 2),
+        step("ls -l", "ls-opt", ["ls: invalid option -- 'l'"], 2)])
+
+    # acceptance 2: every byte value through cp, compared by sha256
+    want = hashlib.sha256(bytes(i & 0xFF for i in range(BIN_SIZE))).hexdigest()
+    data["g_bin_sha256"] = want
+    made = step(f"_mkbin b1 {BIN_SIZE}", "mkbin", [f"OMVST MKBIN b1 BYTES={BIN_SIZE}"], 0)
+    copied = step("cp b1 b2", "cp", [], 0)
+    sha1 = step("_sha b1", "sha-b1", [f"OMVST SHA b1 BYTES={BIN_SIZE}", f"OMVST H={want}"], 0)
+    sha2 = step("_sha b2", "sha-b2", [f"OMVST SHA b2 BYTES={BIN_SIZE}", f"OMVST H={want}"], 0)
+    checks["c_cp_binary"] = made and copied and sha1 and sha2
+    checks["c_cp"] = copied and all_of([
+        step("cp nofile x", "cp-missing", ["cp: cannot stat 'nofile': No such file or directory"], 1),
+        step("cp b1", "cp-one", ["cp: missing destination file operand after 'b1'"], 1),
+        step("cp b1 b1", "cp-same", ["cp: 'b1' and 'b1' are the same file"], 1),
+        step(f"cp {D} x", "cp-dir", [f"cp: -r not specified; omitting directory '{D}'"], 1),
+        step("mkdir d", "mkdir-d", [], 0),
+        step("cp f1 d", "cp-todir", [], 0),
+        step("ls d", "ls-d", ["f1"], 0),
+        step("cat d/f1", "cat-copy", ["line 1", "line 2", "line 3"], 0),
+        step("cp f1 b1 x", "cp-notdir", ["cp: target 'x' is not a directory"], 1)])
+    checks["c_rm"] = all_of([
+        step("rm b2", "rm", [], 0),
+        step("ls", "ls-after-rm", ["b1", "d", "f1"], 0),
+        step("rm b2", "rm-missing", ["rm: cannot remove 'b2': No such file or directory"], 1),
+        step("rm d", "rm-dir", ["rm: cannot remove 'd': Is a directory"], 1),
+        step("rm", "rm-none", ["rm: missing operand"], 1)])
+    echo_ok = all_of([step("echo hello   world", "echo", ["hello world"], 0),
+                      step("echo 'a  b' \"c\"", "echo-quoted", ["a  b c"], 0)])
+    cmd_lines(s, "_putfail", "putfail")     # the next built-in line fails
+    checks["c_echo"] = echo_ok and step("echo x", "echo-fail", ["echo: write error (TPUT rc=8)"], 1)
+
+    # acceptance 4: the shell's variables reach a command; it cannot change them
+    seta = all_of([step("export OSE104A=alpha", "export", [], 0),
+                   step("export OSE104B='two words'", "export-quoted", [], 0),
+                   step("export 9x=1", "export-bad", ["export: '9x=1': not a valid identifier"], 1)])
+    seen = step("envt OSE104A OSE104B NOPE", "envt",
+                ["ENVT IMPORTED 2", "ENVT OSE104A=alpha", "ENVT OSE104B=two words", "ENVT NOPE UNSET",
+                 "ENVT CHANGED 2", "omvs: envt: exit status 2"], 2)
+    unchanged = step("export", "export-list", ["export OSE104A='alpha'", "export OSE104B='two words'"], 0)
+    gone = all_of([step("unset OSE104B", "unset", [], 0),
+                   step("envt OSE104A OSE104B", "envt-unset",
+                        ["ENVT IMPORTED 1", "ENVT OSE104A=alpha", "ENVT OSE104B UNSET", "ENVT CHANGED 1",
+                         "omvs: envt: exit status 1"], 1)])
+    checks["c_env_visible"] = seta and seen and gone
+    checks["c_env_not_changed"] = seen and unchanged
+
+    scr = shell_cmd(s, "exit", "g-exit", READY)
+    p = probe(s, dsn, "g-after")
+    data["g_probe_at_ready"] = p
+    checks["c_jscbauth_clear_at_ready"] = p is not None and p[0] == 0 and oc.exit_codes(scr)[-1:] == [0]
+    n = ufsd_sessions(s.herc, data, "g-after-exit")
+    checks["c_fs_closed_at_exit"] = n0 is not None and n == n0
+
+    # review R104-1: a session close that is refused or ABENDs ends the shell
+    # without a normal return to READY; UFSD shows the session still open
+    left = 0
+    for hook, label, why in (("_termauthfail", "termauthfail", oc.FS_AUTH_REFUSED),
+                             ("_termabend", "termabend", oc.FS_CLOSE_ABEND)):
+        call(s, dsn, "OMVST", f"{label}-start", PROMPT)
+        _out, rc = run_rc(s, "ls /", f"{label}-ls")         # opens the session
+        hooked = cmd_lines(s, hook, label) or []
+        scr = shell_cmd(s, "exit", f"{label}-exit", READY, timeout=90)
+        data[f"{label}_screen_lines"] = [l.strip() for l in scr.split("\n") if re.search(r"omvs:|OMVST|ABEND", l)]
+        p = probe(s, dsn, f"after-{label}")
+        data[f"probe_after_{label}"] = p
+        n = ufsd_sessions(s.herc, data, f"after-{label}")
+        left += 1
+        checks[f"c_fs_{label}_caught"] = (rc == 0 and hooked[-1:] == [f"OMVST TERMHOOK {1 if left == 1 else 2}"]
+                                         and why in scr and oc.fs_fatal_ok(scr)
+                                         and p is not None and p[0] == 0
+                                         and n0 is not None and n == n0 + left)
+
+
+def ufsd_start(h, checks, data):
+    h.send("/S UFSD")
+    line = h.wait(UFSD_READY + r"|UFSD0\d\dE", 240)
+    data["ufsd_start"] = line
+    checks["c_ufsd_up"] = re.search(UFSD_READY, line) is not None
+
+
+def ufsd_stop(h, data):
+    # sessions left by session G's R104-1 cases; its TSO session has ended
+    mark = len(h.console)
+    h.send("/F UFSD,SESSIONS PRUNE")
+    try:
+        data["ufsd_prune"] = console_new(h, r"UFSD053I|UFSD021E", 60, mark)
+    except TimeoutError as e:
+        data["ufsd_prune"] = str(e)
+    ufsd_sessions(h, data, "after-prune")
+    h.send("/P UFSD")
+    data["ufsd_stop"] = h.wait(UFSD_DOWN, 180)
+
+
 def session_verify(s: Tso, dsn, checks, data):
     """4b: after the refused update the registry and the module are unchanged."""
     call(s, dsn, "OMVS", "v-omvs-start", PROMPT)
@@ -569,19 +797,28 @@ def main():
                                        "CLEANUP": "0000"}, result)
         members = hello.members_listed(text, dsn)
         data["members"] = members
-        checks["deploy"] = good and {"OMVS", "OMVST", "OSEJSCB", "HELLO", "ABENDT"} <= set(members)
+        checks["deploy"] = good and {"OMVS", "OMVST", "OSEJSCB", "HELLO", "ABENDT", "ENVT"} <= set(members)
         print(f"deploy: members {members}")
         if checks["deploy"]:
             mark = len(h.console)
             for tag, (u, p), fn in (("a", (au, ap), session_admin), ("c", (au, ap), session_relogon),
                                     ("b", (user, pw), session_user), ("e", (au, ap), session_ext),
-                                    ("4b", (None, None), None), ("f", (au, ap), session_verify)):
-                if fn is None:          # OSE-103 4b: a batch job as MVSCE02, between TSO sessions
+                                    ("4b", (None, None), None), ("f", (au, ap), session_verify),
+                                    ("ufsd-start", (None, None), None), ("g", (au, ap), session_cmds),
+                                    ("ufsd-stop", (None, None), None)):
+                if fn is None:          # operator and batch steps between TSO sessions
                     try:
-                        update_attempt(smoke, h, args.mvsce, user, pw, dsn, data, checks)
+                        if tag == "4b":     # OSE-103 4b: a batch job as MVSCE02
+                            update_attempt(smoke, h, args.mvsce, user, pw, dsn, data, checks)
+                        elif tag == "ufsd-start":
+                            ufsd_start(h, checks, data)
+                        else:
+                            ufsd_stop(h, data)
                     except Exception as e:  # noqa: BLE001
-                        data["update_attempt_error"] = str(e)
-                        print(f"update attempt: ERROR {e}", file=sys.stderr)
+                        data[f"{tag}_error"] = str(e)
+                        print(f"{tag}: ERROR {e}", file=sys.stderr)
+                    continue
+                if tag == "g" and not checks.get("c_ufsd_up"):
                     continue
                 s = Tso(tso, ev, tag, secrets)
                 s.herc = h

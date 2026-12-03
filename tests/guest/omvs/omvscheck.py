@@ -14,6 +14,10 @@ NOSTAX = re.compile(r"omvs: attention exit could not be set \(STAX rc=(\d+)\) - 
 SECURITY = "omvs: SECURITY: JSCBAUTH is still set after the SVC 244 clear."
 STAX_FAIL = re.compile(r"omvs: the attention exit was not cancelled \(STAX rc=(\d+)\)")
 NOT_NORMAL = "omvs: not returning to READY normally. LOGOFF now"
+# review R104-1: the UFSD session was not proven closed
+FS_LEFT = "omvs: the UFSD session of this shell may still be open in UFSD."
+FS_AUTH_REFUSED = "omvs: the UFSD session could not be closed: authorization was refused"
+FS_CLOSE_ABEND = "omvs: the UFSD session close ended by ABEND U3906"
 CLEARED = "omvs: authorization cleared (JSCBAUTH checked)"
 EXIT_LINE = re.compile(r"omvs: exit (\d+)")
 RECOVERED = re.compile(r"omvs: recovered from ABEND S([0-9A-F]{3}) U(\d{4})")
@@ -60,6 +64,14 @@ def fatal_end_ok(screen: str, auth_set: bool, stax_rc=None) -> bool:
         return False
     m = STAX_FAIL.search(screen)
     return (m is not None and int(m.group(1)) == stax_rc) if stax_rc is not None else m is None
+
+
+def fs_fatal_ok(screen: str) -> bool:
+    """The end for a UFSD session not proven closed (R104-1): its messages,
+    no normal exit line, no SECURITY line, and JSCBAUTH clear in FATAL."""
+    st = states(screen).get("FATAL")
+    return (st is not None and st[0] == 0 and FS_LEFT in screen and NOT_NORMAL in screen
+            and not exit_codes(screen) and SECURITY not in screen and STAX_FAIL.search(screen) is None)
 
 
 def states(screen: str) -> dict:
@@ -124,6 +136,24 @@ REQUIRED = {
     "x_unloaded_after_run": "R103-1",
     "x_loaded_copy_refused": "R103-1",
     "x_load_bound_to_entry": "R103-1",
+    # OSE-104
+    "c_no_grant_refused": "104-1",
+    "c_ufsd_up": "104-setup",
+    "c_pwd": "104-1",
+    "c_mkdir": "104-1",
+    "c_cd": "104-1",
+    "c_cat": "104-1",
+    "c_ls": "104-1",
+    "c_cp": "104-1",
+    "c_cp_binary": "104-2",
+    "c_rm": "104-1",
+    "c_echo": "104-1",
+    "c_env_visible": "104-4",
+    "c_env_not_changed": "104-4",
+    "c_jscbauth_clear_at_ready": "104-1",
+    "c_fs_closed_at_exit": "R104-1",
+    "c_fs_termauthfail_caught": "R104-1",
+    "c_fs_termabend_caught": "R104-1",
     "x_mvsce02_update_refused": "103-4b",
     "x_registry_unchanged_after_attempt": "103-4b",
     "shutdown_clean": "setup",

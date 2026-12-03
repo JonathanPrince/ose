@@ -54,8 +54,10 @@
 **
 ** Arguments reach the module as an EXEC-style PARM: R1 -> A(X'80' + parm),
 ** parm = halfword length + text (the rest of the command line, at most 100
-** characters, as for a batch PARM; omvs.c refuses longer). No environment is
-** passed: the shell has none yet (human decision 2026-12-02: OSE-104).
+** characters, as for a batch PARM; omvs.c refuses longer). The environment:
+** omvs.c gives ext_run() an environment block, which goes in as word 2 of
+** the list, with the X'80' end mark (OSE-104 acceptance 4,
+** src/cmds/oseenv.h); word 1 then has no end mark.
 **
 ** Authorization: the caller (omvs.c) clears JSCBAUTH and checks it before
 ** every command and again after it (card acceptance 6).
@@ -79,7 +81,7 @@ typedef struct {
 } CALLREQ;
 
 static PARM     g_parm;
-static unsigned g_plist[1];
+static unsigned g_plist[2];
 
 #define A24(x) ((unsigned)(x) & 0x00FFFFFFU)
 
@@ -236,7 +238,7 @@ static int do_call(CALLREQ *r)
     return 0;
 }
 
-int ext_run(const char *member, void *dcb, const char *args, EXTRES *res)
+int ext_run(const char *member, void *dcb, const char *args, const void *env, EXTRES *res)
 {
     CALLREQ r;
     CDE *c;
@@ -267,7 +269,12 @@ int ext_run(const char *member, void *dcb, const char *args, EXTRES *res)
         n = EXT_PARM_MAX;
     memcpy(g_parm.text, args, n);
     g_parm.len = (unsigned short)n;
-    g_plist[0] = (unsigned)&g_parm | 0x80000000U;
+    if (env) {                          /* OSE-104: word 2 is the environment */
+        g_plist[0] = (unsigned)&g_parm;
+        g_plist[1] = (unsigned)env | 0x80000000U;
+    } else {
+        g_plist[0] = (unsigned)&g_parm | 0x80000000U;
+    }
     r.epa = epa;
     r.plist = g_plist;
     r.rc = -1;

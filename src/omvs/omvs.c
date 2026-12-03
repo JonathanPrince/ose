@@ -2,12 +2,21 @@
 **
 ** CALLed from TSO. Shows a prompt, reads lines with TGET, runs the built-in
 ** `exit [n]`, and returns to READY cleanly, also after attention or an
-** ABEND inside the shell. Any other command word is an external command
-** (OSE-103): only a module named in the compiled-in registry (omvsreg.c),
-** run only as a copy the shell itself fetched from the library OMVS was
-** CALLed from (omvsexec.c), never while JSCBAUTH is set. No file access yet (OSE-102/104): at start it only checks whether this user can obtain
-** SVC 244 authorization, which libufs needs (ADR 0009 decision 2), and says
-** so. It is not a multi-user or a secure system, and says that too.
+** ABEND inside the shell. The built-ins of OSE-104 (omvscmd.c: echo, pwd,
+** cd, ls, cat, cp, mkdir, rm, export, unset) run in the shell; those that
+** use files run inside the SVC 244 window (run_builtin), since libufs needs
+** an authorized caller (ADR 0009 decision 2). Any other command word is an
+** external command (OSE-103): only a module named in the compiled-in
+** registry (omvsreg.c), run only as a copy the shell itself fetched from
+** the library OMVS was CALLed from (omvsexec.c), never while JSCBAUTH is
+** set, with the shell's variables as an environment block (OSE-104). At
+** start the shell checks whether this user can obtain SVC 244 authorization
+** and says so. It is not a multi-user or a secure system, and says that too.
+**
+** Exit status of the last command (shown by the test build's _rc): a
+** built-in's own; an external command's return code; 127 command not
+** found; 126 found but not run (refused, not loaded, arguments too long);
+** 134 ended by an ABEND.
 **
 ** Authorization lifetime: see omvsauth.c. Every way out of main() passes
 ** finish() first, except the deliberate unrecovered ABEND of the test
@@ -40,6 +49,11 @@
 **   _preload M LOAD M from the OSE library and keep it loaded, so that
 **              the next command M must be refused (review R103-1)
 **   _unload M  DELETE M
+**   _rc        the exit status of the last command (OSE-104)
+**   _putfail   the next terminal line of a built-in fails, as if TPUT had
+**              returned 8 (echo's write error, OSE-104)
+**   _mkfile, _mkbin, _sha  make a text or binary file, or print a file's
+**              sha256 (tests/guest/omvs/omvsth.c; OSE-104 inputs)
 **   _swap A B  the next command for module A runs with A's directory entry
 **              carrying B's TTR and user data (review R103-1 round r2: shows
 **              that LOAD DE= fetches what the entry points at, not the name)
@@ -48,13 +62,20 @@
 **   _staxfail  leave the shell with the STAX cancel skipped and reported as
 **              failed (RC 99), the exit still queued; finish() must catch
 **              it (U3904); the test then presses PA1 at READY
+**   _termauthfail  at the end of the shell, the authorization for closing
+**              the UFSD session is refused (review R104-1); the shell must
+**              not return to READY normally (U3905)
+**   _termabend at the end of the shell, the session close ABENDs U3906
+**              before it reaches UFSD (review R104-1); the same end, U3905
 ** The OMVS build treats `_` lines as unknown commands.
 */
 #include <stdio.h>
 #include <string.h>
 #include <mvs/link.h>
 #include <mvs/recovery.h>
+#include <ose/fs.h>
 #include "omvs.h"
+#include "../cmds/oseenv.h"
 
 #define BANNER1 "OMVS (OSE-101 skeleton) - SINGLE-USER LAB ONLY."
 #define BANNER2 "Not a multi-user or secure system. Type exit to return to TSO."
@@ -75,6 +96,10 @@ static int      g_last_refused;     /* EXT_* of the last command, 0 if it ran */
 static int      g_last_rc;          /* module return code, -1 if it did not run */
 static int      g_last_abend;       /* try() code of the module, 0 if none */
 static unsigned g_last_load_code;   /* LOAD's completion code (0x806 ...) */
+static int      g_status;           /* exit status of the last command (OSE-104) */
+static unsigned char g_envblk[OSE_ENVBLK_MAX]; /* built for each external command */
+
+static void run_line(const char *line);
 
 static void say(const char *text)
 {
@@ -100,6 +125,8 @@ static void hook_state(const char *tag)
 }
 
 /* Returns 1 if the shell must leave (_abendx, _clearfail, _staxfail). */
+static int g_term_hook;         /* 1 _termauthfail, 2 _termabend */
+
 static int run_hook(const char *arg, SHELLCTX *ctx, int len)
 {
     char msg[OMVS_LINE_MAX + 40];
@@ -151,6 +178,15 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
     } else if (strncmp(arg, "_unload ", 8) == 0) {
         sprintf(msg, "OMVST UNLOAD %.8s RC=%d", arg + 8, __delete(arg + 8));
         term_put(msg);
+    } else if (strcmp(arg, "_termauthfail") == 0 || strcmp(arg, "_termabend") == 0) {
+        g_term_hook = strcmp(arg, "_termauthfail") == 0 ? 1 : 2;
+        sayn("OMVST TERMHOOK %d", g_term_hook, 0, 0);
+    } else if (strcmp(arg, "_rc") == 0) {
+        sayn("OMVST RC=%d", g_status, 0, 0);
+    } else if (strcmp(arg, "_putfail") == 0) {
+        cmd_test_putfail();
+    } else if (strncmp(arg, "_mk", 3) == 0 || strncmp(arg, "_sha ", 5) == 0) {
+        run_line(arg);                  /* test built-ins: omvsth.c */
     } else if (strncmp(arg, "_echo", 5) == 0) {
         sprintf(msg, "OMVST ECHO len=%d [%s]", len, arg);
         term_put(msg);
@@ -199,12 +235,15 @@ static void run_external(const char *line)
     const char *member = reg_resolve(word, 0);
     void *dcb;
     EXTRES res;
+    int envlen;
 
     if (!member) {
         sprintf(msg, "omvs: %.200s: command not found", word);
         say(msg);
+        g_status = 127;
         return;
     }
+    g_status = 126;
     if (strlen(args) > EXT_PARM_MAX) {
         sprintf(msg, "omvs: %.200s: arguments longer than %d characters", word, EXT_PARM_MAX);
         say(msg);
@@ -220,7 +259,10 @@ static void run_external(const char *line)
         say(msg);
         return;
     }
-    g_last_refused = ext_run(member, dcb, args, &res);
+    envlen = sh_env_block(g_envblk, sizeof g_envblk);   /* a fresh copy each time */
+    g_last_refused = ext_run(member, dcb, args, envlen > 0 ? g_envblk : 0, &res);
+    if (res.ran)
+        g_status = res.abend ? EXIT_ABEND : res.rc;
     if (res.ran)
         g_runs++;
     g_last_rc = res.rc;
@@ -260,6 +302,152 @@ static void run_external(const char *line)
                 word, member, res.delete_rc);
         say(msg);
     }
+}
+
+/* A built-in (OSE-104). Those that use files run inside the SVC 244
+** window: authorization is set just before and cleared just after, and a
+** clear that fails ends the shell (R101-1). try() catches an ABEND. */
+typedef struct {
+    const void *b;
+    int         argc;
+    char      **argv;
+    int         rc;
+} BREQ;
+
+static int do_builtin(BREQ *r)
+{
+    r->rc = cmd_call(r->b, r->argc, r->argv);
+    return 0;
+}
+
+static int run_builtin(const void *b, int argc, char **argv)
+{
+    char msg[120];
+    BREQ r;
+    int code, files = cmd_files(b);
+
+    if (files && auth_begin() != 0) {
+        if (auth_end())
+            fatal_end(1, attn_off());
+        sprintf(msg, "%s: file access refused: this user has no SVC 244 grant", cmd_name(b));
+        say(msg);
+        return 1;
+    }
+    r.b = b;
+    r.argc = argc;
+    r.argv = argv;
+    r.rc = 1;
+    code = try(do_builtin, &r);
+    if (files && auth_end())
+        fatal_end(1, attn_off());
+    if (code) {
+        if ((code >> 12) & 0xFFF)
+            sprintf(msg, "omvs: %s: ended by ABEND S%03X", cmd_name(b), (code >> 12) & 0xFFF);
+        else
+            sprintf(msg, "omvs: %s: ended by ABEND U%04d", cmd_name(b), code & 0xFFF);
+        say(msg);
+        return EXIT_ABEND;
+    }
+    return r.rc;
+}
+
+/* A command line: a built-in if its first word names one, else external
+** (which gets the rest of the line unsplit, as in OSE-103). */
+static void run_line(const char *line)
+{
+    char word[OMVS_LINE_MAX + 1], buf[OMVS_LINE_MAX + 1], msg[80];
+    char *argv[SH_ARGS_MAX + 1];
+    const void *b;
+    int argc;
+
+    reg_split(line, word);
+    b = cmd_find(word);
+    if (!b) {
+        run_external(line);
+        return;
+    }
+    strncpy(buf, line, OMVS_LINE_MAX);
+    buf[OMVS_LINE_MAX] = '\0';
+    argc = sh_split(buf, argv, SH_ARGS_MAX);
+    if (argc == SH_SPLIT_QUOTE || argc == SH_SPLIT_TOOMANY) {
+        if (argc == SH_SPLIT_QUOTE)
+            sprintf(msg, "omvs: %s: a quote is not closed", cmd_name(b));
+        else
+            sprintf(msg, "omvs: %s: more than %d words", cmd_name(b), SH_ARGS_MAX);
+        say(msg);
+        g_status = 2;
+        return;
+    }
+    g_status = run_builtin(b, argc, argv);
+}
+
+/* Close the UFSD session before returning to READY (review R104-1). The
+** close is a request to UFSD, so it needs authorization (osefs.c
+** ose_fs_term), which is cleared and checked here at once, as for a file
+** built-in. Returns 0 only if no session was open or the close ran to its
+** end and the layer holds no session afterwards; otherwise the caller must
+** not return to READY normally (fs_fatal). libufs 1.5.2 ufsfree() ignores
+** UFSD's answer to the close, so "closed" here means: the request was made
+** and nothing of the session is left in this shell. The guest test checks
+** UFSD's own count of sessions (F UFSD,SESSIONS). */
+static int do_term(void *unused)
+{
+    (void)unused;
+#ifdef OMVS_TEST_HOOKS
+    if (g_term_hook == 2)
+        __asm__("ABEND\t3906" : : : "0", "1", "14", "15", "memory");
+#endif
+    ose_fs_term();
+    return 0;
+}
+
+static int fs_close(void)
+{
+    char msg[120];
+    int code;
+
+    if (!ose_fs_active())
+        return 0;
+#ifdef OMVS_TEST_HOOKS
+    if (g_term_hook == 1)
+        ahook_refuse();
+#endif
+    if (auth_begin() != 0) {
+        if (auth_end())
+            fatal_end(1, attn_off());
+        say("omvs: the UFSD session could not be closed: authorization was refused");
+        return 1;
+    }
+    code = try(do_term, 0);
+    if (auth_end())
+        fatal_end(1, attn_off());
+    if (code) {
+        if ((code >> 12) & 0xFFF)
+            sprintf(msg, "omvs: the UFSD session close ended by ABEND S%03X", (code >> 12) & 0xFFF);
+        else
+            sprintf(msg, "omvs: the UFSD session close ended by ABEND U%04d", code & 0xFFF);
+        say(msg);
+    }
+    if (code || ose_fs_active()) {
+        if (ose_fs_active())
+            say("omvs: the UFSD session is still open");
+        return 1;
+    }
+    return 0;
+}
+
+/* The UFSD session was not proven closed (review R104-1). Authorization and
+** the attention exit are already proven cleared by finish(). UFSD keeps
+** the session until the TSO session ends (then F UFSD,SESSIONS PRUNE can
+** release it). Never returns. */
+static void fs_fatal(void)
+{
+    say("omvs: the UFSD session of this shell may still be open in UFSD.");
+    say("omvs: not returning to READY normally. LOGOFF now to end this TSO session.");
+#ifdef OMVS_TEST_HOOKS
+    hook_state("FATAL");
+#endif
+    __asm__("ABEND\t3905" : : : "0", "1", "14", "15", "memory");
 }
 
 static int shell(SHELLCTX *ctx)
@@ -303,7 +491,7 @@ static int shell(SHELLCTX *ctx)
             break;
 #endif
         default:
-            run_external(arg);
+            run_line(arg);
             break;
         }
     }
@@ -312,7 +500,7 @@ static int shell(SHELLCTX *ctx)
 int main(int argc, char **argv)
 {
     SHELLCTX ctx;
-    int rc, attn_rc, granted;
+    int rc, attn_rc, granted, fs_left;
 
     ctx.exit_code = 0;
     ctx.raw_abend = 0;
@@ -352,7 +540,10 @@ int main(int argc, char **argv)
         sayn("omvs: recovered from ABEND S%03X U%04d", (rc >> 12) & 0xFFF, rc & 0xFFF, 0);
         ctx.exit_code = EXIT_ABEND;
     }
+    fs_left = fs_close();
     finish();
+    if (fs_left)
+        fs_fatal();
     if (rc != 0)
         say("omvs: authorization cleared (JSCBAUTH checked)");
 
