@@ -1,5 +1,5 @@
 # OSE-104 — Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab)
-Status: VERIFIED (r2 independent review 2026-12-03; single-user lab only; human cleared it to merge 2026-12-03)
+Status: MERGED (2026-12-03, `6df521c`; r2 VERIFIED; human review done and merge cleared; single-user lab only)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-102, OSE-103
 Owner: coordinator

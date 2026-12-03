@@ -1,5 +1,5 @@
 # OSE-018 — Strategy for reusing public software (ADR 0012)
-Status: VERIFIED (2026-12-03: independent evaluation incorporated; ADR 0012 accepted by the human; merge is the human's)
+Status: MERGED (2026-12-03, `5b396a5`; ADR 0012 accepted by the human)
 Milestone: cross-cutting (applies from M1 onwards)
 Dependencies: none. It does not wait for, and does not touch, the OSE-104 review.
 Owner: coordinator

@@ -1,5 +1,5 @@
 # OSE-105 — M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab)
-Status: BACKLOG (M0b and ADRs accepted 2026-12-02; READY after OSE-101..104 are VERIFIED or MERGED)
+Status: READY (2026-12-03: OSE-101..104 merged)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-101..OSE-104
 Owner:
