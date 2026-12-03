@@ -1,7 +1,7 @@
 # 0012 — Reuse of public software before building
-Status: Proposed (2026-12-02; for independent evaluation under OSE-018, then the human)
+Status: Accepted (2026-12-03, by the project owner, after the OSE-018 independent evaluation and its eight changes)
 Date: 2026-12-02
-Deciders: project owner (human), after independent review
+Deciders: project owner (human), 2026-12-03, after independent review
 Supersedes / superseded by: —
 
 ## Context (with evidence links and confidence)
@@ -59,7 +59,7 @@ Supersedes / superseded by: —
    - Copyleft components (including GPL, LGPL and MPL) require a human decision based on their actual terms and the proposed linking and distribution model. Running a separate program does not by itself remove redistribution obligations, and the licence families are not treated as interchangeable.
    - Code with an unclear licence, or with `license_spdx: UNRESOLVED`, may be evaluated locally but not redistributed (ADR 0004).
    - OSE's own licence remains a human decision (spec §9). This ADR does not make it.
-7. **Controls,** in force once this ADR is accepted:
+7. **Controls,** in force from acceptance (2026-12-03); (a), (c) and (e) still have to be built (follow-up card):
    - **(a)** `tasks/TEMPLATE.md` gains a `## Reuse check` section with lightweight and full forms.
    - **(b)** Independent review verifies that the search fits the capability; obvious candidates were not omitted; licence evidence is from pinned primary source; rejection reasons match target constraints; viable candidates have compile/test evidence; privileged surface and patch burden were compared; and the candidate register was updated.
    - **(c)** `scripts/check_repo.py` requires the section on cards created after acceptance, for any status from IMPLEMENTED onwards. Older cards are exempt by an explicit list. This proves presence only; reviewer judgement proves substance.

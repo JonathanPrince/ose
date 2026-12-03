@@ -1,5 +1,5 @@
 # OSE-018 — Strategy for reusing public software (ADR 0012)
-Status: IMPLEMENTED (2026-12-02; proposal only, for independent evaluation and then the human; no code or control changed)
+Status: VERIFIED (2026-12-03: independent evaluation incorporated; ADR 0012 accepted by the human; merge is the human's)
 Milestone: cross-cutting (applies from M1 onwards)
 Dependencies: none. It does not wait for, and does not touch, the OSE-104 review.
 Owner: coordinator
@@ -104,3 +104,14 @@ The independent evaluation recommended **accept with changes**:
 All eight changes are incorporated on this branch. ADR 0012 remains **Proposed**; no control is in force until the human accepts it. The next action is the human decision and, if accepted, merge followed by a separate implementation card for controls 7(a)–(e). OSE-101..104 are not reopened by this proposal.
 
 Checks after incorporation: `python scripts/check_repo.py` RC 0; `git diff --check` RC 0. Documents only; no build or guest run was needed.
+
+### Human decision — 2026-12-03
+
+The project owner accepted ADR 0012 as revised on this branch (`2d3a622`, with the evaluation's eight changes). Recorded by the coordinator on the owner's word: ADR Status Accepted, ADR index, board.
+- **In force from 2026-12-03:**
+  - Every new card in scope carries the reuse check (item 3).
+  - Reviewers check its substance (control 7(b)).
+  - Copyleft code and unclear licences go to the human (control 7(d)).
+- **Not yet built:** the template section 7(a), the `check_repo` rule 7(c) and the candidate register 7(e). A follow-up card will implement them, with the explicit exempt list of cards created before 2026-12-03.
+- **Not reopened:** OSE-101..104 predate acceptance and are exempt from control 7(c). Their retrospective (item 8), including the sha256 duplication, is due before M1 closes (OSE-105).
+- **Next action:** the human merges this branch. Then a coordinator card for controls 7(a), 7(c) and 7(e).
