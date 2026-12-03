@@ -1,5 +1,5 @@
 # OSE-104 — Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab)
-Status: IMPLEMENTED (2026-12-02; single-user lab only; independent review required: runs file built-ins in the SVC 244 window)
+Status: VERIFIED (r2 independent review 2026-12-03; single-user lab only; human cleared it to merge 2026-12-03)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-102, OSE-103
 Owner: coordinator
@@ -154,3 +154,17 @@ Commit on `task/OSE-104-basic-commands`, which was fast-forwarded to the review 
 | Redaction | all 256 independent-run files scanned for both password values read inside the disposable volume; values were not printed | — | 0 matching files |
 
 The three author/reviewer volumes named in the brief (`ose-g104-b`, `ose-g104-c`, `ose-review-104-r1`) and the new `ose-review-104-r2` volume are stopped and retained for the human review; no volume was removed. ADR-0012's prospective third SHA-256 implementation and OSE-105 consolidation remain outside this focused fix and are not an R104-1 finding. No merge or push was performed.
+
+### Human decision — 2026-12-03 (merge)
+
+The r2 review (`review/OSE-104-r2`) found the work VERIFIED. The human then tried the OMVS-104 build interactively on a disposable guest (`ose-try-104`; not test evidence) and answered "all good, merge 104 and 018 and push". This records three decisions:
+- **Authorization-bearing code:** the human review is done. This covers the file built-ins' SVC 244 window (`run_builtin`) and the session close and fail-closed end (`fs_close`, `fs_fatal`, `main`).
+- **`export NAME=value` / `unset NAME`** are confirmed as the way the shell sets variables (acceptance 4).
+- **Cleared to merge.**
+
+The single-user lab limits recorded above stand.
+- The ADMIN lab user reaches every file (UFSD G-3).
+- A descriptor left open by an ABENDing built-in stays open until the session close.
+- libufs 1.5.2 does not report UFSD's answer to the session close.
+
+No upstream request was decided for the last point.
