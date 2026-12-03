@@ -36,6 +36,17 @@ Merged to main after independent review (2026-11-26):
 | Execution mechanisms/runtime feasibility and actual OSE interfaces | 008, 011, 012 | met as documented feasibility; isolation measurements remain in M2 |
 | Remaining M0 questions, UFSD/toolchain/process decisions and M1 decomposition | 010 | accepted 2026-12-02 by owner delegation after independent r2 review; ADRs 0009–0011 accepted; no security requirement waived |
 
+## M1 gate (single-user lab only) → owning tasks
+
+| Spec M1 row part | Tasks | Evidence/state |
+|---|---|---|
+| `OMVS` starts and exits cleanly | 101, 105 | OSE-101 merged; OSE-105 run `20261203T144044Z-1071` (`artifacts/evidence/ose-105/guest/runs/20261203T144044Z-1071/`): both phases pass, UFSD session count back at 0 |
+| `hello` and basic commands work | 103, 104, 105 | OSE-103/104 merged; OSE-105 phase 1 in the production OMVS |
+| Files survive an IPL | 102, 105 | OSE-105 phase 2: four files identical to phase 1 by sha256 |
+| Binary data round-trips | 102, 104, 105 | OSE-105: 70 000 bytes of every byte value, `cp`, before and after the IPL |
+| Failures reported: full disk, UFSD stopped, command ABEND | 104, 105 | OSE-105 phase 1: `No space left on device`, `I/O error`, `ended by ABEND U0042`; the shell goes on |
+| Independent repeat and human M1 decision | 105 | pending; UFSD G-6/G-15 (rated M1) not covered, human to decide |
+
 ## Task board
 
 | Task | Title | Status | Tier | Owner |
@@ -62,7 +73,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | MERGED (2026-12-03, `6df521c`; r2 VERIFIED; human review done) | standard → independent review and human | coordinator |
-| OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | READY (OSE-101..104 merged 2026-12-03) | standard | — |
+| OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | IMPLEMENTED (2026-12-03; run `20261203T144044Z-1071` both phases pass; independent repeat and human M1 decision next) | standard → high and human (M1 gate) | coordinator |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
@@ -867,3 +878,13 @@ Next:
 - **OSE-105 (M1 acceptance) is READY.**
 - A follow-up card is still to be opened for ADR 0012 controls 7(a), 7(c) and 7(e).
 - **Volumes:** `ose-g104-b`, `ose-g104-c`, `ose-review-104-r1`, `ose-review-104-r2` and `ose-try-104` are no longer needed for review and can be removed under a lease.
+
+## OSE-105 implemented — 2026-12-03
+
+- **M1 acceptance suite** (`tests/guest/m1/`; two phases around an IPL; single-user lab only).
+  - Run 1 failed on a driver timing race (the deploy listing was read too early) and was fixed.
+  - Run `20261203T144044Z-1071` passed both phases (17/17 and 9/9) with clean shutdowns. Host suite: 299 OK.
+- **ADR 0012 retrospective** is on the card. Its sha256 follow-up (pin `mvslovers/crypto370`) is the human's decision.
+- **Next:**
+  - independent repeat on a fresh volume;
+  - then the human's M1 decision, including whether UFSD G-6/G-15 must be covered first.

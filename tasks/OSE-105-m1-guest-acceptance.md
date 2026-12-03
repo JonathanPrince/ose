@@ -1,5 +1,5 @@
 # OSE-105 — M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab)
-Status: CLAIMED (2026-12-03)
+Status: IMPLEMENTED (2026-12-03; single-user lab only; independent repeat (acceptance 3) and the human's M1 decision next)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-101..OSE-104
 Owner: coordinator
@@ -57,11 +57,68 @@ Due before M1 closes. It records what would be done differently and proposes fol
 These entries belong in the candidate register `docs/research/reuse-candidates.md` once OSE-019 creates it.
 
 ## Handoff
-- Changed files / commits:
-- Commands run, RC, evidence paths:
-- Tests not run and why:
-- Decisions / ADRs:
-- Known defects / blockers:
-- Next action:
-- Usage/cost if available:
+- **Changed files / commits:**
+  - `tests/guest/m1/m1_guest.py` and `tests/guest/m1/run.sh` (new): `9b7f1fc`, `f27f88e`.
+  - This card, `docs/status.md` (M1 gate table and board row) and `tasks/usage.jsonl`.
+  - The suite reuses the OSE-101..104 harness (`tests/guest/omvs/omvs_guest.py`), the OSE-101 build (`tests/guest/omvs/build.sh`, OSELOAD unchanged) and OSE-006's UFSD ABEND pattern, all unchanged.
+- **What the suite does:** see the driver's docstring. In short:
+  - **Phase 1 (IPL 1):**
+    - deploy;
+    - OMVS start/exit, `hello` and the basic commands in the production OMVS;
+    - files kept for phase 2 under `/tmp/m1/keep` (text, a 70 000-byte file of every byte value, its `cp` copy, a subdirectory);
+    - a binary round-trip;
+    - a command ABEND (`abendt`, U0042);
+    - a full disk (`cp` of 256 KiB repeated until `/tmp` is full, then `rm` and reuse);
+    - `P UFSD` under a running shell, then a shell started while UFSD is down;
+    - `S UFSD` and the shell works again;
+    - JSCBAUTH probed at READY after every shell.
+  - **Phase 2 (IPL 2):**
+    - the kept files read back byte for byte, with the expected sha256 taken from phase 1's exported `result.json`;
+    - `cat` of the text;
+    - a new `cp` round-trip;
+    - OMVS start/exit.
+- **Commands run, RC, evidence paths:**
+  - `sh tests/guest/m1/run.sh` on `ose-g105-a` (baseline `h009-base-20261127t165549z-1614`, leased by the script):
+    - **Run 1 `20261203T142847Z-1500`: RC 1.**
+      - The deploy job ended RC 0 at every step, but the driver read the printer before the RECEIVE step's SYSTSPRT, which holds the member list, was written. So `deploy` was false and no session ran.
+      - UFSD was then never stopped, so the shutdown was not clean (`$HASP099`, `$HASP085`, `IEE334I` missing).
+      - Phase 2 found no files. That is expected: phase 1 wrote none.
+      - Fixed in `f27f88e`: the driver polls the printer for the listing, and always stops UFSD once it has been started.
+    - **Run 2 `20261203T144044Z-1071`: RC 0.** Phase 1 passed 17/17 checks (369 s); phase 2 passed 9/9 (174 s). Hercules rc 0 and a clean shutdown in both. Evidence: `artifacts/evidence/ose-105/guest/runs/20261203T144044Z-1071/` (`phase1/`, `phase2/`, `summary.txt`).
+      - Build hashes as OSE-104 r2: OMVS `bb59ed13…2953`, OMVST `5ec575b8…becb`, OSELOAD.xmit `85714951…0c43`.
+      - Hashes: `summary.txt` `f9c1ae4b0c2ff05715fe6d7f5edae3ef6f49175360aebec7314dceffec2d7ed4`; `phase1/result.json` `d72e3f8595b15451faed8850c6643d42e9c37ada5ff4cf6946275709f4e27452`; `phase2/result.json` `b61cb05160d12fe079778834029a8e56d494748ba07a9f7a56aedce2460a5d2b`.
+  - **Observed in run 2:**
+    - **Full disk:** the 7th copy failed with `cp: error writing 'f7': No space left on device`, exit 1. `f7` held 32 768 of 262 144 bytes. After `rm` a full copy fitted again with the right sha256, and the kept files were unchanged.
+    - **UFSD stopped** (`UFSD099I` after `P UFSD`, shell still running):
+      - `cat: text: I/O error` (exit 1);
+      - `ls: cannot open directory '.': I/O error` (exit 2);
+      - `echo` went on, and `exit` returned 0.
+    - **UFSD down at shell start:** `ls: cannot access '/tmp/m1/keep': I/O error` (exit 2).
+    - **UFSD restarted:** `UFSD001I … READY`; `ls` and `cat` of the kept files worked.
+    - **Command ABEND:** `abendt: ended by ABEND U0042`; then `hello 5` showed `omvs: hello: exit status 5`, and the shell went on.
+    - **After the IPL:** text 311 bytes, sha256 `d305bd08…db28`; `bin` and `bincp` 70 000 bytes, sha256 `0c6c96cc…d837`, which equals the host's own sha256 of the pattern. All four files were identical to phase 1.
+    - **UFSD session count:** 0 before and after, in both phases.
+    - No UFSD ABEND, and no ABEND line on the console at all.
+  - `python -I -m unittest discover -s tests/host`: 299 tests OK, RC 0. The suite adds no host test; see "Tests not run".
+  - `python scripts/check_repo.py`: OK. `git diff --check`: clean.
+  - **Redaction:** 188 evidence files, checked against every value in the volume's `users.conf`, values not printed.
+    - Four files (`hercules.log` and `mvslog.txt` of both phases) contain IBMUSER's four-character password string. Every match is the system high-level qualifier: 34 inside data set names and one `N1=` symbolic parameter in a started task's JCL listing.
+    - It is not a use of the credential, and the same text appears in every IPL of the baseline.
+    - No password typed by the suite (MVSCE01, MVSCE02) appears in any file.
+- **Tests not run and why:**
+  - Acceptance 3 (an independent repeat on a fresh volume) is the reviewer's.
+  - No host unit test covers the new driver's verdict logic, because `tests/host/` is outside this card's allowed files. The verdict is a required-key table checked by the guest run itself.
+  - UFSD G-6 (unmount with open handles) and G-15 (I/O failure in truncate/unlink) are rated M1 in `docs/status.md` but are outside this card's list of failure cases. They were not tested. They are recorded below for the human's M1 decision.
+- **Decisions / ADRs:**
+  - No new ADR.
+  - The reuse retrospective (ADR 0012 item 8) is above. Its sha256 follow-up (crypto370) needs the human, because it is a new pin.
+- **Known defects / blockers:**
+  - None found by this suite.
+  - **Open and known:**
+    - UFSD G-6 and G-15 (not covered);
+    - the single-user lab limits of OSE-101..104 (ADMIN reaches every file; libufs 1.5.2 does not report the close answer).
+- **Next action:**
+  - An independent review that reruns `sh tests/guest/m1/run.sh` on a fresh volume, for example `DASD_VOLUME=ose-review-105-r1`.
+  - Then the human decides M1. That decision includes whether G-6/G-15 must be covered first.
+- **Usage/cost if available:** not measured.
 ## Independent review and gate result
