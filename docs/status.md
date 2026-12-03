@@ -825,3 +825,7 @@ R104-1 closed by the author, pending re-review. The shell returns to READY norma
 - libufs 1.5.2 ignores UFSD's answer to the close, so the guest run checks UFSD's own session count (`F UFSD,SESSIONS`): back to 0 after a normal exit; one more session left after each failure case (refused authorization; ABEND in the close).
 - Guest run `20261202T221330Z-467` on `ose-g104-c`: 61/61 required checks, clean shutdown. Host suite 299 OK.
 - For the human: `export`/`unset` (still open); possibly an upstream request for a libufs close that reports UFSD's answer. Nothing merged or pushed.
+
+## OSE-104 independent review r2 — 2026-12-03
+
+Focused `9f3b629..ff98485` on `review/OSE-104-r2`: **VERIFIED; R104-1 closed for the single-user lab boundary.** The close now proves local inactivity or fails after clearing authorization and cancelling the attention exit; neither hostile path can return normally to READY. Independent fresh leased guest run `20261203T080837Z-787` on `ose-review-104-r2` passed 61/61 required checks and clean shutdown, with UFSD counts 0/0/1/2 and 0 after pruning the two intentional leaks. Rebuilt hashes match the author; focused host tests 41 OK, full host suite 299 OK, repository/range checks pass, and 0 of 256 run files contains either password value. All four stopped review/author volumes were retained. No merge or push; human authorization review remains required.

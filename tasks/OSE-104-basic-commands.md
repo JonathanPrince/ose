@@ -77,6 +77,7 @@ Branch `task/OSE-104-basic-commands`, main merged in at `93fe13a`.
 - **Known residual:** an ABEND inside a file built-in is caught by `try()` and authorization is then cleared, but a descriptor the built-in had open stays open in the layer until the shell closes its UFSD session on the way to READY. Not exercised by a test.
 - Next action: independent review (the shell sets authorization around new code), then the human. The disposable volume `ose-g104-b` is kept for it; `ose-g104-a` can be removed.
 - Usage/cost: not measured (local only).
+
 ## Independent review and gate result
 
 ### Round r1 — 2026-12-02
@@ -132,3 +133,24 @@ Commit on `task/OSE-104-basic-commands`, which was fast-forwarded to the review 
 - **Volumes:** `ose-g104-c` (this run) is stopped and kept for re-review, with `ose-g104-b` and `ose-review-104-r1`.
 - **Next action:** focused re-review of R104-1, then the human review of the authorization-bearing code. Still for the human: `export`/`unset`, and whether to ask upstream for a libufs close that reports UFSD's answer.
 - Usage/cost: not measured (local only).
+
+### Round r2 — 2026-12-03
+
+**VERIFIED; R104-1 is closed for the stated single-user lab boundary.** Focused review of `9f3b629..ff98485` on `review/OSE-104-r2` found no new findings. Human review of the authorization-bearing code remains required.
+
+- `fs_close()` (`src/omvs/omvs.c:404`) returns success only when there was no active session or termination completed without ABEND and `ose_fs_active()` is false. Both refusal and termination-ABEND paths clear/check authorization immediately; an authorization-clear failure reaches the existing U3903 path. `main` orders `fs_close(); finish(); if (fs_left) fs_fatal();` (`:543-546`), so the attention exit and authorization state are settled before U3905 and no failed close can return normally to READY.
+- The refusal hook is one-shot and issues no SVC; the termination hook and its U3906 ABEND are test-build-only. An independent production-module ASCII/EBCDIC scan found no test command or message markers, including `_termauthfail`, `_termabend`, `OMVST TERMHOOK`, the earlier OSE-101/103/104 hooks, or `/bin/envt`; the two intended production diagnostics are present.
+- The guest oracle takes a new UFSD console-message baseline before every query, requires the hostile commands to open a session first, verifies the exact failure reason and U3905 path, probes clear JSCBAUTH afterwards, and requires the server-side session count to increase exactly once per deliberate leak. The final PRUNE is cleanup evidence, not the proof of either fail-closed path.
+- Pinned libufs `client/libufs.c:58-59,211` keeps `libufs_issue` private and discards the SESS_CLOSE return before clearing its local object. The combination of local inactive-state proof and the independent UFSD server count is sufficient for R104-1. A reporting close API would improve diagnosis but is not necessary to accept this fix.
+
+| Check | Command / evidence | RC | Result |
+|---|---|---:|---|
+| Repository | `python scripts/check_repo.py`; `git diff --check 9f3b629..ff98485` | 0 | OK |
+| Focused host | `python -I -m unittest tests.host.test_omvscmd tests.host.test_omvs_guest tests.host.test_omvsreg` | 1 | Host Python 3.14 with `-I` could not import the repository's `tests` namespace; collection stopped with three `ModuleNotFoundError`s. This is a command/environment limitation, not a test result. |
+| Focused host, executable forms | the same command without `-I`, plus separate `python -I -m unittest discover -s tests/host -p test_omvscmd.py`, `test_omvs_guest.py`, and `test_omvsreg.py` | 0 | 41 OK (9 + 26 + 6 in isolated discovery) |
+| Full rebuild | `sh tests/guest/omvs/build.sh` under Git Bash | 0 | `wall.log` empty; exact author hashes reproduced: OMVS `bb59ed13af5a852dc507271c7ac4e05173701c0a71bc31b823c43a10549a2953`, OMVST `5ec575b88af993cbe186b3612b027a034d8a497f0648e6d031bf0e821705becb`, OSELOAD.xmit `8571495144820ce5cb015fac20c1494517660aee38b9aae21407b78b946c0a43`; ufsd pin `1a63bf52` |
+| Full host | `python -I -m unittest discover -s tests/host` | 0 | 299 OK, 410.2 s |
+| Independent guest | `OSE_TASK=OSE-104 DASD_VOLUME=ose-review-104-r2 sh tests/guest/omvs/run.sh` under Git Bash, fresh restore of `h009-base-20261127t165549z-1614` under the script's lease | 0 | 61/61 required checks true, clean shutdown, 661 s. Counts: `g-before=0`, `g-after-exit=0`, `after-termauthfail=1`, `after-termabend=2`, `after-prune=0`; two stale sessions released. Run `20261203T080837Z-787`; `summary.txt` sha256 `eb2e1714bebe855edef85efc373911444e629589946226d5621d45ce60ae1a95`; `run/result.json` sha256 `a41049348539fd25e15283b4852d68ed702a9abad7bf2c2eb1cb9d649178c040` |
+| Redaction | all 256 independent-run files scanned for both password values read inside the disposable volume; values were not printed | — | 0 matching files |
+
+The three author/reviewer volumes named in the brief (`ose-g104-b`, `ose-g104-c`, `ose-review-104-r1`) and the new `ose-review-104-r2` volume are stopped and retained for the human review; no volume was removed. ADR-0012's prospective third SHA-256 implementation and OSE-105 consolidation remain outside this focused fix and are not an R104-1 finding. No merge or push was performed.
