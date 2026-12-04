@@ -167,3 +167,10 @@ Ratings: **M1** = blocks the M1 shell and filesystem milestone. **M3** = blocks 
 - No guest test. Every **hypothesis** row needs a negative or positive test in OSE-006 under a lease.
 - FTPD, HTTPD and mvsMF were not read (U-3.7 is a lead).
 - `src/ufsfmt.c` (formatter) and `src/ufsd#rcl.c` (reclaim) were read only as far as the cited lines.
+
+## Runtime status of U-7.5 and U-7.6a (OSE-020, 2026-12-04)
+
+Added by OSE-020; the rows above are unchanged. Details and evidence: [2026-12-04-ufsd-integrity.md](2026-12-04-ufsd-integrity.md).
+
+- **U-7.5 / G-6: hypothesis confirmed (observed on the guest).** After `F UFSD,UNMOUNT` of an earlier disk, a client's open read handle, open write handle and working directory all addressed the next file system by inode number. Reads returned another file system's data, a write overwrote a file on another file system, and a relative create made the file there. Every request returned `rc=0`. Also observed: operator text is uppercased, so parmlib mounts with lowercase paths (all six baseline mounts) cannot be unmounted from the console. G-6 needs a console mount first.
+- **U-7.6a / G-15: path (a) confirmed (observed).** An indirect-block read that failed with a real I/O error (`UFSD063E`) during a truncate left the direct blocks on the free cache while the inode kept them. The next file took 8 of the 16 (the cache was full after 8, and `ufsd_sb_free_block` leaks the rest), and the two files then shared those blocks, also after a UFSD restart. The same failure during an unlink removed the directory entry and returned `rc=52`. `F UFSD,REBUILD` before any reuse prevented the cross-link. Paths (b) and (c) (inode-write failures) remain **hypotheses**: they were not injected.
