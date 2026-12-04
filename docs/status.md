@@ -927,3 +927,7 @@ Reviewed `7a885c3..774542f` on `review/OSE-105-r3`: **VERIFIED; R105-3 closed.**
 - **G-15 path (a) confirmed**: an I/O error in truncate left 8 blocks shared between two files, persistent across a UFSD restart; `F UFSD,REBUILD` before reuse prevented it. Paths (b)/(c) not injected.
 - Runs `20261204T200442Z-1612` and `20261204T201052Z-913` RC 0; host 328 OK. Findings, options and two upstream issue drafts (not sent): `docs/research/2026-12-04-ufsd-integrity.md`, OSE-020 card.
 - **Next:** independent high review, then the human's M1 decision.
+
+## OSE-020 independent review r1 — 2026-12-04
+
+Reviewed `4a75e65..baa728c` on `review/OSE-020-r1`: **VERIFIED**. Independent fresh leased run `20261204T205718Z-1411` returned 0 with clean shutdown: G-6 was confirmed, and G-15 was cross-linked 8/16 before and after restart while REBUILD-before-reuse and controls stayed intact. The pinned UFSD citations and exact four-byte `addr[16]` fault mutations were independently checked. Focused host tests passed 8/8; full host suite passed 328 tests; repository/range checks and redaction passed. The lease was released and stopped review volume retained. No findings, merge, push or M1 mitigation decision.

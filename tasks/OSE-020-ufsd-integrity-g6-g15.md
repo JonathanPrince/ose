@@ -149,3 +149,12 @@ No new dependency or pin.
 **Usage/cost:** not measured.
 
 ## Independent review and gate result
+
+**VERIFIED (independent high-tier review, 2026-12-04).** Reviewed `4a75e65..baa728c` on `review/OSE-020-r1`.
+
+- Independent fresh leased guest run `20261204T205718Z-1411` returned 0 with clean shutdown. G-6 was confirmed for read/write handles and working-directory read/create redirection, with controls remaining on their own file systems. G-15 was observed as `cross-linked 8/16`, still cross-linked after restart; the REBUILD-before-reuse case and all three controls remained intact.
+- The first launch attempt stopped before taking a lease because the review worktree's toolchain junction was not visible inside Docker (`cc370 not found`). After copying the existing cache/toolchain into the worktree, the requested run completed; this was review-environment setup, not a guest or product failure.
+- The cited pinned UFSD tree is commit `1a63bf52fe51a276757b9062aa4072cb17a62762`. Its session/handle disk-index fields, unmount compaction, dereferences, truncate/free ordering, console uppercasing and free-cache overflow agree with the findings. Untested paths and inferred conclusions remain explicitly qualified.
+- Independent inspection of both damaged files in each generated G-15 image found the intended single 4-byte big-endian `addr[16]` slot. `set_indirect()` performs no other mutation, and the host regression rejects any changed byte outside that slot.
+- `python -I -m unittest discover -s tests/host -p test_ufsd_integrity.py`: RC 0, 8 tests OK. Full host suite: RC 0, 328 tests OK. `python scripts/check_repo.py` and `git diff --check 4a75e65..baa728c`: RC 0.
+- Redaction scan of the saved review evidence found zero occurrences for all three configured user/password values; values were not printed. The lease was released and the stopped disposable review volume was retained. No findings, merge, push or mitigation decision.
