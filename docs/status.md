@@ -45,7 +45,7 @@ Merged to main after independent review (2026-11-26):
 | Files survive an IPL | 102, 105 | OSE-105 phase 2: four files identical to phase 1 by sha256 |
 | Binary data round-trips | 102, 104, 105 | OSE-105: 70 000 bytes of every byte value, `cp`, before and after the IPL |
 | Failures reported: full disk, UFSD stopped, command ABEND | 104, 105 | OSE-105 phase 1: `No space left on device`, `I/O error`, `ended by ABEND U0042`; the shell goes on |
-| Independent repeat and human M1 decision | 105 | r1 independent repeat passed (`20261204T083933Z-1555`); r1 findings R105-1/2 reworked, focused re-review next. UFSD G-6/G-15 (rated M1) not covered: reviewer recommends a follow-up card as a prerequisite to closing M1, or an explicit rerating; human to decide |
+| Independent repeat and human M1 decision | 105 | r1 independent repeat passed (`20261204T083933Z-1555`); r1 findings R105-1/2 closed in r2; R105-3 (r2) reworked, focused re-review next. UFSD G-6/G-15 (rated M1) not covered: reviewer recommends a follow-up card as a prerequisite to closing M1, or an explicit rerating; human to decide |
 
 ## Task board
 
@@ -73,7 +73,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | MERGED (2026-12-03, `6df521c`; r2 VERIFIED; human review done) | standard → independent review and human | coordinator |
-| OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | IMPLEMENTED (rework r1 2026-12-04; run `20261204T092010Z-40` both phases pass; focused re-review next, then the human's M1 decision) | standard → high and human (M1 gate) | coordinator |
+| OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | IMPLEMENTED (rework r2 2026-12-04 for R105-3; run `20261204T171447Z-930` both phases pass; focused re-review next, then the human's M1 decision) | standard → high and human (M1 gate) | coordinator |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
@@ -903,3 +903,9 @@ Reviewed `9af2eb8..26b0a81` on `review/OSE-105-r1`: **changes requested**. Indep
 ## OSE-105 focused review r2 — 2026-12-04
 
 Reviewed `4e55122..64705ec` on `review/OSE-105-r2`: **changes requested**. R105-1 and R105-2 are closed; focused host tests passed 12/12, the full host suite passed 311 tests, and independent fresh leased run `20261204T100530Z-538` passed phase 1 17/17 and phase 2 9/9 with clean shutdowns and matching build hashes. R105-3/P2: `ufsd_start()` retries after an observation timeout without proving the first `S UFSD` was discarded, so a delayed first start can be followed by a second command; neither successful run exercised the resend path. Add an at-most-once start strategy and control-flow regression. The human's M1 decision, including G-6/G-15, remains pending. The stopped r2 volume is retained; no merge or push.
+
+## OSE-105 rework r2 — 2026-12-04
+
+- **R105-3:** `S UFSD` is now sent exactly once and never resent; no READY fails closed. Run 3's lost start was caused by two operator commands entered in the same second. `$S PRT1` is now confirmed by MVS's echo before `S UFSD` is sent. Control-flow host regressions show exactly one start in every case.
+- **Run 5 `20261204T171447Z-930`** passed both phases (17/17, 9/9). Host suite: 320 tests OK.
+- **Next:** a focused re-review, then the human's M1 decision, including G-6/G-15.

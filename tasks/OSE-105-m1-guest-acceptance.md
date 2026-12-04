@@ -1,5 +1,5 @@
 # OSE-105 — M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab)
-Status: IMPLEMENTED (rework r1 2026-12-04 for R105-1 and R105-2; focused re-review next, then the human's M1 decision; single-user lab only)
+Status: IMPLEMENTED (rework r2 2026-12-04 for R105-3; focused re-review next, then the human's M1 decision; single-user lab only)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-101..OSE-104
 Owner: coordinator
@@ -159,6 +159,35 @@ These entries belong in the candidate register `docs/research/reuse-candidates.m
   - Redaction (188 files, values not printed): MVSCE01 0 files; MVSCE02 0 files. IBMUSER's string: 4 files, 70 occurrences, all of them the system HLQ or `N1=`.
 - **Host suite** on `6761624`: `python -I -m unittest discover -s tests/host` ran 311 tests, OK, RC 0 (299 before, plus 12 in `test_m1_guest.py`). `check_repo` OK; `git diff --check` clean.
 - **G-6/G-15:** the reviewer recommends a follow-up card that remains a prerequisite to closing M1 while both are rated M1. That is recorded in the M1 gate table for the human.
+
+### Rework r2 — 2026-12-04 (review `review/OSE-105-r2`, `7a885c3`)
+- **R105-3 (P2), start retry.** `S UFSD` is now sent exactly once (`78f63e2`).
+  - **Cause of run 3, from the MVS hardcopy (`mvslog.txt`):** the driver entered `$S PRT1` and `S UFSD` in the same second, and MVS logged only one of them. In run 3 phase 2 it logged `$S PRT1` and UFSD never started. In run 4 phase 2 it logged `S UFSD` and `$S PRT1` was lost. The old `PRINTER1` wait used `Herc.wait`, which matched the `$HASP000 PRINTER1 … INACTIVE` line already on the console from the IPL, so it never paused.
+  - **Fix:**
+    - `console_cmd()` sends `$S PRT1` and waits up to 15 s for MVS's own echo of it on new console lines. It resends up to three times, which is safe only because `$S PRT1` is idempotent.
+    - `ufsd_start()` then sends `S UFSD` once, on an idle console, and waits up to 240 s for READY or `UFSD0nnE`. It never resends. No console state proves that an unanswered start was discarded rather than delayed.
+    - If READY does not come, `c_ufsd_up` is false (fails closed) and the record says whether MVS echoed `S UFSD`.
+    - The restart in phase 1 follows `P UFSD` with UFSD ended, so its console is idle too.
+    - `UFSD_TAKEN` and its regex tests are removed.
+  - **Host regressions** in `tests/host/test_m1_guest.py`, using a fake console and clock (no real waits). In every case exactly one `/S UFSD` is sent:
+    - a prompt start;
+    - the reviewer's case: acknowledgement and READY after 100 s;
+    - a lost command (run 3), which fails closed;
+    - an echo with no READY, which fails closed;
+    - READY only after the timeout, which fails closed;
+    - a `UFSD0nnE` error.
+    - `console_cmd()`: echoed first time; lost once then echoed (two sends); never echoed (three sends, then an error).
+    - `echo_rx()`: matches MVS's echo of each command and nothing else.
+  - **Against the old driver (`64705ec`)**, the six start tests give 2 failures (two `/S UFSD` sends, including the delayed-acknowledgement case) and 3 errors (an uncaught `TimeoutError`).
+- **Run 5 `20261204T171447Z-930` on `78f63e2`: RC 0.**
+  - Phase 1 17/17 (380 s), phase 2 9/9 (177 s). Hercules rc 0 and a clean shutdown in both.
+  - `prt1_sent = 1` and `ufsd_start_sent = 1` in both phases, and `ufsd_restart_sent = 1`.
+  - The hardcopy logs every command, each on its own line: in phase 2, `$S PRT1` at 12.22.33 and `S UFSD` at 12.22.35, then READY. Runs 3 and 4 had lost one of the two.
+  - The other observations are the same as in runs 2 and 4.
+  - Hashes: `summary.txt` `10464f6de6273561a4cf582381a44303725f77d3816f33171bde1ae84b52ab7e`; `phase1/result.json` `0f48650531100e0b4afd4fce0e2b43f02d754eedebab25441abe73eb7b4c3eaf`; `phase2/result.json` `3cf3bb6cd836f74c0cfba13ba80d65413d6df9cda5a3323bb22ed15082d376ea`.
+  - Redaction (188 files, under a lease, values not printed): MVSCE01 0 files; MVSCE02 0 files. IBMUSER's string: 4 files, 70 occurrences, all of them the system HLQ or `N1=`.
+- **Host suite** on `78f63e2`: `python -I -m unittest discover -s tests/host` ran 320 tests, OK, RC 0 (311 before; `test_m1_guest.py` now has 21). `check_repo` OK; `git diff --check` clean.
+- **Not covered on the guest:** a lost or late `S UFSD`. The host tests cover that control flow; on the guest it would fail closed.
 
 ## Independent review and gate result
 
