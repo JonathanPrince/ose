@@ -1,5 +1,5 @@
 # OSE-019 — ADR 0012 controls: reuse-check template, check_repo rule, candidate register
-Status: IMPLEMENTED (2026-12-04; independent review next)
+Status: VERIFIED (review r1 `0b4cdd7` 2026-12-04, no findings; merge next)
 Milestone: process (cross-milestone)
 Dependencies: OSE-018 (MERGED, `5b396a5`)
 Owner: coordinator
