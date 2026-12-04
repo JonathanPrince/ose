@@ -122,3 +122,29 @@ These entries belong in the candidate register `docs/research/reuse-candidates.m
   - Then the human decides M1. That decision includes whether G-6/G-15 must be covered first.
 - **Usage/cost if available:** not measured.
 ## Independent review and gate result
+
+### Round r1 — 2026-12-04
+
+**Changes requested.** Reviewed `9af2eb8..26b0a81` on `review/OSE-105-r1` at the high tier. The independent guest repeat passed, but two review findings keep OSE-105 from VERIFIED. The human's M1 decision follows rework and focused re-review.
+
+- **R105-1 (P2), `tests/guest/m1/m1_guest.py:419`: the required no-UFSD-ABEND check can suppress an unrelated UFSD symptom dump.** `ufsd_abends()` drops any `IEA995I` when the text `0042` occurs anywhere from that line through five following lines. It does not require `ABEND U0042`, identify ABENDT, or establish that the dump belongs to the deliberate command ABEND. A synthetic replay with an `IEA995I` for UFSD followed three lines later by `ABENDT ENDED BY ABEND U0042` returns an empty list, so `m1_no_ufsd_abend` can be true after a real UFSD failure. Neither the author's run nor the independent run produced any `IEA995I`; the exemption therefore has no positive evidence and was never exercised. Remove the exemption, or bind it to a demonstrated ABENDT-specific record without suppressing a neighbouring UFSD dump. Add host regressions for the near-collision and the real accepted/rejected forms; the absence of a host driver test is not acceptable for this non-trivial milestone-gate oracle.
+- **R105-2 (P2), `tasks/OSE-105-m1-guest-acceptance.md:42`: the ADR-0012 R0 search omits pinned RAKF's SHA-256 implementation.** RAKF v2.1.0 at the locked `941b07dc` contains `SRCLIB/RAKFHASH.hlasm`, a reentrant standard-linkage SHA-256 routine explicitly callable from problem-state cc370 tooling. It is therefore an obvious pinned-platform R0 candidate, and “no digest in the platform libraries” is too broad. It is probably rejectable: `RHMAXIN` limits a call to 119 bytes, so it cannot replace these streaming file hashes, and the lock records RAKF's licence and redistribution as `UNRESOLVED`. Record that candidate and rejection (and narrow the no-digest claim). The crypto370 facts otherwise check out: tag v1.0.1 resolves to `f05595d7…`, its LICENSE is MIT, its SHA sources credit Brad Conte's public-domain code, its MVS test and 8-character names exist, and pinned httpd v4.5.1 declares `mvslovers/crypto370 >=1.0.1`. The three in-tree copies named by the card are the three copies found.
+
+The other focus questions are acceptable within the card's stated M1 scope:
+
+- The stopped-UFSD `ls` oracle requires non-empty output, every returned line to contain `I/O error`, and a non-zero/non-missing status. Exact `cat` output and status are checked separately. For the M1 claim “reported, not silent,” this is sufficient; the independent run nevertheless reproduced the author's exact `ls` text and RC 2.
+- Phase 2 reads phase 1's exported, manifest-verified result, compares all four size/digest pairs, independently checks `bin` and `bincp` against the host-computed pattern digest, and cats the 40 exact text lines. This is sufficient; it does not rest on an empty or circular match.
+- G-6 and G-15 are outside this card but remain rated M1 data-integrity gaps. Recommendation to the human: open the proposed follow-up card and make it a prerequisite for closing M1. If either is deferred beyond M1, explicitly rerate it and amend the gate record; do not close M1 while the repository still classifies both as M1 blockers.
+
+| Check | Exact command / evidence | RC | Result |
+|---|---|---:|---|
+| Lease preflight | `python scripts/guest/guest.py lease status` | 0 | `no leases` |
+| Independent guest | `DASD_VOLUME=ose-review-105-r1 OSE_TASK=OSE-105-r1 sh tests/guest/m1/run.sh` under Git Bash | 0 | Run `20261204T083933Z-1555`: phase 1 17/17 and phase 2 9/9; Hercules RC 0 and clean shutdown twice. Full disk: `f7`, 32,768-byte partial, exact ENOSPC text/RC 1; UFSD stop/restart observations, command U0042 recovery, sessions 0→0 in both phases, all JSCBAUTH probes 0, and all persistence checks match. Build hashes match OSE-104 r2: OMVS `bb59ed13…2953`, OMVST `5ec575b8…becb`, OSELOAD.xmit `85714951…0c43`, ufsd `1a63bf52…a62762`. |
+| Evidence hashes | `Get-FileHash -Algorithm SHA256` on the three run records | 0 | `summary.txt` `2ac6c9b3d5c3b0fe26147bc0d713557cd52000879d619aa6592740224be70e1c`; phase 1 `result.json` `73fc92ee27720eb53ea717743e25c7492a8e6a247cc60c05a30622692b8c1ada`; phase 2 `result.json` `1ee81e2618e8e76e80328ec2149629fc27faea9aed7d751535be93938de84b0c` |
+| Host suite, sandbox attempt | `python -I -m unittest discover -s tests/host` | 1 | Invalid environment: Windows sandbox denied Git Bash's MSYS named-object namespace and caused cascading shell/temporary-repository failures. Not treated as a project test result. |
+| Host suite, valid rerun | same command outside that Windows sandbox | 0 | 299 tests OK in 425.920 s |
+| Repository/range | `python scripts/check_repo.py`; `git diff --check main...task/OSE-105-m1-guest-acceptance` | 0 | OK; exactly the five allowed files changed |
+| ABEND-oracle replay | import `m1_guest.py`; call `ufsd_abends()` with a UFSD `IEA995I`, intervening lines and a later ABENDT U0042 line | 0 | Returned `[]`, reproducing R105-1 without a guest mutation |
+| Redaction | all 188 run files scanned under a read-only lease against values from the volume's `users.conf`; values not printed | 0 | MVSCE01: 0 files/0 occurrences; MVSCE02: 0/0. IBMUSER string: 4 files/70 occurrences, all classified as 68 `HLQ.` and two `N1=` uses, with 0 other contexts. Lease released. |
+
+The independent volume `ose-review-105-r1` is stopped and retained as requested. No product code, merge or push was performed.

@@ -888,3 +888,7 @@ Next:
 - **Next:**
   - independent repeat on a fresh volume;
   - then the human's M1 decision, including whether UFSD G-6/G-15 must be covered first.
+
+## OSE-105 independent review r1 — 2026-12-04
+
+Reviewed `9af2eb8..26b0a81` on `review/OSE-105-r1`: **changes requested**. Independent fresh leased run `20261204T083933Z-1555` passed phase 1 17/17 and phase 2 9/9, with both shutdowns clean; build hashes match OSE-104 r2. Full host suite passed 299 tests; repository/range and redaction checks passed. R105-1/P2: the no-UFSD-ABEND oracle can hide an unrelated `IEA995I` whenever `0042` occurs within its six-line window; the exemption was never exercised by either real run and needs a safe rule plus host regressions. R105-2/P2: the mandatory reuse retrospective omitted pinned RAKF's problem-state-callable `RAKFHASH` R0 candidate; record and reject it for its 119-byte limit and unresolved redistribution. Recommendation for the human M1 gate: G-6/G-15 may be implemented on a follow-up card, but that card should remain prerequisite to M1 closure while both gaps are rated M1. The stopped review volume is retained; no merge or push.
