@@ -59,6 +59,22 @@ class TestUfsdAbends(unittest.TestCase):
         self.assertEqual(m1.ufsd_abends(NORMAL + [ABENDT_U0042]), [])
 
 
+class TestUfsdTaken(unittest.TestCase):
+    # run 2 phase 2: the three lines a taken S UFSD produces
+    def test_start_lines(self):
+        for line in ("0200  9.47.39 STC  160  $HASP100 UFSD     ON STCINRDR",
+                     "4000  9.47.39 STC  160  IEF403I UFSD - STARTED - TIME=09.47.39",
+                     "FFFF  9.47.39 STC  160  UFSD000I UFSD 1.5.2 (1A63BF5) STARTING"):
+            with self.subTest(line=line):
+                self.assertRegex(line, m1.UFSD_TAKEN)
+
+    def test_echo_alone_is_not_taken(self):
+        # run 3 phase 2: only $HASP000 OK (for $S PRT1) followed the command
+        for line in ("0000  4.14.27           S UFSD", "0000  4.14.27           $HASP000 OK"):
+            with self.subTest(line=line):
+                self.assertNotRegex(line, m1.UFSD_TAKEN)
+
+
 class TestVerdict(unittest.TestCase):
     def test_all_true_passes(self):
         for phase in (1, 2):

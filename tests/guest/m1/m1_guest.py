@@ -402,12 +402,30 @@ def ufsd_stop(h, data, key):
     data[key] = og.console_new(h, UFSD_DOWN, 180, mark)
 
 
-def ufsd_restart(h, checks, data):
+UFSD_TAKEN = r"\$HASP100 UFSD|IEF403I UFSD|UFSD000I"
+
+
+def ufsd_start(h, checks, data, key):
+    """S UFSD and wait for READY, on new console lines only. Run 3 phase 2:
+    an S UFSD sent 8 s after the IPL, while NET was still starting, was
+    echoed by Hercules but never started UFSD. So the start must be seen
+    taken ($HASP100/IEF403I/UFSD000I) within 60 s, else S UFSD is sent once
+    more (never while a start is visible, so UFSD is not started twice)."""
     mark = len(h.console)
     h.send("/S UFSD")
+    try:
+        og.console_new(h, UFSD_TAKEN, 60, mark)
+        data[key + "_sent"] = 1
+    except TimeoutError:
+        h.send("/S UFSD")
+        data[key + "_sent"] = 2
     line = og.console_new(h, og.UFSD_READY + r"|UFSD0\d\dE", 240, mark)
-    data["ufsd_restart"] = line
+    data[key] = line
     checks["c_ufsd_up"] = re.search(og.UFSD_READY, line) is not None
+
+
+def ufsd_restart(h, checks, data):
+    ufsd_start(h, checks, data, "ufsd_restart")
 
 
 def ufsd_abends(window):
@@ -471,7 +489,7 @@ def main():
                 members = og.hello.members_listed(guestjob.printer_text(args.mvsce), dsn)
             data["members"] = members
             checks["deploy"] = good and {"OMVS", "OMVST", "OSEJSCB", "HELLO", "ABENDT"} <= set(members)
-        operator("ufsd-start", lambda: og.ufsd_start(h, checks, data), data)
+        operator("ufsd-start", lambda: ufsd_start(h, checks, data, "ufsd_start"), data)
         if checks.get("c_ufsd_up") and (phase == 2 or checks.get("deploy")):
             if phase == 1:
                 clear.append(tso_session(tso, ev, h, secrets, "s1", au, ap,
