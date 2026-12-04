@@ -85,3 +85,12 @@ Lightweight note (ADR 0012 item 1: ordinary repository/test tooling).
 - **Next action:** independent review (standard tier), then the human.
 - **Usage/cost:** not measured.
 ## Independent review and gate result
+
+**VERIFIED (independent standard review, 2026-12-04).** Reviewed `4a75e65..1db088d` on `review/OSE-019-r1`.
+
+- The template implements ADR 0012 item 3's lightweight and full forms, including the target-only-glue exemption, named search places for a no-candidate result, licence and source/pin evidence, fit, patch/binary policy, authorization surface and decision.
+- The capability-oriented, append-only register contains every field required by ADR 0012 item 7(e), and its initial entries are traceable to the OSE-018 and OSE-105 records.
+- An independent `git log --diff-filter=A --follow` audit found that all 22 exempt cards were created by 2026-12-02: OSE-001..014, OSE-016..018 and OSE-101..105. OSE-019 (2026-12-03) and OSE-020 (2026-12-04) are correctly not exempt; no OSE-015 card exists.
+- `python -I -m unittest discover -s tests/host`: RC 0, 327 tests OK (16 skipped).
+- `python scripts/check_repo.py`: RC 0. `git diff --check 4a75e65..1db088d`: RC 0.
+- No findings. No guest run was required. No merge or push.

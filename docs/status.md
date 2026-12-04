@@ -925,3 +925,7 @@ Reviewed `7a885c3..774542f` on `review/OSE-105-r3`: **VERIFIED; R105-3 closed.**
 
 - ADR 0012 controls built: the `## Reuse check` template section (7(a)), the `check_repo` rule with the explicit exempt list of the 22 cards that existed at acceptance (7(c)), and `docs/research/reuse-candidates.md` (7(e)), seeded from the OSE-018 and OSE-105 retrospectives only.
 - Host suite: 327 tests OK. Next: independent review.
+
+## OSE-019 independent review r1 — 2026-12-04
+
+Reviewed `4a75e65..1db088d` on `review/OSE-019-r1`: **VERIFIED**. The template and register satisfy ADR 0012 items 3 and 7(e). An independent creation-history audit confirms that the explicit 22-card exemption contains exactly the pre-acceptance cards and excludes OSE-019/OSE-020; no OSE-015 card exists. Full host suite: 327 tests OK (16 skipped); `check_repo.py` and range diff check returned 0. No findings, guest run, merge or push.
