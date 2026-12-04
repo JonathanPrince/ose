@@ -240,3 +240,23 @@ The independent volume `ose-review-105-r1` is stopped and retained as requested.
 | Redaction | all 188 independent-run files scanned under a read-only lease against the volume's credential values; values not printed | 0 | MVSCE01 and MVSCE02: 0 occurrences. IBMUSER string: 70 occurrences in four logs, all 68 `HLQ.` and two `N1=` baseline uses; 0 other contexts. Lease released. |
 
 The independent volume `ose-review-105-r2` is stopped and retained. `ose-review-105-r1` was not changed. No product code, merge or push was performed.
+
+### Round r3 — 2026-12-04
+
+**VERIFIED.** Reviewed `7a885c3..774542f` on `review/OSE-105-r3` at the high tier. R105-3 is closed; no findings remain in the focused range. The human's M1 decision, including G-6/G-15, remains separate.
+
+- **R105-3 closed.** `ufsd_start()` sends `/S UFSD` exactly once, records one attempt, waits only for READY or a UFSD error on new console lines, and fails closed on timeout without resending. The delayed-start regression waits 100 seconds—past the old 60-second retry point—then supplies the MVS echo, taken marker and READY; it records exactly one `/S UFSD` and passes. Lost, echoed-without-READY and READY-after-timeout cases also record one start and fail closed.
+- `console_cmd()` is limited by its contract and call site to the idempotent `$S PRT1`. It takes a fresh console mark before each attempt, requires MVS's exact hardcopy echo, retries at most three times, and raises if MVS never records it. `main()` completes this echo-confirmed command before calling the single-send `ufsd_start()`. The phase-1 restart still follows confirmed UFSD shutdown and uses the same single-send start.
+- The saved phase-2 hardcopy confirms the diagnosed input collision: run 3 `20261204T090702Z-848` contains one `$S PRT1` and zero `S UFSD`; run 4 `20261204T092010Z-40` contains zero `$S PRT1` and one `S UFSD`. Thus each old run logged exactly one of the two commands. Serializing on MVS's own echo removes that collision without retrying the non-idempotent start.
+
+| Check | Exact command / evidence | RC | Result |
+|---|---|---:|---|
+| Scope | `git diff --stat 7a885c3..774542f`; `git diff --name-status 7a885c3..774542f` | 0 | Exactly the five card-allowed files: the guest driver, its host test, the card, status and usage ledger. |
+| Range whitespace | `git diff --check 7a885c3..774542f` | 0 | Clean. |
+| Repository | `python scripts/check_repo.py` | 0 | OK. |
+| Focused host tests and delayed-start replay | `python -I -m unittest discover -s tests/host -p test_m1_guest.py` | 0 | 21 tests OK in 0.006 s; the delayed acknowledgement case records exactly one `/S UFSD`. |
+| Run 3 hardcopy | exact-line count in `artifacts/evidence/ose-105/guest/runs/20261204T090702Z-848/phase2/mvslog.txt` | 0 | `$S PRT1`: 1; `S UFSD`: 0. |
+| Run 4 hardcopy | exact-line count in `artifacts/evidence/ose-105/guest/runs/20261204T092010Z-40/phase2/mvslog.txt` | 0 | `$S PRT1`: 0; `S UFSD`: 1. |
+| Full host suite | `python -I -m unittest discover -s tests/host` | 0 | 320 tests OK in 292.763 s; 16 skipped. |
+
+No guest repeat was required for this focused review; the author run did not need to be trusted for the at-most-once conclusion because the host tests exercise every start outcome and assert the sent-command list. No product code, merge or push was performed by the reviewer.

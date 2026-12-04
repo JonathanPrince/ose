@@ -909,3 +909,7 @@ Reviewed `4e55122..64705ec` on `review/OSE-105-r2`: **changes requested**. R105-
 - **R105-3:** `S UFSD` is now sent exactly once and never resent; no READY fails closed. Run 3's lost start was caused by two operator commands entered in the same second. `$S PRT1` is now confirmed by MVS's echo before `S UFSD` is sent. Control-flow host regressions show exactly one start in every case.
 - **Run 5 `20261204T171447Z-930`** passed both phases (17/17, 9/9). Host suite: 320 tests OK.
 - **Next:** a focused re-review, then the human's M1 decision, including G-6/G-15.
+
+## OSE-105 focused review r3 — 2026-12-04
+
+Reviewed `7a885c3..774542f` on `review/OSE-105-r3`: **VERIFIED; R105-3 closed.** `ufsd_start()` sends `S UFSD` exactly once and fails closed without a resend; the delayed-start and all failure-path host regressions assert one command. `$S PRT1` alone uses the bounded, echo-confirmed idempotent retry, and `main()` serializes it before the start. The old phase-2 logs confirm the cause: run 3 logged only `$S PRT1`, while run 4 logged only `S UFSD`. Focused host tests passed 21/21, the full host suite passed 320 tests, and repository/range checks passed. No guest repeat, merge or push. The human now decides M1, including G-6/G-15.
