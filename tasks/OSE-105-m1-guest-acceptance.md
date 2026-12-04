@@ -1,5 +1,5 @@
 # OSE-105 — M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab)
-Status: VERIFIED (review r3 `c4c5052` 2026-12-04, no findings; the human's M1 decision, including G-6/G-15, and merge next; single-user lab only)
+Status: MERGED (2026-12-04 to main `96c4ff3` on the human's instruction; VERIFIED r3 `c4c5052`; M1 stays open until OSE-020 (G-6/G-15) is done; single-user lab only)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-101..OSE-104
 Owner: coordinator
