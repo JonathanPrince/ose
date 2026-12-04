@@ -69,7 +69,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
 | OSE-018 | Strategy for reusing public software (ADR 0012) | MERGED (2026-12-03, `5b396a5`; ADR 0012 accepted; next: a card for controls 7(a), 7(c), 7(e)) | standard → high review | coordinator |
 | OSE-019 | ADR 0012 controls: reuse-check template, check_repo rule, candidate register | READY (opened 2026-12-03) | standard, independent review | — |
-| OSE-020 | UFSD integrity: unmount with open handles (G-6), block double allocation after an I/O failure (G-15) | IMPLEMENTED (2026-12-04; G-6 and G-15 (a) confirmed, runs `20261204T200442Z-1612`/`20261204T201052Z-913`; independent high review next) | standard → high, independent high review | coordinator |
+| OSE-020 | UFSD integrity: unmount with open handles (G-6), block double allocation after an I/O failure (G-15) | VERIFIED (review r1 `3f9e006` 2026-12-04, no findings; merge next) | standard → high, independent high review | coordinator |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
