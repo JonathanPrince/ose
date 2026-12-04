@@ -1,15 +1,15 @@
 # OSE-020 — UFSD integrity: unmount with open handles (G-6) and block double allocation after an I/O failure (G-15)
-Status: READY (2026-12-04: opened on the human's instruction after OSE-105 merged; prerequisite to closing M1)
+Status: CLAIMED (2026-12-04 by the coordinator on the human's instruction; prerequisite to closing M1)
 Milestone: M1 (prerequisite to closing; single-user lab)
 Dependencies: OSE-006 (MERGED, harness and `ufstest`), OSE-009 (snapshot and restore), OSE-105 (MERGED, `96c4ff3`)
-Owner:
+Owner: coordinator
 Risk: medium (fault injection on a disposable guest; may lead to a privileged-code decision)
 Model tier: standard → high for the G-15 fault method and the mitigation proposal
 Reviewer tier: high (independent)
 Budget: local-only
 Branch: task/OSE-020-ufsd-integrity
 Guest resources: lease required; disposable volumes restored from the OSE-009 baseline only, never the shared baseline
-Baseline commit:
+Baseline commit: 4a75e65
 
 ## Goal and non-goals
 Goal: turn the two M1-rated UFSD integrity gaps from code-reading hypotheses into guest evidence. Then propose how M1 handles each one. The human decides.
