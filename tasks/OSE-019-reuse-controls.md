@@ -1,15 +1,15 @@
 # OSE-019 — ADR 0012 controls: reuse-check template, check_repo rule, candidate register
-Status: READY (2026-12-03: opened on the human's instruction after ADR 0012 was accepted and OSE-018 merged)
+Status: IMPLEMENTED (2026-12-04; independent review next)
 Milestone: process (cross-milestone)
 Dependencies: OSE-018 (MERGED, `5b396a5`)
-Owner:
+Owner: coordinator
 Risk: low
 Model tier: standard
 Reviewer tier: standard (independent)
 Budget: local-only
 Branch: task/OSE-019-reuse-controls
 Guest resources: none
-Baseline commit:
+Baseline commit: 4a75e65
 
 ## Goal and non-goals
 Goal: build the three ADR 0012 controls that acceptance left unbuilt (ADR 0012 item 7):
@@ -51,11 +51,37 @@ Lightweight note (ADR 0012 item 1: ordinary repository/test tooling).
 - The rule would fail a card already MERGED → stop and ask the human; do not edit merged cards to pass it.
 
 ## Handoff
-- Changed files / commits:
-- Commands run, RC, evidence paths:
-- Tests not run and why:
-- Decisions / ADRs:
-- Known defects / blockers:
-- Next action:
-- Usage/cost if available:
+- **Changed files** (all allowed by this card):
+  - **(a)** `tasks/TEMPLATE.md` has a `## Reuse check` section, placed before the acceptance tests. It gives the lightweight form and the full form (ADR 0012 item 3), the item-4 fit list, the item-5 authorized-surface line, and the item-1 exemption for target-only glue.
+  - **(c)** `scripts/check_repo.py`:
+    - `REUSE_SECTION` matches the heading only, `^## Reuse check` on its own line.
+    - `REUSE_STATUSES` = IMPLEMENTED, REVIEW, VERIFIED, MERGED.
+    - `REUSE_EXEMPT` is the explicit list of the 22 cards that existed at acceptance: 001–014, 016–018, 101–105. There is no OSE-015.
+    - The error names the card and ADR 0012.
+  - **Creation dates:** checked with `git log --diff-filter=A`. Every exempt card was added on or before 2026-12-02 (OSE-018 `c40d615`). OSE-019 (`9af2eb8`, 2026-12-03) and OSE-020 (`4a75e65`, 2026-12-04) are not exempt, and both have the section. No exempt card was created after acceptance, so the first escalation trigger did not fire. No MERGED card fails, so the second did not either.
+  - `tests/host/test_check_repo.py` has 7 new tests:
+    - a missing section at IMPLEMENTED, REVIEW, VERIFIED and `MERGED (…)` fails;
+    - a missing section at BACKLOG, READY, CLAIMED and BLOCKED passes;
+    - a card that has the section passes;
+    - exempt OSE-002 passes without it;
+    - non-exempt OSE-015, numbered below 019, fails;
+    - the heading text inside a sentence does not count;
+    - the exempt list contains only real cards, and not 019 or 020.
+  - **(e)** `docs/research/reuse-candidates.md` (new) has the ADR 0012 7(e) columns: capability (as section headings), candidate/version, class, evaluation date, licence evidence, outcome, evidence path, and "reconsider when". It is seeded only from the OSE-018 retrospective sample and the OSE-105 retrospective:
+    - sha256: R0 shared source, RAKFHASH, crypto370, Brad Conte, and "no digest in the platform";
+    - file utilities: sbase, toybox, BSD, BusyBox, Heirloom;
+    - word splitting and the shell: dash, mksh, full POSIX shells.
+    - Licences that were only desk-reviewed are marked "Not verified".
+  - `docs/research/README.md` has an index row. The register keeps the name ADR 0012 gives it rather than a date name, because it is a running register; the row says so.
+  - `tasks/README.md` has one paragraph pointing to the section and the register.
+- **Commands run:**
+  - `python scripts/check_repo.py`: RC 0, OK.
+  - `python -I -m unittest discover -s tests/host -p test_check_repo.py`: 20 tests OK. With `scripts/check_repo.py` stashed back to `4a75e65`, the 7 new tests give 5 failures and 3 errors, so they detect a missing rule.
+  - `python -I -m unittest discover -s tests/host`: 327 tests OK, RC 0 (320 before, plus 7).
+  - `git diff --check`: clean.
+- **Tests not run:** none. No guest is needed.
+- **Decisions:** no new evaluations; no change to ADR 0012.
+- **Known limits:** the rule proves the section exists, not its substance (control 7(b) is review). A card at BLOCKED is not checked.
+- **Next action:** independent review (standard tier), then the human.
+- **Usage/cost:** not measured.
 ## Independent review and gate result
