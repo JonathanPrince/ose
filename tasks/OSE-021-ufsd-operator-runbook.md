@@ -1,15 +1,15 @@
 # OSE-021 — UFSD operator runbook: unmount and I/O-error rules for the single-user lab (G-6/G-15, option (a))
-Status: READY (2026-12-04: opened on the human's M1 decision, option (a), after OSE-020 merged; prerequisite to closing M1)
+Status: CLAIMED (2026-12-04: claimed by the coordinator; opened on the human's M1 decision, option (a), after OSE-020 merged; prerequisite to closing M1)
 Milestone: M1 (prerequisite to closing; single-user lab)
 Dependencies: OSE-020 (MERGED, `ebd80c5`)
-Owner:
+Owner: coordinator (Claude Opus 5.5)
 Risk: low (documentation only)
 Model tier: economy → standard
 Reviewer tier: standard (independent)
 Budget: local-only
 Branch: task/OSE-021-ufsd-operator-runbook
 Guest resources: none
-Baseline commit:
+Baseline commit: 38bed80
 
 ## Goal and non-goals
 Goal: write the operator rules that the human chose for M1 (option (a)) as a runbook, `docs/runbooks/ufsd-operator-rules.md`, and link it where operators and users will find it. Every rule cites the OSE-020 evidence that motivates it.
