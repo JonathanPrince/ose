@@ -112,14 +112,24 @@ class TestG6(unittest.TestCase):
 
 
 class TestG15(unittest.TestCase):
-    orig = oracle.direct_sha("R", 7001)
+    def read_of(self, k):
+        own = ut.pattern("R", 7001, oracle.DIRECT)
+        data = ut.pattern("B", 0, 4096) * k + own[k * 4096:]
+        import hashlib
+        return rec(bytes=65536, sha256=hashlib.sha256(data).hexdigest())
 
     def test_states(self):
-        self.assertEqual(oracle.g15_state(rec(bytes=65536, sha256=oracle.filler_sha()), self.orig), "cross-linked")
-        self.assertEqual(oracle.g15_state(rec(bytes=65536, sha256=self.orig), self.orig), "intact")
-        self.assertEqual(oracle.g15_state(rec(bytes=3000, sha256=self.orig), self.orig), "unknown")
-        self.assertEqual(oracle.g15_state(rec(open="fail"), self.orig), "unknown")
-        self.assertEqual(oracle.g15_state(None, self.orig), "unknown")
+        self.assertEqual(oracle.g15_state(self.read_of(0), "R", 7001), "intact")
+        self.assertEqual(oracle.g15_state(self.read_of(16), "R", 7001), "cross-linked 16/16")
+        # run 20261204T200442Z-1612: the cache had room for 8 of the 16 blocks
+        self.assertEqual(oracle.g15_state(self.read_of(8), "R", 7001), "cross-linked 8/16")
+        self.assertEqual(oracle.g15_state(rec(bytes=65536,
+                         sha256="0f83482a2d15a51bbdb5e1927e30395c166d1911702549d92ea93946af553e1e"),
+                         "R", 7001), "cross-linked 8/16")
+        self.assertEqual(oracle.g15_state(rec(bytes=65536, sha256="x"), "R", 7001), "unknown")
+        self.assertEqual(oracle.g15_state(rec(bytes=3000, sha256="x"), "R", 7001), "unknown")
+        self.assertEqual(oracle.g15_state(rec(open="fail"), "R", 7001), "unknown")
+        self.assertEqual(oracle.g15_state(None, "R", 7001), "unknown")
 
     def test_filler_is_block_periodic(self):
         # the B pattern gives the same 4096-byte block everywhere, so the LIFO

@@ -153,7 +153,7 @@ def g15(g, h, data, obs, man):
     data["g15_before"] = before["run"]
     obs["g15_damaged_read_before"] = {
         d: oracle.g15_state(ut.one(before["run"], "READ", path=f"/{d.upper()}/big.bin"),
-                            f[d]["big.bin"]["sha256_direct"]) for d in ("g15a", "g15b")}
+                            f[d]["big.bin"]["kind"], f[d]["big.bin"]["seed"]) for d in ("g15a", "g15b")}
     m = len(h.console)
     a = g.job("OSE20F2", "IBMUSER", ["WRITE /G15A/big.bin R 7004 3000 4096", "STAT /G15A/big.bin",
                                      "WRITE /G15A/new.bin B 0 65536 4096", "READ /G15A/big.bin 4096",
@@ -174,9 +174,9 @@ def g15(g, h, data, obs, man):
     obs["g15_unlink"] = [rec_summary(x) for x in ut.find(u["run"], "STAT")] + \
         [rec_summary(ut.one(u["run"], "REMOVE"))]
     obs["g15_a_truncate_state"] = oracle.g15_state(ut.one(a["run"], "READ", path="/G15A/big.bin"),
-                                                   f["g15a"]["big.bin"]["sha256_direct"])
+                                                   f["g15a"]["big.bin"]["kind"], f["g15a"]["big.bin"]["seed"])
     obs["g15_b_rebuild_state"] = oracle.g15_state(ut.one(r["run"], "READ", path="/G15B/big.bin"),
-                                                  f["g15b"]["big.bin"]["sha256_direct"])
+                                                  f["g15b"]["big.bin"]["kind"], f["g15b"]["big.bin"]["seed"])
     keep = [ut.one(x["run"], "READ", path=p) for x, p in ((a, "/G15A/keep.bin"), (u, "/G15A/keep.bin"),
                                                           (r, "/G15B/keep.bin"))]
     obs["g15_controls_intact"] = [k is not None and k.get("sha256") in (f["g15a"]["keep.bin"]["sha256"],
@@ -196,9 +196,9 @@ def g15(g, h, data, obs, man):
                                          "STAT /G15A/big2.bin", "READ /G15A/new2.bin 4096"])
         data["g15_after_restart"] = p["run"]
         obs["g15_a_after_restart"] = oracle.g15_state(ut.one(p["run"], "READ", path="/G15A/big.bin"),
-                                                      f["g15a"]["big.bin"]["sha256_direct"])
+                                                      f["g15a"]["big.bin"]["kind"], f["g15a"]["big.bin"]["seed"])
         obs["g15_b_after_restart"] = oracle.g15_state(ut.one(p["run"], "READ", path="/G15B/big.bin"),
-                                                      f["g15b"]["big.bin"]["sha256_direct"])
+                                                      f["g15b"]["big.bin"]["kind"], f["g15b"]["big.bin"]["seed"])
 
 
 def rec_summary(r):

@@ -77,15 +77,21 @@ def filler_sha():
     return hashlib.sha256(ut.pattern("B", 0, DIRECT)).hexdigest()
 
 
-def g15_state(read_rec, original_direct_sha):
-    """State of a damaged file's first 16 blocks after its space was reused."""
+def g15_state(read_rec, kind, seed):
+    """State of a damaged file's first 16 blocks after its space was reused:
+    "intact", "cross-linked k/16" or "unknown". blk_free_all pushes addr[0],
+    addr[1], ... onto the free cache until the cache (51 entries) is full;
+    the rest leak (ufsd_sb_free_block). The reusing pattern-B file takes
+    the pushed blocks back, so the damaged file reads as k blocks of B
+    followed by its own blocks k..15. Every k from 0 to 16 is tried."""
     if read_rec is None or read_rec.get("open") == "fail":
         return "unknown"
     if read_rec.get("bytes") != str(DIRECT):
         return "unknown"
     got = read_rec.get("sha256")
-    if got == filler_sha():
-        return "cross-linked"
-    if got == original_direct_sha:
-        return "intact"
+    own = ut.pattern(kind, seed, DIRECT)
+    fill = ut.pattern("B", 0, BLOCK)
+    for k in range(17):
+        if hashlib.sha256(fill * k + own[k * BLOCK:]).hexdigest() == got:
+            return "intact" if k == 0 else f"cross-linked {k}/16"
     return "unknown"
