@@ -28,6 +28,14 @@
 **   RMTREE dir                      remove a directory tree (files, then dirs)
 **   HOLD path                       open for write, write 100 bytes, then ABEND
 **   SLEEP seconds
+** Kept handles (OSE-020, G-6: a handle that stays open across an operator
+** command; slots 0-3):
+**   KEEP slot path mode             ufs_fopen with mode r or w, kept open
+**   KREAD slot size                 fread up to size bytes from the handle
+**   KWRITE slot pat seed size       fwrite size pattern bytes to the handle
+**   KCLOSE slot                     ufs_fclose
+**   PAUSE seconds                   WTO UFST904I PAUSE, then sleep: the host
+**                                   issues its operator command meanwhile
 ** Patterns: B (byte i = i mod 256, so NULs and every value), R (xorshift32
 ** from seed, low byte per step), Z (all X'00').
 **
@@ -474,6 +482,97 @@ static void do_hold(const char *path)
     __asm__("\tABEND\t999,DUMP" : : : "0", "1", "14", "15");
 }
 
+/* ------------------------------------------------- kept handles (OSE-020) */
+#define NKEEP 4
+static UFSFILE *g_keep[NKEEP];
+
+static UFSFILE *kept(const char *op, const char *a)
+{
+    unsigned n = num(a);
+    if (!a || n >= NKEEP || !g_keep[n]) {
+        printf("UFST %s rc=-1 slot=%s handle=none\n", op, a ? a : "-");
+        return NULL;
+    }
+    return g_keep[n];
+}
+
+static void do_keep(const char *slot, const char *path, const char *mode)
+{
+    unsigned n = num(slot);
+    if (n >= NKEEP || g_keep[n] || (strcmp(mode, "r") && strcmp(mode, "w"))) {
+        printf("UFST KEEP rc=-1 slot=%u bad=1 path=%s\n", n, path);
+        return;
+    }
+    g_keep[n] = ufs_fopen(g_ufs, path, mode);
+    if (!g_keep[n]) { printf("UFST KEEP rc=%d slot=%u open=fail path=%s\n", lastrc(), n, path); return; }
+    printf("UFST KEEP rc=0 slot=%u mode=%s path=%s\n", n, mode, path);
+}
+
+static void do_kread(const char *slot, unsigned size)
+{
+    UFSFILE *fp = kept("KREAD", slot);
+    SHA s;
+    char hex[65];
+    unsigned total = 0, want, got;
+    if (!fp) return;
+    sha_init(&s);
+    while (total < size) {
+        want = size - total;
+        if (want > MAXBUF) want = MAXBUF;
+        got = ufs_fread(g_buf, 1, want, fp);
+        if (got) { sha_add(&s, g_buf, got); total += got; }
+        if (got < want) break;
+    }
+    sha_hex(&s, hex);
+    printf("UFST KREAD rc=%d slot=%s bytes=%u eof=%d ferr=%d\n", fp->error, slot, total,
+           ufs_feof(fp), ufs_ferror(fp));
+    printf("UFST SHA256 %s\n", hex);
+}
+
+static void do_kwrite(const char *slot, char kind, unsigned seed, unsigned size)
+{
+    UFSFILE *fp = kept("KWRITE", slot);
+    PAT p;
+    SHA s;
+    char hex[65];
+    unsigned done = 0, want, got;
+    if (!fp) return;
+    pat_init(&p, kind, seed);
+    sha_init(&s);
+    while (done < size) {
+        want = size - done;
+        if (want > MAXBUF) want = MAXBUF;
+        pat_fill(&p, g_buf, want);
+        got = ufs_fwrite(g_buf, 1, want, fp);
+        if (got) sha_add(&s, g_buf, got);
+        done += got;
+        if (got != want) break;
+    }
+    ufs_fsync(fp);
+    sha_hex(&s, hex);
+    printf("UFST KWRITE rc=%d slot=%s req=%u wr=%u ferr=%d\n", fp->error, slot, size, done, ufs_ferror(fp));
+    printf("UFST SHA256 %s\n", hex);
+}
+
+static void do_kclose(const char *slot)
+{
+    UFSFILE *fp = kept("KCLOSE", slot);
+    int e;
+    if (!fp) return;
+    e = fp->error;
+    ufs_fclose(&g_keep[num(slot)]);
+    printf("UFST KCLOSE rc=%d slot=%s last=%d\n", lastrc(), slot, e);
+}
+
+static void do_pause(unsigned secs)
+{
+    printf("UFST PAUSE start=%u\n", secs);
+    fflush(stdout);
+    wtof("UFST904I PAUSE %u", secs);
+    sleep(secs);
+    printf("UFST PAUSE done=%u\n", secs);
+}
+
 /* ------------------------------------------------------------ main */
 int main(int argc, char **argv)
 {
@@ -526,6 +625,11 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(cmd, "HOLD") && a1) do_hold(a1);
         else if (!strcmp(cmd, "SLEEP") && a1) { sleep(num(a1)); printf("UFST SLEEP done=%u\n", num(a1)); }
+        else if (!strcmp(cmd, "KEEP") && a3) do_keep(a1, a2, a3);
+        else if (!strcmp(cmd, "KREAD") && a2) do_kread(a1, num(a2));
+        else if (!strcmp(cmd, "KWRITE") && a4) do_kwrite(a1, *a2, num(a3), num(a4));
+        else if (!strcmp(cmd, "KCLOSE") && a1) do_kclose(a1);
+        else if (!strcmp(cmd, "PAUSE") && a1) do_pause(num(a1));
         else { printf("UFST BADCMD %s\n", cmd); bad = 1; }
         fflush(stdout);
     }

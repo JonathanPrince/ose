@@ -45,7 +45,7 @@ Merged to main after independent review (2026-11-26):
 | Files survive an IPL | 102, 105 | OSE-105 phase 2: four files identical to phase 1 by sha256 |
 | Binary data round-trips | 102, 104, 105 | OSE-105: 70 000 bytes of every byte value, `cp`, before and after the IPL |
 | Failures reported: full disk, UFSD stopped, command ABEND | 104, 105 | OSE-105 phase 1: `No space left on device`, `I/O error`, `ended by ABEND U0042`; the shell goes on |
-| Independent repeat and human M1 decision | 105 | r1 independent repeat passed (`20261204T083933Z-1555`); r1 findings R105-1/2 closed in r2; R105-3 (r2) closed in r3: VERIFIED `c4c5052`. OSE-105 merged (`96c4ff3`). Human decision 2026-12-04: UFSD G-6/G-15 (rated M1) follow up on OSE-020, a prerequisite to closing M1. **M1 is not closed.** |
+| Independent repeat and human M1 decision | 105 | r1 independent repeat passed (`20261204T083933Z-1555`); r1 findings R105-1/2 closed in r2; R105-3 (r2) closed in r3: VERIFIED `c4c5052`. OSE-105 merged (`96c4ff3`). Human decision 2026-12-04: UFSD G-6/G-15 (rated M1) follow up on OSE-020, a prerequisite to closing M1. OSE-020 (IMPLEMENTED, review next): G-6 confirmed (unmount redirects open handles and working directories; needs a console mount, as parmlib paths cannot be unmounted); G-15 path (a) confirmed (8 blocks shared after an I/O error in truncate; REBUILD before reuse prevents it). Options in `docs/research/2026-12-04-ufsd-integrity.md`; coordinator recommends operator rules plus upstream reports for the single-user lab. **M1 is not closed; the human decides.** |
 
 ## Task board
 
@@ -69,7 +69,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
 | OSE-018 | Strategy for reusing public software (ADR 0012) | MERGED (2026-12-03, `5b396a5`; ADR 0012 accepted; next: a card for controls 7(a), 7(c), 7(e)) | standard → high review | coordinator |
 | OSE-019 | ADR 0012 controls: reuse-check template, check_repo rule, candidate register | VERIFIED (review r1 `0b4cdd7` 2026-12-04, no findings; merge next) | standard, independent review | coordinator |
-| OSE-020 | UFSD integrity: unmount with open handles (G-6), block double allocation after an I/O failure (G-15) | READY (opened 2026-12-04; prerequisite to closing M1) | standard → high, independent high review | — |
+| OSE-020 | UFSD integrity: unmount with open handles (G-6), block double allocation after an I/O failure (G-15) | VERIFIED (review r1 `3f9e006` 2026-12-04, no findings; merge next) | standard → high, independent high review | coordinator |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
@@ -94,7 +94,7 @@ Resolved 2026-11-26:
 
 ## Risks (hypotheses until tested on a guest)
 - **UFSD identity is client-asserted** (`SESS_OPEN`/`SETUSER`, never verified), every client must be APF-authorized, and sessions are not bound to an ASID (OSE-005 U-1, U-3, U-5). A trusted broker is required. Owner: OSE-007, then OSE-010.
-- UFSD integrity: an unmount with open handles redirects them to another file system (G-6), and an I/O failure in truncate or unlink can double-allocate blocks (G-15). Both are rated M1. Not covered by the OSE-006 or OSE-105 acceptance tests. Owner: OSE-020, a prerequisite to closing M1 (human, 2026-12-04).
+- UFSD integrity: an unmount with open handles redirects them to another file system (G-6), and an I/O failure in truncate or unlink can double-allocate blocks (G-15). Both are rated M1. OSE-020 observed both on the guest (G-15 path (a); (b)/(c) not injected). Owner: OSE-020, a prerequisite to closing M1 (human, 2026-12-04); mitigation is the human's decision.
 - UFSD session leak, observed on the guest (OSE-006): a client that ABENDs keeps its session and open fd, and `F UFSD,SESSIONS PRUNE` releases none, probably (not measured) because a batch client's ASID is the initiator's (U-5.5 confirmed, U-5.6 supported). Repeated failures can exhaust the 64 sessions (G-4, G-14). Owner: OSE-010 / broker design; possible upstream report (human).
 - SVC 244 sets JSCBAUTH (full system control) for FACILITY SVC244 READ holders: ADMIN, STARTED (FTPD, HTTPD), STCGROUP, UFSROOT (UFSD). It fails open while RAKF is not initialized; no window observed on the default IPL (OSE-007 UD-3). Upstream design, out of OSE scope (human, 2026-11-30).
 - Upstream default access (OSE-007 UD-1, UD-2; documented, not observed): `DATASET * READ` lets every user read other users' data sets, and Sysgen gives universal READ on every `<USER>.UFSHOME`, so UFS homes are readable directly, bypassing UFSD OWNER checks. Human decision 2026-11-30: upstream default, not OSE's responsibility; the human handles upstream communication. OSE claims about file confidentiality hold only where a site restricts the UFS backing data sets.
@@ -929,3 +929,14 @@ Reviewed `7a885c3..774542f` on `review/OSE-105-r3`: **VERIFIED; R105-3 closed.**
 ## OSE-019 independent review r1 — 2026-12-04
 
 Reviewed `4a75e65..1db088d` on `review/OSE-019-r1`: **VERIFIED**. The template and register satisfy ADR 0012 items 3 and 7(e). An independent creation-history audit confirms that the explicit 22-card exemption contains exactly the pre-acceptance cards and excludes OSE-019/OSE-020; no OSE-015 card exists. Full host suite: 327 tests OK (16 skipped); `check_repo.py` and range diff check returned 0. No findings, guest run, merge or push.
+
+## OSE-020 implemented — 2026-12-04
+
+- **G-6 confirmed** on the guest: after `F UFSD,UNMOUNT` of an earlier disk, a client's open handles and working directory addressed the next file system (reads, an overwrite and a create there, all RC 0). Only console mounts can be unmounted; the parmlib mounts' lowercase paths cannot be entered from the console.
+- **G-15 path (a) confirmed**: an I/O error in truncate left 8 blocks shared between two files, persistent across a UFSD restart; `F UFSD,REBUILD` before reuse prevented it. Paths (b)/(c) not injected.
+- Runs `20261204T200442Z-1612` and `20261204T201052Z-913` RC 0; host 328 OK. Findings, options and two upstream issue drafts (not sent): `docs/research/2026-12-04-ufsd-integrity.md`, OSE-020 card.
+- **Next:** independent high review, then the human's M1 decision.
+
+## OSE-020 independent review r1 — 2026-12-04
+
+Reviewed `4a75e65..baa728c` on `review/OSE-020-r1`: **VERIFIED**. Independent fresh leased run `20261204T205718Z-1411` returned 0 with clean shutdown: G-6 was confirmed, and G-15 was cross-linked 8/16 before and after restart while REBUILD-before-reuse and controls stayed intact. The pinned UFSD citations and exact four-byte `addr[16]` fault mutations were independently checked. Focused host tests passed 8/8; full host suite passed 328 tests; repository/range checks and redaction passed. The lease was released and stopped review volume retained. No findings, merge, push or M1 mitigation decision.
