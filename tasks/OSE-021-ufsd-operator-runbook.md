@@ -1,5 +1,5 @@
 # OSE-021 — UFSD operator runbook: unmount and I/O-error rules for the single-user lab (G-6/G-15, option (a))
-Status: CLAIMED (2026-12-04: claimed by the coordinator; opened on the human's M1 decision, option (a), after OSE-020 merged; prerequisite to closing M1)
+Status: IMPLEMENTED (2026-12-04: claimed and implemented by the coordinator; opened on the human's M1 decision, option (a), after OSE-020 merged; prerequisite to closing M1)
 Milestone: M1 (prerequisite to closing; single-user lab)
 Dependencies: OSE-020 (MERGED, `ebd80c5`)
 Owner: coordinator (Claude Opus 5.5)
@@ -54,11 +54,24 @@ Lightweight note (ADR 0012 item 1: documentation).
 
 ## Handoff
 - Changed files / commits:
+  - `docs/runbooks/ufsd-operator-rules.md` (new): Rule 1 (G-6), Rule 2 (G-15), "Keep the evidence and restore".
+  - `docs/runbooks/README.md`: index row.
+  - `docs/compatibility.md`: one pointer line in the OSE file layer limits.
+  - `docs/status.md`: this card's row. This card. `tasks/usage.jsonl`.
+  - Commits: claim `87c0cf5`; implementation on this branch (see `git log 38bed80..`).
 - Commands run, RC, evidence paths:
-- Tests not run and why:
-- Decisions / ADRs:
-- Known defects / blockers:
-- Next action:
-- Usage/cost if available:
+  - `python scripts/check_repo.py`: RC 0 (`check_repo: OK`; includes the relative-link check for the new runbook and the index).
+  - `git diff --check`: RC 0.
+  - `python -m unittest discover -s tests/host`: RC 0, `Ran 335 tests`, `OK` (2026-12-04).
+- Tests not run and why: no guest run, by design (non-goal). Every rule rests on the OSE-020 runs `20261204T200442Z-1612`, `20261204T201052Z-913` and review run `20261204T205718Z-1411`. The runbook is marked "not run as a procedure".
+- Decisions / ADRs: none. The rules are the human's option (a) of 2026-12-04.
+- How each rule maps to evidence (for acceptance test 3):
+  - Rule 1 (no unmount while `SESSIONS` > 0; no console mounts while OSE is in use): OSE-020 G-6 table (all four redirections, `rc=0`); `UFSD133E` for `/tmp` (parmlib mounts cannot be unmounted). The upstream guide's own sentence "Unmount a file system only when no client has a file open on it" (`ug-ops.typ`) is quoted. `SESSIONS PRUNE` is cited from upstream `ref-cmd.typ` only; OSE-020 did not exercise it.
+  - Rule 2 (stop writes, REBUILD before allocation): OSE-020 `/G15B` (REBUILD before reuse → intact, also after restart) and `/G15A` (no REBUILD → `cross-linked 8/16`, persistent). "Once for each mounted file system" is from upstream `apx-messages.typ`. The early `rc=0`/EOF read is OSE-020's "Before" observation.
+  - No repair step is claimed. Recovery is: stop writing, snapshot the stopped guest (existing OSE-009 runbook), restore from an earlier backup or snapshot, recover files from outside copies. REBUILD is stated **not** to fix files after reuse (observed on `/G15A`; upstream `ug-ops.typ`).
+  - Paths (b)/(c) of G-15 are stated as not observed.
+- Known defects / blockers: G-6 and G-15 remain open UFSD defects (by decision). Not verified: `SESSIONS PRUNE` behaviour on this guest; the `(WRITE)` form of `UFSD063E`; restore of single UFSD data sets (the runbook points to whole-guest snapshot restore, which OSE-009 verified).
+- Next action: independent review (standard tier). After merge, the human declares M1.
+- Usage/cost if available: not available (see `tasks/usage.jsonl`).
 
 ## Independent review and gate result
