@@ -402,24 +402,49 @@ def ufsd_stop(h, data, key):
     data[key] = og.console_new(h, UFSD_DOWN, 180, mark)
 
 
-UFSD_TAKEN = r"\$HASP100 UFSD|IEF403I UFSD|UFSD000I"
+def echo_rx(cmd):
+    """MVS's own hardcopy echo of an operator command on h.console
+    (mvslog.txt, e.g. '0000  4.21.08           S UFSD'). Hercules' echo
+    is in hercules.log only, so a match means MVS received the command."""
+    return r"(^|\s)" + re.escape(cmd) + r"\s*$"
 
 
-def ufsd_start(h, checks, data, key):
-    """S UFSD and wait for READY, on new console lines only. Run 3 phase 2:
-    an S UFSD sent 8 s after the IPL, while NET was still starting, was
-    echoed by Hercules but never started UFSD. So the start must be seen
-    taken ($HASP100/IEF403I/UFSD000I) within 60 s, else S UFSD is sent once
-    more (never while a start is visible, so UFSD is not started twice)."""
+def console_cmd(h, cmd, tries=3, timeout=15):
+    """For idempotent operator commands only ($S PRT1): send, wait for MVS's
+    echo on new lines, resend if none. Returns the attempts used. Run 3
+    phase 2: $S PRT1 and S UFSD entered in the same second (the old PRINTER1
+    wait matched an IPL line already seen) and MVS logged only $S PRT1;
+    run 4 phase 2 logged only S UFSD. Waiting for this echo serializes the
+    commands, so S UFSD is entered on an idle console."""
+    for n in range(tries):
+        mark = len(h.console)
+        h.send("/" + cmd)
+        try:
+            og.console_new(h, echo_rx(cmd), timeout, mark)
+            return n + 1
+        except TimeoutError:
+            print(f"operator command {cmd!r} not echoed (attempt {n + 1})")
+    raise TimeoutError(f"operator command {cmd!r} never reached the MVS console")
+
+
+def ufsd_start(h, checks, data, key, timeout=240):
+    """S UFSD exactly once (review R105-3), then READY on new lines. A start
+    is never resent: no console state proves an unanswered S UFSD was
+    discarded rather than delayed, so a second one could start UFSD twice.
+    The caller enters it on an idle console (console_cmd above, or after
+    P UFSD has ended UFSD). If READY does not come, the check fails closed
+    and the record says whether MVS echoed the command."""
+    checks["c_ufsd_up"] = False
     mark = len(h.console)
     h.send("/S UFSD")
+    data[key + "_sent"] = 1
     try:
-        og.console_new(h, UFSD_TAKEN, 60, mark)
-        data[key + "_sent"] = 1
+        line = og.console_new(h, og.UFSD_READY + r"|UFSD0\d\dE", timeout, mark)
     except TimeoutError:
-        h.send("/S UFSD")
-        data[key + "_sent"] = 2
-    line = og.console_new(h, og.UFSD_READY + r"|UFSD0\d\dE", 240, mark)
+        echoed = any(re.search(echo_rx("S UFSD"), l) for l in h.console[mark:])
+        data[key] = (f"no READY within {timeout}s; MVS echo of S UFSD "
+                     f"{'seen' if echoed else 'not seen'}; not resent (R105-3)")
+        return
     data[key] = line
     checks["c_ufsd_up"] = re.search(og.UFSD_READY, line) is not None
 
@@ -473,8 +498,7 @@ def main():
         for _mid, rx in smoke.IPL_SEQUENCE:
             h.wait(rx, smoke.IPL_TIMEOUT)
         print(f"IPL complete after {round(time.time() - t0)}s")
-        h.send("/$S PRT1")
-        h.wait(r"\$HASP(160|170|000).*PRINTER1|\$HASP150|PRINTER1", 60)
+        data["prt1_sent"] = console_cmd(h, "$S PRT1")   # echoed before S UFSD (R105-3)
         mark = len(h.console)
         if phase == 1:
             values = {"USER": au, "PASS": ap, "HLQ": au, "VOLUME": args.volume}

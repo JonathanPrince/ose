@@ -59,20 +59,142 @@ class TestUfsdAbends(unittest.TestCase):
         self.assertEqual(m1.ufsd_abends(NORMAL + [ABENDT_U0042]), [])
 
 
-class TestUfsdTaken(unittest.TestCase):
-    # run 2 phase 2: the three lines a taken S UFSD produces
-    def test_start_lines(self):
-        for line in ("0200  9.47.39 STC  160  $HASP100 UFSD     ON STCINRDR",
-                     "4000  9.47.39 STC  160  IEF403I UFSD - STARTED - TIME=09.47.39",
-                     "FFFF  9.47.39 STC  160  UFSD000I UFSD 1.5.2 (1A63BF5) STARTING"):
-            with self.subTest(line=line):
-                self.assertRegex(line, m1.UFSD_TAKEN)
+# hardcopy lines from run 4 (20261204T092010Z-40) phase 1 mvslog.txt
+ECHO_PRT1 = "0000  4.21.06           $S PRT1"
+ECHO_START = "0000  4.21.08           S UFSD"
+TAKEN = "0200  4.21.08 STC  149  $HASP100 UFSD     ON STCINRDR"
+READY = "FFFF  4.21.09 STC  149  UFSD001I UFSD 1.5.2 READY -- 6 DISKS, 78K CSA, 64 SESSIONS, 256 FILES"
 
-    def test_echo_alone_is_not_taken(self):
-        # run 3 phase 2: only $HASP000 OK (for $S PRT1) followed the command
-        for line in ("0000  4.14.27           S UFSD", "0000  4.14.27           $HASP000 OK"):
+
+class FakeClock:
+    """Replaces omvs_guest's time module so console_new's waits take no real time."""
+    def __init__(self):
+        self.now = 0.0
+
+    def time(self):
+        return self.now
+
+    def sleep(self, s):
+        self.now += s
+
+
+class FakeHerc:
+    """h.console grows by script: {command: [(seconds after it is sent, line)]}.
+    A command with no entry is lost (run 3: MVS never logged it)."""
+    def __init__(self, clock, script):
+        self.clock, self.script = clock, script
+        self.console, self.sent, self.pending = [], [], []
+
+    def send(self, cmd):
+        self.sent.append(cmd)
+        for dt, line in self.script.get(cmd, []):
+            self.pending.append((self.clock.now + dt, line))
+
+    def _poll(self):
+        due = sorted(x for x in self.pending if x[0] <= self.clock.now)
+        self.pending = [x for x in self.pending if x[0] > self.clock.now]
+        self.console += [line for _t, line in due]
+
+
+class TestEcho(unittest.TestCase):
+    def test_mvs_echo_matches(self):
+        self.assertRegex(ECHO_START, m1.echo_rx("S UFSD"))
+        self.assertRegex(ECHO_PRT1, m1.echo_rx("$S PRT1"))
+
+    def test_other_lines_do_not(self):
+        for line in (TAKEN, READY, "0000  4.14.27           $HASP000 OK",
+                     "0000  4.21.08           S UFSDX", ECHO_PRT1):
             with self.subTest(line=line):
-                self.assertNotRegex(line, m1.UFSD_TAKEN)
+                self.assertNotRegex(line, m1.echo_rx("S UFSD"))
+
+
+class TestStartControlFlow(unittest.TestCase):
+    """Review R105-3: S UFSD is sent at most once, whatever the console does."""
+    def setUp(self):
+        self.clock = FakeClock()
+        self._time = m1.og.time
+        m1.og.time = self.clock
+
+    def tearDown(self):
+        m1.og.time = self._time
+
+    def start(self, script):
+        h = FakeHerc(self.clock, script)
+        checks, data = {}, {}
+        m1.ufsd_start(h, checks, data, "ufsd_start")
+        return h, checks, data
+
+    def test_prompt_start(self):
+        h, checks, data = self.start({"/S UFSD": [(0, ECHO_START), (0, TAKEN), (1, READY)]})
+        self.assertEqual(h.sent, ["/S UFSD"])
+        self.assertIs(checks["c_ufsd_up"], True)
+        self.assertEqual(data["ufsd_start"], READY)
+
+    def test_delayed_acknowledgement_and_ready(self):
+        # the reviewer's case: nothing for 100 s (past the old 60 s probe), then taken
+        h, checks, _ = self.start({"/S UFSD": [(100, ECHO_START), (100, TAKEN), (101, READY)]})
+        self.assertEqual(h.sent, ["/S UFSD"])
+        self.assertIs(checks["c_ufsd_up"], True)
+
+    def test_lost_command_fails_closed_without_resend(self):
+        # run 3: no echo, no start; the old code sent S UFSD a second time
+        h, checks, data = self.start({})
+        self.assertEqual(h.sent, ["/S UFSD"])
+        self.assertIs(checks["c_ufsd_up"], False)
+        self.assertIn("not seen", data["ufsd_start"])
+        self.assertEqual(data["ufsd_start_sent"], 1)
+
+    def test_echoed_but_no_ready_fails_closed_without_resend(self):
+        h, checks, data = self.start({"/S UFSD": [(0, ECHO_START)]})
+        self.assertEqual(h.sent, ["/S UFSD"])
+        self.assertIs(checks["c_ufsd_up"], False)
+        self.assertIn("echo of S UFSD seen", data["ufsd_start"])
+
+    def test_ready_after_timeout_is_not_resent(self):
+        h, checks, _ = self.start({"/S UFSD": [(0, ECHO_START), (300, READY)]})
+        self.clock.sleep(400)
+        h._poll()
+        self.assertEqual(h.sent, ["/S UFSD"])
+        self.assertIs(checks["c_ufsd_up"], False)
+
+    def test_ufsd_error_is_not_up(self):
+        err = "FFFF  4.21.09 STC  149  UFSD002E SOMETHING FAILED"
+        h, checks, data = self.start({"/S UFSD": [(0, ECHO_START), (1, err)]})
+        self.assertEqual(h.sent, ["/S UFSD"])
+        self.assertIs(checks["c_ufsd_up"], False)
+        self.assertEqual(data["ufsd_start"], err)
+
+
+class TestConsoleCmd(unittest.TestCase):
+    """$S PRT1 is idempotent, so it may be resent until MVS echoes it."""
+    def setUp(self):
+        self.clock = FakeClock()
+        self._time = m1.og.time
+        m1.og.time = self.clock
+
+    def tearDown(self):
+        m1.og.time = self._time
+
+    def test_echoed_first_time(self):
+        h = FakeHerc(self.clock, {"/$S PRT1": [(0, ECHO_PRT1)]})
+        self.assertEqual(m1.console_cmd(h, "$S PRT1"), 1)
+        self.assertEqual(h.sent, ["/$S PRT1"])
+
+    def test_lost_then_echoed(self):
+        class Once(FakeHerc):
+            def send(self, cmd):
+                super().send(cmd)
+                if len(self.sent) == 1:
+                    self.pending.clear()       # the first entry is lost
+        h = Once(self.clock, {"/$S PRT1": [(0, ECHO_PRT1)]})
+        self.assertEqual(m1.console_cmd(h, "$S PRT1"), 2)
+        self.assertEqual(h.sent, ["/$S PRT1", "/$S PRT1"])
+
+    def test_never_echoed_raises(self):
+        h = FakeHerc(self.clock, {})
+        with self.assertRaises(TimeoutError):
+            m1.console_cmd(h, "$S PRT1")
+        self.assertEqual(h.sent, ["/$S PRT1"] * 3)
 
 
 class TestVerdict(unittest.TestCase):
