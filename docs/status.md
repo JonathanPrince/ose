@@ -45,7 +45,7 @@ Merged to main after independent review (2026-11-26):
 | Files survive an IPL | 102, 105 | OSE-105 phase 2: four files identical to phase 1 by sha256 |
 | Binary data round-trips | 102, 104, 105 | OSE-105: 70 000 bytes of every byte value, `cp`, before and after the IPL |
 | Failures reported: full disk, UFSD stopped, command ABEND | 104, 105 | OSE-105 phase 1: `No space left on device`, `I/O error`, `ended by ABEND U0042`; the shell goes on |
-| Independent repeat and human M1 decision | 105 | r1 independent repeat passed (`20261204T083933Z-1555`); r1 findings R105-1/2 closed in r2; R105-3 (r2) reworked, focused re-review next. UFSD G-6/G-15 (rated M1) not covered: reviewer recommends a follow-up card as a prerequisite to closing M1, or an explicit rerating; human to decide |
+| Independent repeat and human M1 decision | 105 | r1 independent repeat passed (`20261204T083933Z-1555`); r1 findings R105-1/2 closed in r2; R105-3 (r2) closed in r3: VERIFIED `c4c5052`. UFSD G-6/G-15 (rated M1) not covered: reviewer recommends a follow-up card as a prerequisite to closing M1, or an explicit rerating; human to decide |
 
 ## Task board
 
@@ -73,7 +73,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | MERGED (2026-12-03, `6df521c`; r2 VERIFIED; human review done) | standard → independent review and human | coordinator |
-| OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | IMPLEMENTED (rework r2 2026-12-04 for R105-3; run `20261204T171447Z-930` both phases pass; focused re-review next, then the human's M1 decision) | standard → high and human (M1 gate) | coordinator |
+| OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | VERIFIED (review r3 `c4c5052` 2026-12-04; run `20261204T171447Z-930` both phases pass; the human's M1 decision and merge next) | standard → high and human (M1 gate) | coordinator |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
