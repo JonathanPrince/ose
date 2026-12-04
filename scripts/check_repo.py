@@ -32,6 +32,15 @@ TASK_FIELDS = ["Status", "Milestone", "Dependencies", "Owner", "Risk",
                "Model tier", "Budget", "Baseline commit"]
 TASK_SECTIONS = ["## Goal", "## Acceptance tests", "## Escalation triggers",
                  "## Handoff", "## Independent review"]
+# ADR 0012 control 7(c): cards created after its acceptance (2026-12-03) need
+# "## Reuse check" from IMPLEMENTED onwards. Older cards are exempt by this
+# explicit list (every card that existed at acceptance), never by date guessing.
+# Presence only; reviewers judge the substance (control 7(b)).
+REUSE_SECTION = re.compile(r"^## Reuse check\s*$", re.MULTILINE)
+REUSE_STATUSES = {"IMPLEMENTED", "REVIEW", "VERIFIED", "MERGED"}
+REUSE_EXEMPT = frozenset(["001", "002", "003", "004", "005", "006", "007", "008",
+                          "009", "010", "011", "012", "013", "014", "016", "017",
+                          "018", "101", "102", "103", "104", "105"])
 ADR_STATUSES = {"Proposed", "Accepted", "Rejected", "Superseded", "Deprecated"}
 LOCK_KEYS = ["name", "source_url", "commit", "version", "license_spdx",
              "redistribution", "pinned_by", "verified_date", "verified_by"]
@@ -76,6 +85,10 @@ def check_tasks(root: Path) -> list[str]:
             word = status.split()[0] if status.split() else ""
             if word not in TASK_STATUSES:
                 errs.append(f"{card.name}: invalid Status '{word}'")
+            if (word in REUSE_STATUSES and m.group(1) not in REUSE_EXEMPT
+                    and not REUSE_SECTION.search(text)):
+                errs.append(f"{card.name}: missing section '## Reuse check' "
+                            f"(ADR 0012, required from IMPLEMENTED)")
         for s in TASK_SECTIONS:
             if s not in text:
                 errs.append(f"{card.name}: missing section '{s}'")

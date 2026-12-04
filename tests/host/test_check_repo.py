@@ -59,6 +59,66 @@ class RepoCopy(unittest.TestCase):
                         encoding="utf-8")
         self.assertTrue(any("'## Handoff'" in e for e in check_repo.check_tasks(self.tmp)))
 
+    # ADR 0012 control 7(c): the reuse-check rule
+    def _card(self, num, status, reuse):
+        lines = [f"# OSE-{num} - synthetic", f"Status: {status}", "Milestone: M1", "Dependencies: none",
+                 "Owner: x", "Risk: low", "Model tier: standard", "Budget: local-only", "Baseline commit: x",
+                 "", "## Goal and non-goals"]
+        if reuse:
+            lines += ["## Reuse check", "Lightweight note."]
+        lines += ["## Acceptance tests", "## Escalation triggers", "## Handoff",
+                  "## Independent review and gate result"]
+        card = self.tmp / "tasks" / f"OSE-{num}-synthetic.md"
+        card.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return card
+
+    def _reuse_errors(self):
+        return [e for e in check_repo.check_tasks(self.tmp) if "Reuse check" in e]
+
+    def test_reuse_check_missing_from_implemented_onwards_fails(self):
+        for status in ("IMPLEMENTED", "REVIEW", "VERIFIED", "MERGED (x)"):
+            with self.subTest(status=status):
+                self._card("990", status, reuse=False)
+                errs = self._reuse_errors()
+                self.assertEqual(len(errs), 1)
+                self.assertIn("OSE-990-synthetic.md", errs[0])
+
+    def test_reuse_check_not_required_before_implemented(self):
+        for status in ("BACKLOG", "READY", "CLAIMED", "BLOCKED"):
+            with self.subTest(status=status):
+                self._card("990", status, reuse=False)
+                self.assertEqual(self._reuse_errors(), [])
+
+    def test_reuse_check_present_passes(self):
+        self._card("990", "MERGED", reuse=True)
+        self.assertEqual(self._reuse_errors(), [])
+
+    def test_exempt_older_card_passes(self):
+        card = next((self.tmp / "tasks").glob("OSE-002-*.md"))
+        self.assertNotIn("## Reuse check", card.read_text(encoding="utf-8"))
+        self.assertIn("002", check_repo.REUSE_EXEMPT)
+        self.assertEqual(self._reuse_errors(), [])
+
+    def test_lower_number_not_on_exempt_list_fails(self):
+        # exemption is by the explicit list, not by number or date
+        self.assertNotIn("015", check_repo.REUSE_EXEMPT)
+        self._card("015", "IMPLEMENTED", reuse=False)
+        errs = self._reuse_errors()
+        self.assertEqual(len(errs), 1)
+        self.assertIn("OSE-015-synthetic.md", errs[0])
+
+    def test_reuse_heading_must_be_a_heading(self):
+        card = self._card("990", "IMPLEMENTED", reuse=False)
+        card.write_text(card.read_text(encoding="utf-8") + "see ## Reuse check elsewhere\n", encoding="utf-8")
+        self.assertEqual(len(self._reuse_errors()), 1)
+
+    def test_exempt_list_names_only_cards_that_existed_at_acceptance(self):
+        # every exempt number is a real card; none created after 2026-12-03 (019 onwards)
+        have = {c.name[4:7] for c in (ROOT / "tasks").glob("OSE-*.md")}
+        self.assertLessEqual(check_repo.REUSE_EXEMPT, have)
+        self.assertNotIn("019", check_repo.REUSE_EXEMPT)
+        self.assertNotIn("020", check_repo.REUSE_EXEMPT)
+
     def test_lock_rejects_short_sha_and_missing_keys(self):
         (self.tmp / "dependencies.lock.json").write_text(json.dumps({
             "schema_version": 1,

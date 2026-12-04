@@ -25,6 +25,10 @@ This file puts spec §7 ("Task lifecycle", tiers, cost controls) into practice. 
 
 A failed test is never marked as passed. A test that was not run goes under "Tests not run and why".
 
+## Reuse check (ADR 0012)
+
+Every card created after 2026-12-03 carries a `## Reuse check` section (lightweight note or full evaluation; forms in `tasks/TEMPLATE.md`). It is completed before IMPLEMENTED; `scripts/check_repo.py` fails a card at IMPLEMENTED or later without it, except the cards that existed at acceptance (its explicit `REUSE_EXEMPT` list). The check proves presence only; the reviewer judges the substance (ADR 0012 control 7(b)). Record each serious candidate in `docs/research/reuse-candidates.md`.
+
 ## Model tiers and routing
 
 Cards name a **tier**, never a vendor or model. Mapping tiers to models is local, optional configuration and stays out of this repository.
