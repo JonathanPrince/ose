@@ -899,3 +899,7 @@ Reviewed `9af2eb8..26b0a81` on `review/OSE-105-r1`: **changes requested**. Indep
 - **R105-2:** RAKFHASH is recorded and rejected (119-byte limit; licence UNRESOLVED).
 - **Run 3** failed on a UFSD start race in the driver, fixed by confirming the start was taken. **Run 4 `20261204T092010Z-40`** passed both phases.
 - **Next:** a focused re-review, then the human's M1 decision, including G-6/G-15.
+
+## OSE-105 focused review r2 — 2026-12-04
+
+Reviewed `4e55122..64705ec` on `review/OSE-105-r2`: **changes requested**. R105-1 and R105-2 are closed; focused host tests passed 12/12, the full host suite passed 311 tests, and independent fresh leased run `20261204T100530Z-538` passed phase 1 17/17 and phase 2 9/9 with clean shutdowns and matching build hashes. R105-3/P2: `ufsd_start()` retries after an observation timeout without proving the first `S UFSD` was discarded, so a delayed first start can be followed by a second command; neither successful run exercised the resend path. Add an at-most-once start strategy and control-flow regression. The human's M1 decision, including G-6/G-15, remains pending. The stopped r2 volume is retained; no merge or push.
