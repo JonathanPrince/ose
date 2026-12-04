@@ -20,7 +20,7 @@ Non-goals (all M1 cards): multi-user use or claims, new SVCs or other authorized
 - Spec §5 M1 row; the OSE-006 harness pattern (two phases around an IPL, evidence export); OSE-101..104.
 
 ## Allowed files / interfaces
-`tests/guest/m1/`, `docs/status.md` (M1 gate rows), this card, `tasks/usage.jsonl`.
+`tests/guest/m1/`, `tests/host/test_m1_guest.py` (added for review R105-1, which asked for host regressions of the driver's oracle), `docs/status.md` (M1 gate rows), this card, `tasks/usage.jsonl`.
 
 ## Acceptance tests (commands and expected outcomes)
 1. `sh tests/guest/m1/run.sh` on a disposable volume returns 0 with every test PASS, clean shutdowns and no UFSD ABEND except deliberate ones.
@@ -39,7 +39,10 @@ Due before M1 closes. It records what would be done differently and proposes fol
 **sha256, three copies.**
 - The copies are in `src/utils/ufstest/ufstest.c` (OSE-006) and `tests/guest/posix/posixt.c` (OSE-102); the latter says it copied the former. `tests/guest/omvs/omvsth.c` (OSE-104) says it copied posixt.c.
 - All three are test code. omvsth.c runs inside the OMVST test build's SVC 244 window, never in the production OMVS.
-- **R0 (searched: the OSE tree, pinned libc370 `fcde4e8`, ufsd `1a63bf5`, MVP):** no digest in the platform libraries. Inside OSE, the first copy should have been factored into one shared test source instead of being copied twice.
+- **R0 (searched: the OSE tree, pinned libc370 `fcde4e8`, ufsd `1a63bf5`, MVP, RAKF `941b07dc`):** libc370, ufsd and MVP have no digest. Inside OSE, the first copy should have been factored into one shared test source instead of being copied twice.
+- **R0 candidate rejected: RAKF's `SRCLIB/RAKFHASH.hlasm`** (RAKF v2.1.0 at the locked `941b07dc`; added in rework r1, review R105-2). It is a reentrant, standard-linkage SHA-256 routine whose header says it is callable from problem-state cc370 tooling. It was rejected at desk review for two reasons:
+  - **Size limit:** `RHMAXIN EQU 119` limits one call to 119 bytes of input; a longer input returns R15 = 8 with the output unchanged. It cannot hash the 70 000- to 262 144-byte files these tests stream.
+  - **Rights:** the lock records RAKF's licence as `UNRESOLVED`. Its LICENSE at the pin says it "MUST NOT BE SOLD, GIVEN, OR OTHERWISE DISTRIBUTED TO ANY OTHER COMPANY WITHOUT THE PRIOR WRITTEN PERMISSION" (lock `license_evidence`), so it may be evaluated but not redistributed (ADR 0004, ADR 0012 item 6).
 - **R1 candidate found:** `mvslovers/crypto370`, the library that the pinned httpd 4.5.1 already declares (`httpd/mbt.toml`: `"mvslovers/crypto370" = ">=1.0.1"`).
   - Version: tag v1.0.1, commit `f05595d7baa0cb2f44cbda535fee4a6639c032a5`.
   - Licence: MIT (`LICENSE`). Its sha256 sources say "Based on Brad Conte's crypto-algorithms (public domain)" (`src/sha256*.c`, README "Origin and licenses").

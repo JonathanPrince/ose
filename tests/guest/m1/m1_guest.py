@@ -35,7 +35,8 @@ phases, each one IPL, as OSE-006:
            P UFSD, clean shutdown.
 
 In both phases: no UFSD ABEND on the console (none is deliberate in this
-suite) and JSCBAUTH clear at READY after every shell.
+suite; any IEA995I counts, see ufsd_abends) and JSCBAUTH clear at READY
+after every shell.
 
 Reuses the OSE-101..104 harness (tests/guest/omvs/omvs_guest.py: Tso, call,
 probe, shell_cmd, cmd_lines, ufsd_start, ufsd_sessions, deploy_deck) and
@@ -410,16 +411,12 @@ def ufsd_restart(h, checks, data):
 
 
 def ufsd_abends(window):
-    """UFSD ABEND lines (OSE-006 pattern). An IEA995I symptom dump is
-    UFSD's unless the lines after it show abendt's deliberate U0042."""
-    out = []
-    for i, l in enumerate(window):
-        if not re.search(ug.UFSD_ABEND, l):
-            continue
-        if "IEA995I" in l and re.search(r"0042", " ".join(window[i:i + 6])):
-            continue
-        out.append(l)
-    return out
+    """Console lines that may show a UFSD ABEND (OSE-006 pattern), with no
+    exemption (review R105-1): every IEA995I symptom dump counts, also one
+    near the deliberate abendt U0042, which has produced no console line in
+    any run so far. If abendt ever does, the check fails and a person
+    decides; it never passes by guessing whose dump it was."""
+    return [l for l in window if re.search(ug.UFSD_ABEND, l)]
 
 
 def main():
