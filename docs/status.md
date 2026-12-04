@@ -45,7 +45,7 @@ Merged to main after independent review (2026-11-26):
 | Files survive an IPL | 102, 105 | OSE-105 phase 2: four files identical to phase 1 by sha256 |
 | Binary data round-trips | 102, 104, 105 | OSE-105: 70 000 bytes of every byte value, `cp`, before and after the IPL |
 | Failures reported: full disk, UFSD stopped, command ABEND | 104, 105 | OSE-105 phase 1: `No space left on device`, `I/O error`, `ended by ABEND U0042`; the shell goes on |
-| Independent repeat and human M1 decision | 105 | pending; UFSD G-6/G-15 (rated M1) not covered, human to decide |
+| Independent repeat and human M1 decision | 105 | r1 independent repeat passed (`20261204T083933Z-1555`); r1 findings R105-1/2 reworked, focused re-review next. UFSD G-6/G-15 (rated M1) not covered: reviewer recommends a follow-up card as a prerequisite to closing M1, or an explicit rerating; human to decide |
 
 ## Task board
 
@@ -73,7 +73,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | MERGED (2026-12-03, `6df521c`; r2 VERIFIED; human review done) | standard → independent review and human | coordinator |
-| OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | IMPLEMENTED (2026-12-03; run `20261203T144044Z-1071` both phases pass; independent repeat and human M1 decision next) | standard → high and human (M1 gate) | coordinator |
+| OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | IMPLEMENTED (rework r1 2026-12-04; run `20261204T092010Z-40` both phases pass; focused re-review next, then the human's M1 decision) | standard → high and human (M1 gate) | coordinator |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
@@ -892,3 +892,10 @@ Next:
 ## OSE-105 independent review r1 — 2026-12-04
 
 Reviewed `9af2eb8..26b0a81` on `review/OSE-105-r1`: **changes requested**. Independent fresh leased run `20261204T083933Z-1555` passed phase 1 17/17 and phase 2 9/9, with both shutdowns clean; build hashes match OSE-104 r2. Full host suite passed 299 tests; repository/range and redaction checks passed. R105-1/P2: the no-UFSD-ABEND oracle can hide an unrelated `IEA995I` whenever `0042` occurs within its six-line window; the exemption was never exercised by either real run and needs a safe rule plus host regressions. R105-2/P2: the mandatory reuse retrospective omitted pinned RAKF's problem-state-callable `RAKFHASH` R0 candidate; record and reject it for its 119-byte limit and unresolved redistribution. Recommendation for the human M1 gate: G-6/G-15 may be implemented on a follow-up card, but that card should remain prerequisite to M1 closure while both gaps are rated M1. The stopped review volume is retained; no merge or push.
+
+## OSE-105 rework r1 — 2026-12-04
+
+- **R105-1:** the IEA995I/U0042 exemption is removed (fails closed), and host regressions are added in `tests/host/test_m1_guest.py`.
+- **R105-2:** RAKFHASH is recorded and rejected (119-byte limit; licence UNRESOLVED).
+- **Run 3** failed on a UFSD start race in the driver, fixed by confirming the start was taken. **Run 4 `20261204T092010Z-40`** passed both phases.
+- **Next:** a focused re-review, then the human's M1 decision, including G-6/G-15.

@@ -1,5 +1,5 @@
 # OSE-105 — M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab)
-Status: IMPLEMENTED (2026-12-03; single-user lab only; independent repeat (acceptance 3) and the human's M1 decision next)
+Status: IMPLEMENTED (rework r1 2026-12-04 for R105-1 and R105-2; focused re-review next, then the human's M1 decision; single-user lab only)
 Milestone: M1 (single-user lab only)
 Dependencies: OSE-101..OSE-104
 Owner: coordinator
@@ -124,6 +124,42 @@ These entries belong in the candidate register `docs/research/reuse-candidates.m
   - An independent review that reruns `sh tests/guest/m1/run.sh` on a fresh volume, for example `DASD_VOLUME=ose-review-105-r1`.
   - Then the human decides M1. That decision includes whether G-6/G-15 must be covered first.
 - **Usage/cost if available:** not measured.
+### Rework r1 — 2026-12-04 (review `review/OSE-105-r1`, `4e55122`)
+- **R105-1 (P2), ABEND exemption.** The exemption is removed (`759247a`).
+  - `ufsd_abends()` now returns every console line that matches OSE-006's UFSD ABEND pattern. Every `IEA995I` counts, including one next to the deliberate `abendt` U0042, so the check fails closed.
+  - No ABENDT-specific console record exists to bind an exemption to: `abendt`'s U0042 produced no console line in any of the five runs (author 1–4, reviewer 1).
+  - If it ever does, `m1_no_ufsd_abend` fails, and a person decides.
+  - **Host regressions:** `tests/host/test_m1_guest.py` (new; the card's allowed files now name it).
+    - The near-collision from the review: a UFSD dump, other lines, then U0042.
+    - A dump directly before U0042, which is still reported.
+    - The `IEF450I UFSD`, `UFSD098E` and `IEA995I` forms.
+    - U0042 alone, and a normal UFSD start, session count and `P UFSD` copied from run 2's console: neither is reported.
+    - The verdict: missing, false and only-`True`.
+  - Against the old function, the two near-collision tests fail. Against the new one, all pass.
+  - **Replay:** the new `ufsd_abends()` over the whole saved consoles of runs 1 and 2 and the reviewer's run `20261204T083933Z-1555` (six `mvslog.txt` files) finds 0 lines in each.
+- **R105-2 (P2), RAKFHASH.** Added to the retrospective as a rejected R0 candidate (`759247a`):
+  - `RHMAXIN EQU 119`: a call is limited to 119 bytes and returns R15 = 8 beyond that.
+  - The lock records RAKF's licence as `UNRESOLVED`, with a no-distribution clause.
+  - The "no digest" claim is narrowed to libc370, ufsd and MVP.
+- **Run 3 `20261204T090702Z-848`: RC 1, a harness start race** (fixed in `6761624`).
+  - Phase 1 passed 17/17.
+  - In phase 2, which has no deploy job, `S UFSD` was sent 8 s after the IPL while NET was still starting. Hercules echoed it, but MVS never started UFSD: no `$HASP100 UFSD` line, and no `UFSD001I` within 240 s. No session ran.
+  - **Fix:** the driver now waits up to 60 s for the start to be seen taken (`$HASP100 UFSD`, `IEF403I UFSD` or `UFSD000I`), sends `S UFSD` once more if not, then waits for READY on new lines only. The restart in phase 1 uses the same function.
+  - Host fixtures: the three real start lines from run 2, and the echo-only lines from run 3.
+- **Run 4 `20261204T092010Z-40` on `6761624`: RC 0.**
+  - Phase 1 17/17 (376 s), phase 2 9/9 (177 s). Hercules rc 0 and a clean shutdown in both.
+  - `S UFSD` was taken on the first send at every start, so **the resend path was not exercised**.
+  - Observations as in run 2:
+    - the full disk is reached at `f7`, leaving a 32 768-byte partial file;
+    - `cat: text: I/O error` (rc 1) and `ls: cannot open directory '.': I/O error` (rc 2) while UFSD is stopped;
+    - UFSD sessions 0→0 in both phases;
+    - all four kept files are identical after the IPL;
+    - `ufsd_abend_lines` and `console_abend_lines` are empty in both phases.
+  - Hashes: `summary.txt` `dfa41b24913071f00fef7871b6b3386bc79851ab870fa32dec6a2ca93099994c`; `phase1/result.json` `23c7c9a89e811308e2bd84333bd2cb6421493f1e91ddcbbcba562d61801e877c`; `phase2/result.json` `eab75e5ec7dba851cdb8a95ae5d6c53a5e989f2eec245529e5832cdf62d1296e`.
+  - Redaction (188 files, values not printed): MVSCE01 0 files; MVSCE02 0 files. IBMUSER's string: 4 files, 70 occurrences, all of them the system HLQ or `N1=`.
+- **Host suite** on `6761624`: `python -I -m unittest discover -s tests/host` ran 311 tests, OK, RC 0 (299 before, plus 12 in `test_m1_guest.py`). `check_repo` OK; `git diff --check` clean.
+- **G-6/G-15:** the reviewer recommends a follow-up card that remains a prerequisite to closing M1 while both are rated M1. That is recorded in the M1 gate table for the human.
+
 ## Independent review and gate result
 
 ### Round r1 — 2026-12-04
