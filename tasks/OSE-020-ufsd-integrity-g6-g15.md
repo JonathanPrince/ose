@@ -1,5 +1,5 @@
 # OSE-020 — UFSD integrity: unmount with open handles (G-6) and block double allocation after an I/O failure (G-15)
-Status: VERIFIED (review r1 `3f9e006` 2026-12-04, no findings; merge next; the human's M1 decision on the G-6/G-15 options)
+Status: MERGED (2026-12-04 to main `ebd80c5` on the human's instruction; VERIFIED r1 `3f9e006`; human M1 decision 2026-12-04: option (a), operator rules (OSE-021) and upstream reports)
 Milestone: M1 (prerequisite to closing; single-user lab)
 Dependencies: OSE-006 (MERGED, harness and `ufstest`), OSE-009 (snapshot and restore), OSE-105 (MERGED, `96c4ff3`)
 Owner: coordinator
