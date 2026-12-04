@@ -36,6 +36,17 @@ Merged to main after independent review (2026-11-26):
 | Execution mechanisms/runtime feasibility and actual OSE interfaces | 008, 011, 012 | met as documented feasibility; isolation measurements remain in M2 |
 | Remaining M0 questions, UFSD/toolchain/process decisions and M1 decomposition | 010 | accepted 2026-12-02 by owner delegation after independent r2 review; ADRs 0009–0011 accepted; no security requirement waived |
 
+## M1 gate (single-user lab only) → owning tasks
+
+| Spec M1 row part | Tasks | Evidence/state |
+|---|---|---|
+| `OMVS` starts and exits cleanly | 101, 105 | OSE-101 merged; OSE-105 run `20261203T144044Z-1071` (`artifacts/evidence/ose-105/guest/runs/20261203T144044Z-1071/`): both phases pass, UFSD session count back at 0 |
+| `hello` and basic commands work | 103, 104, 105 | OSE-103/104 merged; OSE-105 phase 1 in the production OMVS |
+| Files survive an IPL | 102, 105 | OSE-105 phase 2: four files identical to phase 1 by sha256 |
+| Binary data round-trips | 102, 104, 105 | OSE-105: 70 000 bytes of every byte value, `cp`, before and after the IPL |
+| Failures reported: full disk, UFSD stopped, command ABEND | 104, 105 | OSE-105 phase 1: `No space left on device`, `I/O error`, `ended by ABEND U0042`; the shell goes on |
+| Independent repeat and human M1 decision | 105 | r1 independent repeat passed (`20261204T083933Z-1555`); r1 findings R105-1/2 closed in r2; R105-3 (r2) closed in r3: VERIFIED `c4c5052`. UFSD G-6/G-15 (rated M1) not covered: reviewer recommends a follow-up card as a prerequisite to closing M1, or an explicit rerating; human to decide |
+
 ## Task board
 
 | Task | Title | Status | Tier | Owner |
@@ -62,7 +73,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | MERGED (2026-12-03, `6df521c`; r2 VERIFIED; human review done) | standard → independent review and human | coordinator |
-| OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | READY (OSE-101..104 merged 2026-12-03) | standard | — |
+| OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | VERIFIED (review r3 `c4c5052` 2026-12-04; run `20261204T171447Z-930` both phases pass; the human's M1 decision and merge next) | standard → high and human (M1 gate) | coordinator |
 
 ## Decisions needed from the human
 Resolved 2026-11-26:
@@ -867,3 +878,38 @@ Next:
 - **OSE-105 (M1 acceptance) is READY.**
 - A follow-up card is still to be opened for ADR 0012 controls 7(a), 7(c) and 7(e).
 - **Volumes:** `ose-g104-b`, `ose-g104-c`, `ose-review-104-r1`, `ose-review-104-r2` and `ose-try-104` are no longer needed for review and can be removed under a lease.
+
+## OSE-105 implemented — 2026-12-03
+
+- **M1 acceptance suite** (`tests/guest/m1/`; two phases around an IPL; single-user lab only).
+  - Run 1 failed on a driver timing race (the deploy listing was read too early) and was fixed.
+  - Run `20261203T144044Z-1071` passed both phases (17/17 and 9/9) with clean shutdowns. Host suite: 299 OK.
+- **ADR 0012 retrospective** is on the card. Its sha256 follow-up (pin `mvslovers/crypto370`) is the human's decision.
+- **Next:**
+  - independent repeat on a fresh volume;
+  - then the human's M1 decision, including whether UFSD G-6/G-15 must be covered first.
+
+## OSE-105 independent review r1 — 2026-12-04
+
+Reviewed `9af2eb8..26b0a81` on `review/OSE-105-r1`: **changes requested**. Independent fresh leased run `20261204T083933Z-1555` passed phase 1 17/17 and phase 2 9/9, with both shutdowns clean; build hashes match OSE-104 r2. Full host suite passed 299 tests; repository/range and redaction checks passed. R105-1/P2: the no-UFSD-ABEND oracle can hide an unrelated `IEA995I` whenever `0042` occurs within its six-line window; the exemption was never exercised by either real run and needs a safe rule plus host regressions. R105-2/P2: the mandatory reuse retrospective omitted pinned RAKF's problem-state-callable `RAKFHASH` R0 candidate; record and reject it for its 119-byte limit and unresolved redistribution. Recommendation for the human M1 gate: G-6/G-15 may be implemented on a follow-up card, but that card should remain prerequisite to M1 closure while both gaps are rated M1. The stopped review volume is retained; no merge or push.
+
+## OSE-105 rework r1 — 2026-12-04
+
+- **R105-1:** the IEA995I/U0042 exemption is removed (fails closed), and host regressions are added in `tests/host/test_m1_guest.py`.
+- **R105-2:** RAKFHASH is recorded and rejected (119-byte limit; licence UNRESOLVED).
+- **Run 3** failed on a UFSD start race in the driver, fixed by confirming the start was taken. **Run 4 `20261204T092010Z-40`** passed both phases.
+- **Next:** a focused re-review, then the human's M1 decision, including G-6/G-15.
+
+## OSE-105 focused review r2 — 2026-12-04
+
+Reviewed `4e55122..64705ec` on `review/OSE-105-r2`: **changes requested**. R105-1 and R105-2 are closed; focused host tests passed 12/12, the full host suite passed 311 tests, and independent fresh leased run `20261204T100530Z-538` passed phase 1 17/17 and phase 2 9/9 with clean shutdowns and matching build hashes. R105-3/P2: `ufsd_start()` retries after an observation timeout without proving the first `S UFSD` was discarded, so a delayed first start can be followed by a second command; neither successful run exercised the resend path. Add an at-most-once start strategy and control-flow regression. The human's M1 decision, including G-6/G-15, remains pending. The stopped r2 volume is retained; no merge or push.
+
+## OSE-105 rework r2 — 2026-12-04
+
+- **R105-3:** `S UFSD` is now sent exactly once and never resent; no READY fails closed. Run 3's lost start was caused by two operator commands entered in the same second. `$S PRT1` is now confirmed by MVS's echo before `S UFSD` is sent. Control-flow host regressions show exactly one start in every case.
+- **Run 5 `20261204T171447Z-930`** passed both phases (17/17, 9/9). Host suite: 320 tests OK.
+- **Next:** a focused re-review, then the human's M1 decision, including G-6/G-15.
+
+## OSE-105 focused review r3 — 2026-12-04
+
+Reviewed `7a885c3..774542f` on `review/OSE-105-r3`: **VERIFIED; R105-3 closed.** `ufsd_start()` sends `S UFSD` exactly once and fails closed without a resend; the delayed-start and all failure-path host regressions assert one command. `$S PRT1` alone uses the bounded, echo-confirmed idempotent retry, and `main()` serializes it before the start. The old phase-2 logs confirm the cause: run 3 logged only `$S PRT1`, while run 4 logged only `S UFSD`. Focused host tests passed 21/21, the full host suite passed 320 tests, and repository/range checks passed. No guest repeat, merge or push. The human now decides M1, including G-6/G-15.
