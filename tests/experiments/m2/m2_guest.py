@@ -19,9 +19,9 @@ One IPL:
  6. Clean shutdown.
 
 Every saved file has both guest passwords redacted. Each exp<n>_ran check is
-analyze.accepted(): RC 0000 and complete records (review R201-1). Exit 0 if
-every planned experiment was accepted and the shutdown was clean, whatever
-the experiments found.
+analyze.accepted(): RC 0000 and complete, well-formed records (reviews
+R201-1, R201-4). Exit 0 if every planned experiment was accepted and the
+shutdown was clean, whatever the experiments found.
 """
 import argparse
 import hashlib
@@ -195,7 +195,7 @@ def main():
             lines5 += exp5_tso(tso, ev, h, secrets, uu, up, loadlib, data)
             lines5 = [l for l in lines5 if "EXP5 " in l]
             data["exp5_lines"] = lines5
-            obs["exp5"] = an.exp5(lines5)
+            obs["exp5"] = an.exp5(lines5, user=uu)
             checks["exp5_ran"] = an.accepted("5", rc, obs["exp5"])
             stop = any(v.get("pswd", "").startswith("FINDING") for v in obs["exp5"].values())
             if stop:
@@ -249,13 +249,13 @@ def main():
                     print(f"OBS exp6: {o['outcome']}")
                 elif k == "exp5":
                     for w, r in o.items():
-                        print(f"OBS exp5 {w}: acee={r['acee_present']} user={r['acee_user']} sp={r['acee_sp']} "
+                        print(f"OBS exp5 {w}: acee={r['acee']} present={r['acee_present']} user={r['acee_user']} sp={r['acee_sp']} "
                               f"pswd={r['pswd']} count={r['pswd_count']}")
                 else:
                     print(f"OBS exp3: h3a={o['h3a']} h3b={o['h3b']} h3c={o['h3c']} abended={o['abended']}")
         if "exp1" in obs:
             o = obs["exp1"]
-            print(f"OBS exp1: valid={o['valid']} leak_k={o['leak_k']} problems={o['problems']}")
+            print(f"OBS exp1: outcome={o['outcome']} leak_k={o['leak_k']} problems={o['problems']}")
             for size, s in o["stacks"].items():
                 print(f"OBS exp1 stack={size}: capacity={s['capacity']} capped={s['capped']}")
             d = o["diagnostic"]
