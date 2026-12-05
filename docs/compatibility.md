@@ -21,6 +21,7 @@ Seeded by OSE-012 from libc370 2.25.1 (`fcde4e88`). Per-function source location
 - Paths are resolved by the layer against its own cwd (UFSD does not interpret `.` or `..`): at most 251 characters resolved, 59 per component (ENAMETOOLONG). No symbolic links exist on UFSD. `a/..` is resolved only if `a` exists and is a directory (ENOENT, ENOTDIR otherwise); a trailing `/` never creates a file; `rmdir` of a path ending in `.` or `..` is EINVAL.
 - Before anything that creates a name, the layer checks that the parent is a directory: UFSD itself adds a directory entry to a regular file when asked to create `file/x` (OSE-102 guest run 1).
 - Errors use libc370's errno names. Not thread-safe.
+- UFSD 1.5.2 can redirect open files after an unmount (G-6) and give blocks out twice after an I/O error (G-15) (OSE-020). The lab works around both with operator rules: [runbooks/ufsd-operator-rules.md](runbooks/ufsd-operator-rules.md). Both stay open defects to fix before any multi-user milestone.
 
 Test IDs: guest tests `T-PSX-001`..`008` (`tests/guest/posix/`; first run `20261202T131059Z-38500`, r1 rework run in the OSE-102 card); host test `tests/host/test_libose.py` for the mapping logic.
 

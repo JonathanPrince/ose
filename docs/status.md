@@ -70,7 +70,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-018 | Strategy for reusing public software (ADR 0012) | MERGED (2026-12-03, `5b396a5`; ADR 0012 accepted; next: a card for controls 7(a), 7(c), 7(e)) | standard → high review | coordinator |
 | OSE-019 | ADR 0012 controls: reuse-check template, check_repo rule, candidate register | MERGED (`cd463d4` 2026-12-04; VERIFIED r1 `0b4cdd7`) | standard, independent review | coordinator |
 | OSE-020 | UFSD integrity: unmount with open handles (G-6), block double allocation after an I/O failure (G-15) | MERGED (`ebd80c5` 2026-12-04; VERIFIED r1 `3f9e006`) | standard → high, independent high review | coordinator |
-| OSE-021 | UFSD operator runbook: unmount and I/O-error rules for the single-user lab (G-6/G-15, option (a)) | READY (opened 2026-12-04; prerequisite to closing M1) | economy → standard, independent review | — |
+| OSE-021 | UFSD operator runbook: unmount and I/O-error rules for the single-user lab (G-6/G-15, option (a)) | VERIFIED (review r3 `9cf36b6` 2026-12-05, no findings; prerequisite to closing M1) | economy → standard, independent review | coordinator |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
@@ -941,6 +941,18 @@ Reviewed `4a75e65..1db088d` on `review/OSE-019-r1`: **VERIFIED**. The template a
 ## OSE-020 independent review r1 — 2026-12-04
 
 Reviewed `4a75e65..baa728c` on `review/OSE-020-r1`: **VERIFIED**. Independent fresh leased run `20261204T205718Z-1411` returned 0 with clean shutdown: G-6 was confirmed, and G-15 was cross-linked 8/16 before and after restart while REBUILD-before-reuse and controls stayed intact. The pinned UFSD citations and exact four-byte `addr[16]` fault mutations were independently checked. Focused host tests passed 8/8; full host suite passed 328 tests; repository/range checks and redaction passed. The lease was released and stopped review volume retained. No findings, merge, push or M1 mitigation decision.
+
+## OSE-021 independent review r1 — 2026-12-05
+
+Reviewed `38bed80..dc2e359` on `review/OSE-021-r1`: **changes requested**. R21-1/P2: the stale-session procedure omits OSE-006's observed batch case, where the program ended but its JES2 initiator ASID remained alive and PRUNE released zero sessions; the zero-session guard must remain fail-closed and the procedure must not imply that waiting for program termination resolves it. R21-2/P3: the orphaned inode retaining reallocated block pointers must be labelled as an inference, as it is in OSE-020. Other G-6/G-15 and pinned-manual claims check out; no invented repair was found. Host suite 335 OK (16 skipped), repository and range checks passed. No guest, merge or push.
+
+## OSE-021 focused review r2 — 2026-12-05
+
+Reviewed `acb6028..9b79857` on `review/OSE-021-r2`: **changes requested**. R21-2 is closed and R21-1 now fails closed on a nonzero session count. R21-3/P2: the new `P UFSD`/`S UFSD` fallback must stop every UFSD client, not only OSE programs, accurately describe `UFSD098W` as in-flight work, and refuse restart after `UFSD130W` superblock writeback failure. R21-4/P3: the JES2-initiator explanation for PRUNE releasing zero must remain labelled as an inference; the zero-release result itself was observed. Host suite 335 OK (16 skipped), repository and range checks passed. No guest, merge or push.
+
+## OSE-021 focused review r3 — 2026-12-05
+
+Reviewed `cc43a50..a51ce1c` on `review/OSE-021-r3`: **VERIFIED; R21-3 and R21-4 closed.** The fallback now stops every UFSD client, treats `UFSD098W` as incomplete in-flight work, permits restart only after a clean `UFSD099I` stop, and fails closed on `UFSD130W`; the preservation shutdown carries the same safeguards. The PRUNE-zero observation and inferred JES2-initiator explanation are clearly separated. Pinned-manual and OSE-006/OSE-020 evidence checks passed. Host suite 335 OK (16 skipped), repository and range checks passed. No guest, merge or push.
 
 ## OSE-019 and OSE-020 merged; M1 decision on G-6/G-15 — 2026-12-04
 
