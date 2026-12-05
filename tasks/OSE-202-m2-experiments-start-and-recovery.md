@@ -1,5 +1,5 @@
 # OSE-202 — M2 experiments that change the system or end an address space: EXP-002 and EXP-004
-Status: BACKLOG (2026-12-05: needs the human's approvals listed below before READY)
+Status: READY (2026-12-05: human approved A1, A2 and A3 in advance; may run in parallel with OSE-201 once its storage probe is reviewed)
 Milestone: M2
 Dependencies: OSE-008 (MERGED, designs); OSE-201 (shares harness and the storage probe; may run in parallel once its probe is reviewed)
 Owner:
@@ -12,6 +12,7 @@ Guest resources: lease required; disposable volumes restored from `h009-base-202
 Baseline commit:
 
 ## Human approvals required (recorded here with date before the work they cover)
+**Recorded 2026-12-05: the human approved A1, A2 and A3 in advance, including both A3 points (writing the helper and running it). No further approval from the human is needed for this card's scope.** Independent review is still required for the A3 helper before it runs (AGENTS.md: security and privileged changes), and every escalation trigger below still stops the work.
 - **A1, EXP-002:** add the procedure `OSEXP2` to `SYS2.PROCLIB` on the disposable image and START it repeatedly from the console, up to the failure point (design: `docs/research/experiments/EXP-002-address-space-start.md`).
 - **A2, EXP-004 steps 1–4:** none beyond this card (unauthorized driver and child).
 - **A3, EXP-004 step 5:** a test helper obtains 4 KB of CSA in a separately started address space, which is then cancelled (`C jobname`). Obtaining CSA needs authorized code: **the human approves the helper before it is written and again before it runs** (spec §3.2). If A3 is not given, step 5 is recorded as not run.

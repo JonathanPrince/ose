@@ -1,7 +1,7 @@
 # OSE-205 — M2 architecture ADR, measured storage budget and M2 gate review
 Status: BACKLOG (2026-12-05: after OSE-201..204 are VERIFIED or MERGED)
 Milestone: M2 (gate)
-Dependencies: OSE-201, OSE-202, OSE-203, OSE-204; EXP-008 only if the human decides to run it
+Dependencies: OSE-201, OSE-202, OSE-203, OSE-204, OSE-206 (EXP-008)
 Owner:
 Risk: medium (decision document; it sets the direction for M3)
 Model tier: high
@@ -13,7 +13,7 @@ Baseline commit:
 
 ## Goal and non-goals
 Goal: close the spec §5 M2 row with what was measured.
-- **Comparison** of the TCB and address-space models from EXP-001..004 (and EXP-008 if run): task creation time, private and common storage per process, concurrent capacity, resource recovery on each end type. Every number cites its run id and evidence path.
+- **Comparison** of the TCB and address-space models from EXP-001..004 and EXP-008: task creation time, private and common storage per process, concurrent capacity, resource recovery on each end type. Every number cites its run id and evidence path.
 - **Storage budget:** per process, per pipe, per session, against the guest's private area and CSA/SQA as measured; how many concurrent processes the single-user lab supports.
 - **Architecture ADR** (new number) that accepts, revises or supersedes ADR 0009 for M2's result, and states what M3 needs: whether multi-user requires PM-B or PM-C with an authorized launcher, what OSE-017 (M-5 entry) must provide, and which hypotheses (OSE-008 X-1, U-8) remain open.
 - **M2 gate table** in `docs/status.md`, like the M1 table: each spec item, its owning task and evidence.

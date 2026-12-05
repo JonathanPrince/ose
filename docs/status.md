@@ -51,7 +51,7 @@ Merged to main after independent review (2026-11-26):
 
 | Spec M2 row part | Tasks | Evidence/state |
 |---|---|---|
-| Compare TCB and address-space experiments | 201, 202, 205 | not started; designs EXP-001..008 in `docs/research/experiments/` (OSE-008); EXP-007 run (UD-5) |
+| Compare TCB and address-space experiments | 201, 202, 206, 205 | not started; designs EXP-001..008 in `docs/research/experiments/` (OSE-008); EXP-007 run (UD-5) |
 | spawn/wait/exit | 203 | not started |
 | Two concurrent compiled programs transfer data through a bounded pipe | 204 | not started |
 | EOF/backpressure/ABEND cleanup | 202 (EXP-004), 204 | not started |
@@ -88,16 +88,18 @@ Merged to main after independent review (2026-11-26):
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | MERGED (2026-12-03, `6df521c`; r2 VERIFIED; human review done) | standard → independent review and human | coordinator |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | MERGED (`96c4ff3` 2026-12-04; VERIFIED r3 `c4c5052`; run `20261204T171447Z-930`) | standard → high and human (M1 gate) | coordinator |
 | OSE-201 | M2 experiments without authorized code: EXP-001, 003, 005, 006 | READY (2026-12-05) | standard → high, high independent review | — |
-| OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | BACKLOG (needs human approvals A1, A3) | high, high review and human | — |
+| OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | READY (2026-12-05; A1/A3 approved by the human) | high, high review and human | — |
 | OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | BACKLOG (design after OSE-201 results; code after review and human approval) | high, high review and human | — |
 | OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | BACKLOG (after OSE-203 design) | high, high review and human | — |
 | OSE-205 | M2 architecture ADR, storage budget, gate review | BACKLOG (after OSE-201..204) | high, high review and human (M2 gate) | — |
+| OSE-206 | M2 experiment EXP-008: task key isolation in one address space | READY (2026-12-05; human approved incl. Phase B) | high, high review | — |
 
 ## Decisions needed from the human
-Open for M2 (2026-12-05):
-- **OSE-202 A1:** approve adding the procedure `OSEXP2` to `SYS2.PROCLIB` on a disposable image and STARTing it to the failure point (EXP-002).
-- **OSE-202 A3:** approve, or decline, a test-only authorized helper that obtains CSA for EXP-004 step 5 (approval before it is written and again before it runs). Declined → step 5 is recorded as not run.
-- **EXP-008:** run it only if OSE should separate more than one trust domain inside one address space. No card until you decide; its Phase B also needs authorized code.
+Resolved for M2 (2026-12-05, human):
+- **OSE-202 A1, A3 approved in advance**, including writing and running the EXP-004 step 5 CSA helper; no second approval needed. Independent review of the helper before it runs still applies.
+- **EXP-008 approved in advance**, including Phase B's test-only authorized program (written and run on a disposable image); no second approval needed. Card OSE-206.
+
+Open for M2:
 - **OSE-203:** phase 2 (code) starts only after you approve the reviewed design, in particular its rule for children running during the shell's SVC 244 windows.
 
 Resolved 2026-11-26:
@@ -131,7 +133,7 @@ Resolved 2026-11-26:
 
 ## Next actions
 1. M2: claim OSE-201 (READY) and run EXP-001, 003, 005 and 006 on leased disposable guests.
-2. Human: decide OSE-202 A1 and A3 and whether EXP-008 is wanted (see "Decisions needed").
+2. OSE-202 and OSE-206 are READY (approved by the human 2026-12-05); they follow OSE-201 on the guest.
 3. After OSE-201's EXP-001/003 results: OSE-203 phase 1 design note and Proposed ADR, for independent review and human approval.
 4. Then OSE-204 (bounded pipe) and OSE-205 (ADR, storage budget, M2 gate).
 5. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
@@ -993,3 +995,4 @@ Reviewed `cc43a50..a51ce1c` on `review/OSE-021-r3`: **VERIFIED; R21-3 and R21-4 
 ## M2 cards opened — 2026-12-05
 
 On the human's request after M1 closed, M2 (spec §5) was split into five cards: OSE-201 (READY: EXP-001, 003, 005, 006; no authorized code or system change), OSE-202 (EXP-002 and EXP-004; needs approvals A1 and A3), OSE-203 (spawn/wait/exit on PM-C; design first, code after review and human approval), OSE-204 (bounded pipe with EOF, backpressure and ABEND cleanup) and OSE-205 (architecture ADR, measured storage budget, M2 gate). EXP-008 has no card until the human decides it is wanted. An M2 gate table was added, and "Next actions" was replaced; its previous items (OSE-009, OSE-014, M0a/M0b) were all done.
+- Later the same day the human approved OSE-202 A1 and A3 and EXP-008 (including its authorized Phase B helper) in advance, with no second approval needed; OSE-202 is READY and EXP-008 got card OSE-206 (READY). Independent review before any authorized helper runs still applies.
