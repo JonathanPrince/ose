@@ -47,6 +47,17 @@ Merged to main after independent review (2026-11-26):
 | Failures reported: full disk, UFSD stopped, command ABEND | 104, 105 | OSE-105 phase 1: `No space left on device`, `I/O error`, `ended by ABEND U0042`; the shell goes on |
 | Independent repeat and human M1 decision | 105 | OSE-105 merged (`96c4ff3`); OSE-020 merged (`ebd80c5`): G-6 and G-15 path (a) confirmed on the guest. **Human decision 2026-12-04: option (a)** for the single-user lab M1 — operator rules in a runbook (OSE-021) and upstream reports (the human sends the OSE-020 drafts); both gaps stay open defects to fix before any multi-user milestone. OSE-021 merged (`d44c141`, runbook `docs/runbooks/ufsd-operator-rules.md`, VERIFIED r3 `9cf36b6`). **M1 (single-user lab) CLOSED: declared by the human 2026-12-05.** |
 
+## M2 gate (process/IPC feasibility and prototype; single-user lab) → owning tasks
+
+| Spec M2 row part | Tasks | Evidence/state |
+|---|---|---|
+| Compare TCB and address-space experiments | 201, 202, 205 | not started; designs EXP-001..008 in `docs/research/experiments/` (OSE-008); EXP-007 run (UD-5) |
+| spawn/wait/exit | 203 | not started |
+| Two concurrent compiled programs transfer data through a bounded pipe | 204 | not started |
+| EOF/backpressure/ABEND cleanup | 202 (EXP-004), 204 | not started |
+| Architecture ADR and measured storage budget | 205 | not started; ADR 0009 is the current direction (PM-C single-user lab first) |
+| Measure common/private storage, task creation time, concurrent capacity, resource recovery (spec §5 M0b/M2 paragraph) | 201, 202, 204, 205 | not started |
+
 ## Task board
 
 | Task | Title | Status | Tier | Owner |
@@ -76,8 +87,19 @@ Merged to main after independent review (2026-11-26):
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | MERGED (2026-12-03, `6df521c`; r2 VERIFIED; human review done) | standard → independent review and human | coordinator |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | MERGED (`96c4ff3` 2026-12-04; VERIFIED r3 `c4c5052`; run `20261204T171447Z-930`) | standard → high and human (M1 gate) | coordinator |
+| OSE-201 | M2 experiments without authorized code: EXP-001, 003, 005, 006 | READY (2026-12-05) | standard → high, high independent review | — |
+| OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | BACKLOG (needs human approvals A1, A3) | high, high review and human | — |
+| OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | BACKLOG (design after OSE-201 results; code after review and human approval) | high, high review and human | — |
+| OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | BACKLOG (after OSE-203 design) | high, high review and human | — |
+| OSE-205 | M2 architecture ADR, storage budget, gate review | BACKLOG (after OSE-201..204) | high, high review and human (M2 gate) | — |
 
 ## Decisions needed from the human
+Open for M2 (2026-12-05):
+- **OSE-202 A1:** approve adding the procedure `OSEXP2` to `SYS2.PROCLIB` on a disposable image and STARTing it to the failure point (EXP-002).
+- **OSE-202 A3:** approve, or decline, a test-only authorized helper that obtains CSA for EXP-004 step 5 (approval before it is written and again before it runs). Declined → step 5 is recorded as not run.
+- **EXP-008:** run it only if OSE should separate more than one trust domain inside one address space. No card until you decide; its Phase B also needs authorized code.
+- **OSE-203:** phase 2 (code) starts only after you approve the reviewed design, in particular its rule for children running during the shell's SVC 244 windows.
+
 Resolved 2026-11-26:
 - The OSE-002 gate was amended (recording only; enforcement in OSE-013).
 - OSE-011, 012 and 013 were approved.
@@ -108,9 +130,11 @@ Resolved 2026-11-26:
 - **JSCBAUTH after an ABEND the shell does not catch** (OSE-101 acceptance 2a): it read 0 at READY in every run, but the mechanism that clears it is unidentified. Open lab risk.
 
 ## Next actions
-1. Integrate VERIFIED OSE-009 (6f13967 and independent review), including the reviewed lease protocol; then prepare OSE-014 for claim.
-2. Complete OSE-014: separate package configuration from shared tooling, implement actual MVP packaging/install tests and a second example, validate the standalone export, then obtain independent review and human M0a acceptance.
-3. After M0a, start OSE-006/007/008 using that platform, then OSE-010 for the remaining M0b/OSE gate and M1 queue. Existing security requirements remain mandatory. Repository publication remains a separate human decision.
+1. M2: claim OSE-201 (READY) and run EXP-001, 003, 005 and 006 on leased disposable guests.
+2. Human: decide OSE-202 A1 and A3 and whether EXP-008 is wanted (see "Decisions needed").
+3. After OSE-201's EXP-001/003 results: OSE-203 phase 1 design note and Proposed ADR, for independent review and human approval.
+4. Then OSE-204 (bounded pipe) and OSE-205 (ADR, storage budget, M2 gate).
+5. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
 
 ## Review log
 Entries written by the independent reviewer, kept verbatim. The round-2 OSE-013 entry ("not VERIFIED; awaiting check") was superseded by the round-3 entry below.
@@ -965,3 +989,7 @@ Reviewed `cc43a50..a51ce1c` on `review/OSE-021-r3`: **VERIFIED; R21-3 and R21-4 
 - **Merged** on the human's instruction: OSE-021 (`d44c141`), the UFSD operator runbook for G-6 and G-15 (`docs/runbooks/ufsd-operator-rules.md`), VERIFIED in focused review r3 (`9cf36b6`) after findings R21-1 to R21-4 were fixed.
 - **M1 (single-user lab only) is closed**, declared by the human on 2026-12-05. G-6 and G-15 remain open UFSD defects covered by operator rules; a fix (upstream or an approved local patch) is required before any multi-user milestone. The OSE-020 upstream drafts are the human's to send.
 - **Volumes removed** on the human's instruction, each under a lease: `ose-g020-a`, `ose-review-020-r1`. The baseline volume `ose-sysgen-1` is unchanged; no leases are held.
+
+## M2 cards opened — 2026-12-05
+
+On the human's request after M1 closed, M2 (spec §5) was split into five cards: OSE-201 (READY: EXP-001, 003, 005, 006; no authorized code or system change), OSE-202 (EXP-002 and EXP-004; needs approvals A1 and A3), OSE-203 (spawn/wait/exit on PM-C; design first, code after review and human approval), OSE-204 (bounded pipe with EOF, backpressure and ABEND cleanup) and OSE-205 (architecture ADR, measured storage budget, M2 gate). EXP-008 has no card until the human decides it is wanted. An M2 gate table was added, and "Next actions" was replaced; its previous items (OSE-009, OSE-014, M0a/M0b) were all done.
