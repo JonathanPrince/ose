@@ -9,7 +9,7 @@ Reviewer tier: high (independent) and human
 Budget: local-only
 Branch: task/OSE-202-m2-experiments-start-and-recovery
 Guest resources: lease required; disposable volumes restored from `h009-base-20261127t165549z-1614`, one per run; never `ose-sysgen-1`
-Baseline commit: `8ea0ca8` (OSE-201 rework r1; head of `task/OSE-201-m2-experiments-unprivileged`, not yet merged: this card reuses its harness `tests/experiments/m2/` and storage probe; main `f1e9035`)
+Baseline commit: `62ae32d` (OSE-201 VERIFIED, review r4 `e6fe6f4`; rebased 2026-12-05 from `8ea0ca8`; head of `task/OSE-201-m2-experiments-unprivileged`, not yet merged: this card reuses its harness `tests/experiments/m2/` and storage probe; main `f1e9035`)
 
 ## Human approvals required (recorded here with date before the work they cover)
 **Recorded 2026-12-05: the human approved A1, A2 and A3 in advance, including both A3 points (writing the helper and running it). No further approval from the human is needed for this card's scope.** Independent review is still required for the A3 helper before it runs (AGENTS.md: security and privileged changes), and every escalation trigger below still stops the work.
