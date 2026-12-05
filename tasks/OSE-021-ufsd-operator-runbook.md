@@ -1,5 +1,5 @@
 # OSE-021 — UFSD operator runbook: unmount and I/O-error rules for the single-user lab (G-6/G-15, option (a))
-Status: IMPLEMENTED (2026-12-05: rework r3 for R21-3/R21-4 after review r2 `cc43a50`; rework r2 for R21-1/R21-2 after review r1 `acb6028`; claimed 2026-12-04 by the coordinator; opened on the human's M1 decision, option (a), after OSE-020 merged; prerequisite to closing M1)
+Status: VERIFIED (2026-12-05: review r3 `9cf36b6`, no findings; rework r3 for R21-3/R21-4 after review r2 `cc43a50`; rework r2 for R21-1/R21-2 after review r1 `acb6028`; claimed 2026-12-04 by the coordinator; opened on the human's M1 decision, option (a), after OSE-020 merged; prerequisite to closing M1)
 Milestone: M1 (prerequisite to closing; single-user lab)
 Dependencies: OSE-020 (MERGED, `ebd80c5`)
 Owner: coordinator (Claude Opus 5.5)
