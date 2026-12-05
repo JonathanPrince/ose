@@ -17,10 +17,14 @@ Both stay **open defects**. They need a real fix, upstream or through an approve
 2. **No unmount while any session exists.** Before `F UFSD,UNMOUNT PATH=…`, enter `F UFSD,SESSIONS`. Unmount only if the answer is `UFSD050I ACTIVE SESSIONS: 0`.
    - The list does not say which file system a session uses. A session's open files and its working directory can be on any disk, including one that only moves in the table.
    - So any session at all blocks the unmount, not only sessions on the disk you want to remove.
-3. **Stale sessions.** A session whose program has ended stays in the list, for example after an ABEND (OSE-006 T008).
-   - `F UFSD,SESSIONS PRUNE` releases the sessions of address spaces that no longer exist: `UFSD052I` for each, then `UFSD053I`.
-   - Enter `F UFSD,SESSIONS` again afterwards. The count must be 0.
-   - PRUNE does not release the session of a program that is still running. If the count stays above 0, wait until that program ends, or end it, before you unmount.
+3. **Stale sessions.** A session whose program has ended can stay in the list, for example after an ABEND (OSE-006 T-UFSD-008, [2026-11-30-ufsd-guest-tests.md](../research/2026-11-30-ufsd-guest-tests.md), "Failure behaviour").
+   - `F UFSD,SESSIONS PRUNE` releases the sessions of address spaces that no longer exist: `UFSD052I` for each, then `UFSD053I`. Enter `F UFSD,SESSIONS` again afterwards.
+   - **PRUNE may release nothing.** For a batch client the address space is the JES2 initiator's, and the initiator stays after the job ends. In T-UFSD-008 a batch client ABENDed with a file open, its job ended, and `SESSIONS PRUNE` released **0** sessions: the session and its open file stayed listed. Waiting, or ending the program, does not make such a session go away.
+   - **While the count is above 0, do not unmount.** This holds whether the sessions are live or stale.
+   - **What you can do instead:** leave the file system mounted, and stop here. Or, when no OSE program is running, stop and start UFSD (`P UFSD`, then `S UFSD`):
+     - A mount made from the console is not kept across a stop (upstream `ug-ops.typ`, "Mounting and Unmounting"), so the stop itself takes the file system away. No `UNMOUNT` is needed. Observed in OSE-020 run `20261204T201052Z-913`: after `P UFSD` and `S UFSD` the server answered `UFSD001I … READY -- 6 DISKS` (the six parmlib mounts only), and the console mounts had to be mounted again (`UFSD060I`).
+     - Stale sessions belong to the stopped server; T-UFSD-008 reports that they last "until UFSD restarts". OSE has not listed the sessions right after a restart, so enter `F UFSD,SESSIONS` after the start and check that the count is 0 before relying on it.
+     - If the stop reports `UFSD098W` (clients still connected), the next `S UFSD` frees what the stop kept (upstream `ug-recover.typ`, "How UFSD Ends"). OSE has not observed `UFSD098W`.
 
 **Why.**
 - UFSD keeps an open file's disk, and a session's working-directory disk, as a position in its table of mounted file systems.
@@ -78,7 +82,7 @@ UFSD prints it **once for each mounted file system**, however many errors follow
 - **Which files may be affected:**
   - each file whose truncate returned 52: its old blocks were handed out again;
   - each file that was created, written or extended on that disk after the error: it may have received those blocks;
-  - a removed file whose remove returned 52 is already gone from its directory (observed). Its inode still names the blocks, but no path reaches it.
+  - a removed file whose remove returned 52 is already gone from its directory (observed). That its inode still names the blocks, which were then handed out again, is **inferred** from the code and from the truncate result, not observed: no path reaches that inode, so a client cannot read it.
 - **Do not trust what those files contain.** Data read from any of them may be another file's data. Comparing against a copy kept elsewhere, for example by sha256, is the only check available.
 - Then do the steps in "Keep the evidence and restore".
 

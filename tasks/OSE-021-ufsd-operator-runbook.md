@@ -1,5 +1,5 @@
 # OSE-021 — UFSD operator runbook: unmount and I/O-error rules for the single-user lab (G-6/G-15, option (a))
-Status: IMPLEMENTED (2026-12-04: claimed and implemented by the coordinator; opened on the human's M1 decision, option (a), after OSE-020 merged; prerequisite to closing M1)
+Status: IMPLEMENTED (2026-12-05: rework r2 for R21-1/R21-2 after review r1 `acb6028`; claimed 2026-12-04 by the coordinator; opened on the human's M1 decision, option (a), after OSE-020 merged; prerequisite to closing M1)
 Milestone: M1 (prerequisite to closing; single-user lab)
 Dependencies: OSE-020 (MERGED, `ebd80c5`)
 Owner: coordinator (Claude Opus 5.5)
@@ -66,11 +66,11 @@ Lightweight note (ADR 0012 item 1: documentation).
 - Tests not run and why: no guest run, by design (non-goal). Every rule rests on the OSE-020 runs `20261204T200442Z-1612`, `20261204T201052Z-913` and review run `20261204T205718Z-1411`. The runbook is marked "not run as a procedure".
 - Decisions / ADRs: none. The rules are the human's option (a) of 2026-12-04.
 - How each rule maps to evidence (for acceptance test 3):
-  - Rule 1 (no unmount while `SESSIONS` > 0; no console mounts while OSE is in use): OSE-020 G-6 table (all four redirections, `rc=0`); `UFSD133E` for `/tmp` (parmlib mounts cannot be unmounted). The upstream guide's own sentence "Unmount a file system only when no client has a file open on it" (`ug-ops.typ`) is quoted. `SESSIONS PRUNE` is cited from upstream `ref-cmd.typ` only; OSE-020 did not exercise it.
+  - Rule 1 (no unmount while `SESSIONS` > 0; no console mounts while OSE is in use): OSE-020 G-6 table (all four redirections, `rc=0`); `UFSD133E` for `/tmp` (parmlib mounts cannot be unmounted). The upstream guide's own sentence "Unmount a file system only when no client has a file open on it" (`ug-ops.typ`) is quoted. `SESSIONS PRUNE`: its function is cited from upstream `ref-cmd.typ`; OSE-006 T-UFSD-008 observed it release **0** sessions for an ABENDed batch client (the JES2 initiator's ASID stays), which the runbook now states (R21-1).
   - Rule 2 (stop writes, REBUILD before allocation): OSE-020 `/G15B` (REBUILD before reuse → intact, also after restart) and `/G15A` (no REBUILD → `cross-linked 8/16`, persistent). "Once for each mounted file system" is from upstream `apx-messages.typ`. The early `rc=0`/EOF read is OSE-020's "Before" observation.
   - No repair step is claimed. Recovery is: stop writing, snapshot the stopped guest (existing OSE-009 runbook), restore from an earlier backup or snapshot, recover files from outside copies. REBUILD is stated **not** to fix files after reuse (observed on `/G15A`; upstream `ug-ops.typ`).
   - Paths (b)/(c) of G-15 are stated as not observed.
-- Known defects / blockers: G-6 and G-15 remain open UFSD defects (by decision). Not verified: `SESSIONS PRUNE` behaviour on this guest; the `(WRITE)` form of `UFSD063E`; restore of single UFSD data sets (the runbook points to whole-guest snapshot restore, which OSE-009 verified).
+- Known defects / blockers: G-6 and G-15 remain open UFSD defects (by decision). Not verified: `SESSIONS PRUNE` releasing a session of an ended address space (only the zero-release batch case was observed, T-UFSD-008); the session count right after `S UFSD`; `UFSD098W`; the `(WRITE)` form of `UFSD063E`; restore of single UFSD data sets (the runbook points to whole-guest snapshot restore, which OSE-009 verified).
 - Next action: independent review (standard tier). After merge, the human declares M1.
 - Usage/cost if available: not available (see `tasks/usage.jsonl`).
 
@@ -83,3 +83,8 @@ Lightweight note (ADR 0012 item 1: documentation).
 - The G-6 redirection, uppercase-path boundary, G-15 cross-link, REBUILD-before-reuse result, persistence after restart, and upstream command/message text otherwise match the OSE-020 evidence and pinned UFSD `1a63bf52` manuals. No invented file-repair procedure was found.
 - `python -I -m unittest discover -s tests/host`: RC 0, 335 tests OK (16 skipped; rerun outside the Windows sandbox after its Git Bash named-object restriction invalidated the first attempt). `python scripts/check_repo.py`: RC 0. `git diff --check 38bed80..dc2e359`: RC 0. No credential value was added.
 - No guest run was required. No merge or push.
+
+**Rework r2 (2026-12-05, coordinator).**
+- R21-1: Rule 1 step 3 now says that PRUNE can release nothing (T-UFSD-008: batch client, JES2 initiator ASID stays, 0 released), that waiting or ending the program does not clear such a session, and that no unmount may run while the count is above 0. The only next steps given are: stop there, or, with no OSE program running, `P UFSD`/`S UFSD`. A console mount is not kept across a stop (upstream `ug-ops.typ`; observed in OSE-020 run `20261204T201052Z-913`: `READY -- 6 DISKS` after the restart, then `UFSD060I` for the remount). The session count after a restart was not observed, so the runbook tells the operator to check it. The handoff's claim about PRUNE is corrected.
+- R21-2: the orphaned inode still naming reallocated blocks is now marked **inferred** from the code and the truncate result, as in the OSE-020 findings.
+- Checks: see the commit; `python scripts/check_repo.py` and `git diff --check` RC 0.
