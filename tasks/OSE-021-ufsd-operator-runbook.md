@@ -101,3 +101,11 @@ Lightweight note (ADR 0012 item 1: documentation).
 - R21-3: the `P UFSD`/`S UFSD` fallback in Rule 1 step 3 now requires every program that uses UFSD to be stopped first (OSE programs, and HTTPD or FTPD if they run), citing pinned `ug-ops.typ` "Stopping". `UFSD098W` is given with its exact text and meaning (clients still in flight; their requests not completed; files they wrote are suspect). `UFSD130W` fails closed: no `S UFSD`; the data set goes to "Keep the evidence and restore". `S UFSD` only after a stop that shows neither and ends with `UFSD099I`. The same precondition and the record of `UFSD130W`/`UFSD098W` were added to the shutdown step of "Keep the evidence and restore". Not observed by OSE: `UFSD098W`, `UFSD130W`.
 - R21-4: PRUNE releasing 0 sessions stays marked observed; the JES2-initiator explanation is now a separate bullet labelled inferred, not measured, as in the T-UFSD-008 note.
 - Checks: `python scripts/check_repo.py` RC 0, `git diff --check` RC 0. Host suite not rerun: documentation and task files only (last run on `dc2e359`, 335 OK; reviewer's on `9b79857`, 335 OK).
+
+**Focused review r3 — VERIFIED (2026-12-05).** Reviewed `cc43a50..a51ce1c` on `review/OSE-021-r3`.
+
+- **R21-3 closed:** the stop/restart fallback requires every UFSD client to stop, including HTTPD/FTPD; it gives `UFSD098W` its pinned in-flight/incomplete-request meaning, treats affected files as suspect, and permits `S UFSD` only after a stop with neither warning and with `UFSD099I`. `UFSD130W` now fails closed: no restart, preserve and restore. The same safeguards cover the final evidence-preservation shutdown.
+- **R21-4 closed:** the ended job, retained session/open file and PRUNE-zero result remain observed; the JES2-initiator explanation is separately and explicitly labelled inferred, not measured.
+- The changes agree with pinned UFSD `1a63bf52` `ug-ops.typ:69-87`, `ug-recover.typ` and `apx-messages.typ`, and with OSE-006/OSE-020 evidence. No other meaning changed.
+- `python -I -m unittest discover -s tests/host`: RC 0, 335 tests OK (16 skipped). `python scripts/check_repo.py` and `git diff --check cc43a50..a51ce1c`: RC 0. No credential-like value was added.
+- No guest run was required. No merge or push.

@@ -950,6 +950,10 @@ Reviewed `38bed80..dc2e359` on `review/OSE-021-r1`: **changes requested**. R21-1
 
 Reviewed `acb6028..9b79857` on `review/OSE-021-r2`: **changes requested**. R21-2 is closed and R21-1 now fails closed on a nonzero session count. R21-3/P2: the new `P UFSD`/`S UFSD` fallback must stop every UFSD client, not only OSE programs, accurately describe `UFSD098W` as in-flight work, and refuse restart after `UFSD130W` superblock writeback failure. R21-4/P3: the JES2-initiator explanation for PRUNE releasing zero must remain labelled as an inference; the zero-release result itself was observed. Host suite 335 OK (16 skipped), repository and range checks passed. No guest, merge or push.
 
+## OSE-021 focused review r3 — 2026-12-05
+
+Reviewed `cc43a50..a51ce1c` on `review/OSE-021-r3`: **VERIFIED; R21-3 and R21-4 closed.** The fallback now stops every UFSD client, treats `UFSD098W` as incomplete in-flight work, permits restart only after a clean `UFSD099I` stop, and fails closed on `UFSD130W`; the preservation shutdown carries the same safeguards. The PRUNE-zero observation and inferred JES2-initiator explanation are clearly separated. Pinned-manual and OSE-006/OSE-020 evidence checks passed. Host suite 335 OK (16 skipped), repository and range checks passed. No guest, merge or push.
+
 ## OSE-019 and OSE-020 merged; M1 decision on G-6/G-15 — 2026-12-04
 
 - **Merged** on the human's instruction: OSE-019 (`cd463d4`) and OSE-020 (`ebd80c5`). The `docs/status.md`/`usage.jsonl`/research-index conflicts were appends on both sides and kept both. Host suite on `ebd80c5`: 335 tests OK; `check_repo` OK.
