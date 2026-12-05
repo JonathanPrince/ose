@@ -1,15 +1,15 @@
 # OSE-202 — M2 experiments that change the system or end an address space: EXP-002 and EXP-004
-Status: READY (2026-12-05: human approved A1, A2 and A3 in advance; may run in parallel with OSE-201 once its storage probe is reviewed)
+Status: CLAIMED (2026-12-05, coordinator; human approved A1, A2 and A3 in advance. Guest runs of EXP-004 wait for the independent review of OSE-201's storage probe; the A3 helper runs only after its own independent review)
 Milestone: M2
 Dependencies: OSE-008 (MERGED, designs); OSE-201 (shares harness and the storage probe; may run in parallel once its probe is reviewed)
-Owner:
+Owner: coordinator (Claude Opus 5.5)
 Risk: high (operator START, a `SYS2.PROCLIB` change on a disposable image, and in EXP-004 step 5 a cancelled address space holding CSA through a test helper)
 Model tier: high
 Reviewer tier: high (independent) and human
 Budget: local-only
 Branch: task/OSE-202-m2-experiments-start-and-recovery
 Guest resources: lease required; disposable volumes restored from `h009-base-20261127t165549z-1614`, one per run; never `ose-sysgen-1`
-Baseline commit:
+Baseline commit: `e623247` (head of `task/OSE-201-m2-experiments-unprivileged`, not yet merged: this card reuses its harness `tests/experiments/m2/` and storage probe; main `f1e9035`)
 
 ## Human approvals required (recorded here with date before the work they cover)
 **Recorded 2026-12-05: the human approved A1, A2 and A3 in advance, including both A3 points (writing the helper and running it). No further approval from the human is needed for this card's scope.** Independent review is still required for the A3 helper before it runs (AGENTS.md: security and privileged changes), and every escalation trigger below still stops the work.
