@@ -19,12 +19,15 @@ Both stay **open defects**. They need a real fix, upstream or through an approve
    - So any session at all blocks the unmount, not only sessions on the disk you want to remove.
 3. **Stale sessions.** A session whose program has ended can stay in the list, for example after an ABEND (OSE-006 T-UFSD-008, [2026-11-30-ufsd-guest-tests.md](../research/2026-11-30-ufsd-guest-tests.md), "Failure behaviour").
    - `F UFSD,SESSIONS PRUNE` releases the sessions of address spaces that no longer exist: `UFSD052I` for each, then `UFSD053I`. Enter `F UFSD,SESSIONS` again afterwards.
-   - **PRUNE may release nothing.** For a batch client the address space is the JES2 initiator's, and the initiator stays after the job ends. In T-UFSD-008 a batch client ABENDed with a file open, its job ended, and `SESSIONS PRUNE` released **0** sessions: the session and its open file stayed listed. Waiting, or ending the program, does not make such a session go away.
+   - **PRUNE may release nothing (observed).** In T-UFSD-008 a batch client ABENDed with a file open, its job ended, and `SESSIONS PRUNE` released **0** sessions: the session and its open file stayed listed. Waiting, or ending the program, did not make that session go away.
+   - **Why, inferred, not measured:** a batch client's session names the address space of the JES2 initiator, and the initiator stays after the job ends, so PRUNE takes the session for a live one. T-UFSD-008 records this explanation as an inference.
    - **While the count is above 0, do not unmount.** This holds whether the sessions are live or stale.
-   - **What you can do instead:** leave the file system mounted, and stop here. Or, when no OSE program is running, stop and start UFSD (`P UFSD`, then `S UFSD`):
+   - **What you can do instead:** leave the file system mounted, and stop here. Or stop and start UFSD (`P UFSD`, then `S UFSD`), but only after **every program that uses UFSD** has been stopped: OSE programs, shells and tests, and any other UFSD client such as HTTPD or FTPD if they run. The upstream guide requires this before a stop, because a request still in progress when the stop's wait of about 10 seconds runs out is not completed (`ug-ops.typ`, "Stopping"). Then:
      - A mount made from the console is not kept across a stop (upstream `ug-ops.typ`, "Mounting and Unmounting"), so the stop itself takes the file system away. No `UNMOUNT` is needed. Observed in OSE-020 run `20261204T201052Z-913`: after `P UFSD` and `S UFSD` the server answered `UFSD001I … READY -- 6 DISKS` (the six parmlib mounts only), and the console mounts had to be mounted again (`UFSD060I`).
      - Stale sessions belong to the stopped server; T-UFSD-008 reports that they last "until UFSD restarts". OSE has not listed the sessions right after a restart, so enter `F UFSD,SESSIONS` after the start and check that the count is 0 before relying on it.
-     - If the stop reports `UFSD098W` (clients still connected), the next `S UFSD` frees what the stop kept (upstream `ug-recover.typ`, "How UFSD Ends"). OSE has not observed `UFSD098W`.
+     - **`UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=dsn`** during the stop: the stop did not write that file system back. Upstream says to treat it as damaged and check it before the next start (`ug-ops.typ`, "Stopping"; `apx-messages.typ`). Do **not** enter `S UFSD`. There is no check tool (G-9), so go to "Keep the evidence and restore" for that data set.
+     - **`UFSD098W n CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, RECLAIMED AT NEXT START`:** clients were still in the middle of requests when the wait ran out, so the precondition was not met, and those requests were not completed. The next `S UFSD` frees the kept storage (upstream `ug-ops.typ`, "Stopping"; `ug-recover.typ`, "How UFSD Ends"), but it does not complete the requests: treat the files those clients were writing as suspect. OSE has not observed `UFSD098W`.
+     - Only when the stop shows neither message and ends with `UFSD099I`, enter `S UFSD`.
 
 **Why.**
 - UFSD keeps an open file's disk, and a session's working-directory disk, as a position in its table of mounted file systems.
@@ -92,7 +95,7 @@ The same steps apply after either rule was broken.
 
 1. **Stop writing.** Stop every OSE program. Do not run REBUILD again in the hope of fixing the files; it cannot.
 2. **Keep the damaged state as evidence.**
-   - Shut the guest down cleanly: `P UFSD`, then the normal MVS shutdown.
+   - Stop every program that uses UFSD (OSE programs, and HTTPD or FTPD if they run), as Rule 1 step 3 says. Then shut the guest down: `P UFSD`, then the normal MVS shutdown. Write down any `UFSD130W` or `UFSD098W` the stop prints: a `UFSD130W` data set was not written back and is damaged as well. Do not start UFSD again on this guest.
    - Take a snapshot of the stopped guest under a lease: [guest-lease-snapshot-restore.md](guest-lease-snapshot-restore.md), "Snapshots and restore". Give it a name that says it is damaged, for example `damaged-<date>-g15`.
    - Do not overwrite or delete the damaged volume until the files you need have been recovered from a good copy.
 3. **Restore** the guest, or the affected UFSD data sets, from a backup or snapshot taken **before** the error or the unmount. The baseline snapshot of OSE-009 is one such snapshot; anything written since it was taken is lost unless you have a later good one.
