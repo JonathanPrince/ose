@@ -1,5 +1,7 @@
 # EXP-001 — Subtask creation cost and capacity in one address space
 
+Run: OSE-201, `docs/research/2026-12-05-m2-experiments-unprivileged.md` (run `20261205T135938Z-332`): **invalid by this design's storage rule** (largest free block 1008 KiB lower after cleanup); latency and capacity recorded; a diagnostic outside this design (total-free probe, repeats) is reported there. The rule here is unchanged.
+
 Resolves: execution-model audit U-1 (PM-A, PM-C). Platform: MVS/CE guest at the Sysgen pin, disposable image, lease held. Identity: one ordinary TSO user (for example MVSCE02) in batch. Authorized code: none.
 
 ## Sketch

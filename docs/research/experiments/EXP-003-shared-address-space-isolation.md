@@ -1,5 +1,7 @@
 # EXP-003 — Module copies and storage sharing in one address space
 
+Run: OSE-201, `docs/research/2026-12-05-m2-experiments-unprivileged.md` (run `20261205T135938Z-332`): H-3a, H-3b, H-3c confirmed. H-3c compares programs alive at the same time (A1–A2, A1–B); see the note.
+
 Resolves: execution-model audit U-3 (PM-A, PM-C; X-2, X-3). Platform: MVS/CE guest, disposable image, lease held. Identity: one ordinary user in batch. Authorized code: none.
 
 ## Sketch

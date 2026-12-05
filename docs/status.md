@@ -51,7 +51,7 @@ Merged to main after independent review (2026-11-26):
 
 | Spec M2 row part | Tasks | Evidence/state |
 |---|---|---|
-| Compare TCB and address-space experiments | 201, 202, 206, 205 | not started; designs EXP-001..008 in `docs/research/experiments/` (OSE-008); EXP-007 run (UD-5) |
+| Compare TCB and address-space experiments | 201, 202, 206, 205 | OSE-201 IMPLEMENTED (EXP-001/003/005/006, `docs/research/2026-12-05-m2-experiments-unprivileged.md`); designs EXP-001..008 in `docs/research/experiments/` (OSE-008); EXP-007 run (UD-5) |
 | spawn/wait/exit | 203 | not started |
 | Two concurrent compiled programs transfer data through a bounded pipe | 204 | not started |
 | EOF/backpressure/ABEND cleanup | 202 (EXP-004), 204 | not started |
@@ -87,7 +87,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | MERGED (2026-12-03, `6df521c`; r2 VERIFIED; human review done) | standard → independent review and human | coordinator |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | MERGED (`96c4ff3` 2026-12-04; VERIFIED r3 `c4c5052`; run `20261204T171447Z-930`) | standard → high and human (M1 gate) | coordinator |
-| OSE-201 | M2 experiments without authorized code: EXP-001, 003, 005, 006 | CLAIMED (2026-12-05) | standard → high, high independent review | coordinator |
+| OSE-201 | M2 experiments without authorized code: EXP-001, 003, 005, 006 | IMPLEMENTED (2026-12-05; run `20261205T135938Z-332`; EXP-001 invalid by its storage rule) | standard → high, high independent review | coordinator |
 | OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | READY (2026-12-05; A1/A3 approved by the human) | high, high review and human | — |
 | OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | BACKLOG (design after OSE-201 results; code after review and human approval) | high, high review and human | — |
 | OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | BACKLOG (after OSE-203 design) | high, high review and human | — |

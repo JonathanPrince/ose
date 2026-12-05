@@ -1,0 +1,44 @@
+//OSEM2DEP JOB (OSE),'OSE-201 DEPLOY',CLASS=A,MSGCLASS=A,
+//             MSGLEVEL=(1,1),USER={USER},PASSWORD={PASS},
+//             REGION=8192K
+//* OSE-201 deploy of the M2 experiment programs (disposable guest only).
+//* Template, filled by tests/experiments/m2/m2_guest.py: the XMIT's 80-byte
+//* EBCDIC records replace the XMIT marker card. Same method and fail-closed
+//* guard as tests/guest/omvs/deploy.jcl (OSE-101).
+//DELOLD   EXEC PGM=IDCAMS
+//SYSPRINT DD  SYSOUT=*
+//SYSIN    DD  *
+  DELETE {HLQ}.OSE.M2.XMIT NONVSAM SCRATCH PURGE
+  DELETE {HLQ}.OSE.M2.LOAD NONVSAM SCRATCH PURGE
+  SET MAXCC=0
+/*
+//GONE     EXEC PGM=IDCAMS
+//SYSPRINT DD  SYSOUT=*
+//SYSIN    DD  *
+  LISTCAT ENTRIES({HLQ}.OSE.M2.LOAD)
+/*
+//STAGE    EXEC PGM=IEBGENER,COND=((0,NE,DELOLD),(4,NE,GONE))
+//SYSPRINT DD  SYSOUT=*
+//SYSIN    DD  DUMMY
+//SYSUT2   DD  DSN={HLQ}.OSE.M2.XMIT,DISP=(NEW,CATLG,DELETE),
+//             UNIT=SYSDA,SPACE=(TRK,(20,10),RLSE),
+//             DCB=(RECFM=FB,LRECL=80,BLKSIZE=3120)
+//SYSUT1   DD  DATA,DLM={DLM}
+{XMIT}
+{DLM}
+//RECV     EXEC PGM=IKJEFT01,DYNAMNBR=20,
+//         COND=((0,NE,DELOLD),(4,NE,GONE),(0,NE,STAGE))
+//SYSTSPRT DD  SYSOUT=*
+//SYSTSIN  DD  *
+  RECEIVE INDSN('{HLQ}.OSE.M2.XMIT') -
+    VOLUME('{VOLUME}') -
+    DATASET('{HLQ}.OSE.M2.LOAD')
+  LISTDS '{HLQ}.OSE.M2.LOAD' MEMBERS
+/*
+//CLEANUP  EXEC PGM=IDCAMS,
+//         COND=((0,NE,DELOLD),(4,NE,GONE),(0,NE,STAGE),(0,NE,RECV))
+//SYSPRINT DD  SYSOUT=*
+//SYSIN    DD  *
+  DELETE {HLQ}.OSE.M2.XMIT NONVSAM SCRATCH PURGE
+/*
+//

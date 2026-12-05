@@ -1,5 +1,5 @@
 # OSE-201 — M2 experiments without authorized code or system changes: EXP-001, EXP-003, EXP-005, EXP-006
-Status: CLAIMED (2026-12-05: claimed by the coordinator; opened after M1 closed; first M2 card)
+Status: IMPLEMENTED (2026-12-05: run of record `20261205T135938Z-332`; claimed by the coordinator; opened after M1 closed; first M2 card)
 Milestone: M2
 Dependencies: OSE-008 (MERGED, designs), M1 (closed 2026-12-05)
 Owner: coordinator (Claude Opus 5.5)
@@ -34,13 +34,13 @@ Non-goals:
 - Precedent harnesses: `tests/experiments/e5/`, `tests/experiments/e7/` (driver, evidence export, redaction).
 
 ## Allowed files / interfaces
-`tests/experiments/exp1/`, `exp3/`, `exp5/`, `exp6/` (new; `tests/experiments/e5/` and `e7/` belong to OSE-007 E-5 and EXP-007 and are not changed), a shared helper under `tests/experiments/` if two drivers need it, host tests for any pure analysis code under `tests/host/`, the findings note, `docs/research/README.md` (index row), the four experiment designs (only to record "run: see …" and any deviation, never to change a pass/fail rule after the run), `docs/status.md` (this card's row), this card, `tasks/usage.jsonl`. Anything else: ask.
+`tests/experiments/m2/` (new: one build, one deploy and one guest driver for the four experiments, which share a helper; changed at claim from four per-experiment directories, because one IPL runs all four; `tests/experiments/e5/` and `e7/` belong to OSE-007 E-5 and EXP-007 and are not changed), `tests/host/test_m2_analyze.py`, host tests for any pure analysis code under `tests/host/`, the findings note, `docs/research/README.md` (index row), the four experiment designs (only to record "run: see …" and any deviation, never to change a pass/fail rule after the run), `docs/status.md` (this card's row), this card, `tasks/usage.jsonl`. Anything else: ask.
 
 ## Reuse check
 Lightweight note (ordinary test programs and harness; full form only if a serious candidate appears).
 - **R0:** reuse the `tests/experiments/e5` and `e7` drivers, `scripts/guest/guest.py`, the OSE-105 console helpers (`echo_rx`, `console_cmd`) and `tests/guest/ufsd/ufsdtest.py` patterns rather than copying them.
-- **Places and candidates searched:** to be filled at claim (pinned libc370 thread and timing support; MVP packages in the lock).
-- **Why no full evaluation:** to be filled at claim.
+- **Places and candidates searched:** pinned libc370 `fcde4e88` (`cthread_create_ex`, `cthread_wait`/`post`, `ecb_waitlist`, `try()`, `__ppaget`/`__crtget`/`__grtget`, `include/ibm/mvs/ihaacee.h`): used directly. Its ATTACH and DETACH sequences (`@@ctcrtx.c`, `@@ctdet.c`) are followed in EXPDRV, which must ATTACH load modules by name, which `cthread_create_ex` does not do. libc370 has no ASCB/ASXB header, so those offsets come from the pinned maclib370 macros. OSE: `src/omvs/osejscb.c`'s subpool 0 probe (re-implemented in `m2util.c`, not linked, because it is a program with its own `main`); `tests/guest/omvs` build and deploy method, `scripts/lib/guestjob.py`, OSE-105 `console_cmd`/`tso_session`, `omvs_guest` `Tso` and `console_new`: reused. MVP packages in the lock: none measure tasks or storage.
+- **Why no full evaluation:** test programs and a harness for four fixed experiment designs; no candidate does what they measure.
 
 ## Acceptance tests (commands and expected outcomes)
 1. One leased, restored disposable guest per run; each run's command, RC, run id and evidence path recorded. Guest ends with a clean shutdown.
@@ -56,12 +56,24 @@ Lightweight note (ordinary test programs and harness; full form only if a seriou
 - Two failed attempts on the same experiment, or unexpected guest behaviour: escalate one tier.
 
 ## Handoff
-- Changed files / commits:
+- Changed files / commits: `tests/experiments/m2/` (new: `m2util.[ch]`, `exp1.c`, `exp3.h`, `exp3com.c`, `exp3drv.c`, `exp3a.c`, `exp3b.c`, `exp5.c`, `build.sh`, `deploy.jcl`, `m2_guest.py`, `analyze.py`, `run.sh`), `tests/host/test_m2_analyze.py` (10 tests), `docs/research/2026-12-05-m2-experiments-unprivileged.md` (findings), `docs/research/README.md` (index row), a "Run:" line at the top of EXP-001/003/005/006 (rules unchanged), `docs/status.md` (row), this card, `tasks/usage.jsonl`. Commits: claim `d56f147`; implementation on this branch.
 - Commands run, RC, evidence paths:
-- Tests not run and why:
-- Decisions / ADRs:
-- Known defects / blockers:
-- Next action:
-- Usage/cost if available:
+  - `sh tests/experiments/m2/build.sh`: RC 0, no `-Wall` warning; `artifacts/evidence/ose-201/build/sha256.txt` (`M2LOAD.xmit` `403a588f…2278`).
+  - `sh tests/experiments/m2/run.sh 6,5`: RC 0, run `20261205T135315Z-1283` (harness development).
+  - `sh tests/experiments/m2/run.sh 3,1`: RC 0, run `20261205T135624Z-191` (before the EXP-001 diagnostic and the H-3c oracle fix).
+  - `sh tests/experiments/m2/run.sh`: **RC 0, run of record `20261205T135938Z-332`**, all four, clean shutdown; `artifacts/evidence/ose-201/guest/runs/20261205T135938Z-332/` (hashes in the findings note). Its `result.json` holds the EXP-001 summary computed before the `RPROBE` parsing fix; the note's figures are the re-analysis of the same saved lines with the fixed `analyze.exp1`.
+  - `python -m unittest discover -s tests/host -p test_m2_analyze.py`: 10 OK. `python -m unittest discover -s tests/host`: RC 0, `Ran 345 tests`, `OK`.
+  - `python scripts/check_repo.py`, `git diff --check`: RC 0.
+  - Redaction: MVSCE01 and MVSCE02 passwords 0 occurrences in all 54 OSE-201 evidence files; IBMUSER's 4-character default occurs 105 times, all ordinary system text (102 data set qualifiers, 3 `IEF196I … N1=` symbolics); counted without printing any value.
+- Results (one design outcome each):
+  - EXP-006: none found in the inspected structures.
+  - EXP-005: ACEE hypothesis confirmed (MVSCE02, group USER, subpool 255, batch and TSO); `ASXBPSWD` readable, count 0 → no exposure; escalation trigger not met.
+  - EXP-003: H-3a, H-3b, H-3c confirmed; H-3b is the expected PM-A result (no storage isolation between tasks); its escalation trigger (refused access) not met.
+  - EXP-001: **invalid by the design's storage rule** (largest free block 1008 KiB lower after cleanup). Capacity 977 (4 KiB stacks) and 114 (64 KiB), about 1 ms per create, about 7.5 KiB per 4 KiB-stack subtask, from that invalid run. Diagnostic outside the design: total obtainable storage 8 KiB lower and stable over two repeats → fragmentation reused, not lost per cycle (inference).
+- Tests not run and why: EXP-001 was not rerun with a changed rule; the rule is the design's. No per-create CPU figure.
+- Decisions / ADRs: none. Deviations, all recorded in the note: one harness directory instead of four (card updated at claim); WTO output for EXP-003/005 (several tasks or TSO); H-3c compares only programs alive at the same time (oracle fixed after run `…135624Z-191`); EXP-001 SYSPRINT buffer allocated before the first probe; EXP-001 capped at 2048 per step (not reached); diagnostic repeats and total-free probe added after the design's steps.
+- Known defects / blockers: EXP-001's storage rule cannot tell fragmentation from loss; a reviewed design change, or EXP-004 (OSE-202), has to settle it. Escalation for review: the run failed a design rule (card trigger "unexpected guest behaviour").
+- Next action: independent high-tier review. OSE-202 may start (its probe is this card's `m2util.c`).
+- Usage/cost if available: not available (see `tasks/usage.jsonl`).
 
 ## Independent review and gate result
