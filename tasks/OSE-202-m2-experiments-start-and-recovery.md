@@ -9,7 +9,7 @@ Reviewer tier: high (independent) and human
 Budget: local-only
 Branch: task/OSE-202-m2-experiments-start-and-recovery
 Guest resources: lease required; disposable volumes restored from `h009-base-20261127t165549z-1614`, one per run; never `ose-sysgen-1`
-Baseline commit: `e623247` (head of `task/OSE-201-m2-experiments-unprivileged`, not yet merged: this card reuses its harness `tests/experiments/m2/` and storage probe; main `f1e9035`)
+Baseline commit: `8ea0ca8` (OSE-201 rework r1; head of `task/OSE-201-m2-experiments-unprivileged`, not yet merged: this card reuses its harness `tests/experiments/m2/` and storage probe; main `f1e9035`)
 
 ## Human approvals required (recorded here with date before the work they cover)
 **Recorded 2026-12-05: the human approved A1, A2 and A3 in advance, including both A3 points (writing the helper and running it). No further approval from the human is needed for this card's scope.** Independent review is still required for the A3 helper before it runs (AGENTS.md: security and privileged changes), and every escalation trigger below still stops the work.
@@ -52,6 +52,13 @@ Lightweight note (test programs and harness); the A3 helper is authorized code a
 - Common storage not returned after the last instance ends, beyond 4 KB: record as a finding, stop increasing the count, ask the human before continuing.
 - The guest cannot be shut down cleanly after a run: stop; inspect under the lease; do not reuse the volume.
 - Any authorized code without A3: stop.
+
+## Progress (2026-12-05)
+- **EXP-002 development run `20261205T163237Z-1028`** (`sh tests/experiments/exp2/run.sh`, RC 1, volume `ose-g202-a`, clean shutdown; evidence `artifacts/evidence/ose-202/guest/runs/20261205T163237Z-1028/`). Not a run of record: built before the final `m2util.c` change (the summary lists later hashes), latencies at the 0.25 s poll resolution (all 250 ms), and the cleanup job was a JCL error (21-character programmer name; fixed, `tests/host/test_ose202_jcl.py` added), so `SYS2.PROCLIB(OSEXP2)` was not deleted on that volume (it is restored from the baseline before any reuse).
+  - `S OSEXP2.Xnnn` and `P Xnnn` work. 25 instances started (ASVTMAXU 32, 7 assigned at baseline); the 26th: `IEE328I S COMMAND ABORTED`. Every instance wrote its WTO and ended by `P`.
+  - CSA and SQA move in 4 KiB pages: 25 instances used 24 KiB CSA (about 1 KiB each) and 40 KiB SQA (about 1.6 KiB each).
+  - After all ended and the ASIDs were free again: CSA back to the baseline; **SQA left 8 KiB below the baseline** (1540096 → 1531904 bytes). Beyond the design's 4 KB: the design's finding, and this card's escalation trigger. **Stopped; asking the human before continuing EXP-002** (a repeat would show whether it is lost per cycle or kept once).
+- EXP-004 ends 1-4 and the step 5 helper are written and host-tested, not run: the ends wait for the re-review of OSE-201's probe; step 5 for the helper's independent review (`STEP5_REVIEW` gate in `tests/experiments/exp4/run.sh`).
 
 ## Handoff
 - Changed files / commits:
