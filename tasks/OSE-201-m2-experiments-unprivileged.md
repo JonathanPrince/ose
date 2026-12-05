@@ -1,15 +1,15 @@
 # OSE-201 — M2 experiments without authorized code or system changes: EXP-001, EXP-003, EXP-005, EXP-006
-Status: READY (2026-12-05: opened after M1 closed; first M2 card)
+Status: CLAIMED (2026-12-05: claimed by the coordinator; opened after M1 closed; first M2 card)
 Milestone: M2
 Dependencies: OSE-008 (MERGED, designs), M1 (closed 2026-12-05)
-Owner:
+Owner: coordinator (Claude Opus 5.5)
 Risk: medium (guest experiments; EXP-005 can expose a credential-related finding)
 Model tier: standard → high (escalate on any unexpected ABEND or on an EXP-005 finding)
 Reviewer tier: high (independent)
 Budget: local-only
 Branch: task/OSE-201-m2-experiments-unprivileged
 Guest resources: lease required; disposable volumes restored from the baseline snapshot `h009-base-20261127t165549z-1614`, one per run
-Baseline commit:
+Baseline commit: f1e9035
 
 ## Goal and non-goals
 Goal: run the four M2 experiments that need **no authorized code, no operator START and no change to system libraries**, exactly as OSE-008 designed them, and record measurements with evidence:
