@@ -76,3 +76,42 @@ Lightweight note (test programs and harness); the A3 helper is authorized code a
 - Usage/cost if available:
 
 ## Independent review and gate result
+
+### Review request r1 — 2026-12-05 (pre-run, staged; coordinator)
+
+**Range:** `62ae32d..c802ee3` on `task/OSE-202-m2-experiments-start-and-recovery`. `62ae32d` is OSE-201 VERIFIED (review r4 `e6fe6f4`); everything after it is OSE-202. Record the review on `review/OSE-202-r1` (card section, `docs/status.md`, `tasks/usage.jsonl`, as for OSE-201). Tier: high. Read first: this card (approvals A1–A3, escalation triggers, Progress), `docs/research/experiments/EXP-002-address-space-start.md`, `docs/research/experiments/EXP-004-termination-recovery.md`, AGENTS.md.
+
+**Three separate verdicts, one per gate.** Each gate opens one action; a finding in one gate does not block the others.
+
+| Gate | Opens | Files |
+|---|---|---|
+| G1 | running EXP-004 ends 1–4 (unauthorized) | `tests/experiments/m2/m2util.[ch]` (the change only), `tests/experiments/exp4/` except `step5-*.jcl` and the `--step5` path, `tests/host/test_exp4_analyze.py`, `tests/host/test_ose202_jcl.py` |
+| G2 | running EXP-004 step 5 (**authorized code**: AGENTS.md requires this review) | `tests/experiments/exp4/step5-setup.jcl` (procedures and the OSEX4H source), `step5-cleanup.jcl`, the `--step5` path in `exp4_guest.py`, the `STEP5_REVIEW` gate in `exp4/run.sh` |
+| G3 | accepting EXP-002 run `20261205T170557Z-556` as its run of record | `tests/experiments/exp2/`, `tests/host/test_exp2_analyze.py`, the run's evidence |
+
+**Standard for every analysis (`exp2/analyze.py`, `exp4/analyze.py`):** the one OSE-201 was held to in reviews r1–r4 (R201-1, -4, -5). Missing, malformed, duplicated or mutually inconsistent evidence must give "incomplete", never an outcome; records must be bound to the actor and object the hypothesis names. **Author's note:** both analyses were written before R201-4/R201-5 and have not been brought up to that standard; expect findings of that class.
+
+**G1: the any-subpool probe and EXP-004 ends 1–4**
+- `m2util.c:74-160`: `sp_get`/`sp_free` generalise OSE-201's subpool-0 conditional GETMAIN/FREEMAIN to any subpool. Check the register sequence and where the subpool number goes against pinned libc370 `fcde4e88` `getmain.c` and the GETMAIN/FREEMAIN macro expansions in maclib370 `e85286a7`. Check that `m2_largest_free_k()`/`m2_total_free_k()` (subpool 0) behave exactly as the version accepted in OSE-201 review r2 (a refactor, not a change), and that `m2_freemain` returns its failure.
+- `exp4c.c` (child): 64 KiB each in subpools 0 and 1, `lock()`, an unclosed `fopen` with 3 records, a grandchild that waits forever, then RETURN, `ABEND 1`, S0C4 (`SR 1,1; ST 1,0(,1)`) or DETACH by the parent. Does each end really do what EXP-004 ends 1–4 specify?
+- `exp4d.c` (driver): ATTACH via EPLOC, 60 s timed wait, TCBCMP (TCB+X'10') read under `try`, DETACH; the DCB open flag (DCBOFLGS X'30', X'10'); FREEMAIN of the child's subpool-0 block by the driver. Is it right on MVS 3.8j that subpool 0 stays with the job-step task and subpool 1 goes with the child (the analysis assumes this: `SP1_SLACK_K=60`)? Is the read-back of the unclosed data set a valid test?
+- `exp4/analyze.py`: expected completion codes (000/0, user 1, 0C4, 33E for DETACH of a running task: check 33E against the pinned sources), the slack, fail-closed behaviour.
+- `exp4/jobs.py`, `deploy.jcl`: the data sets are only under the ordinary user's HLQ; the `CHECK` step (`COND=EVEN`) lists, prints and deletes the child's data set. Ends 1–4 must touch no system library.
+
+**G2: OSEX4H, the authorized helper (step 5)**
+- Source: `step5-setup.jcl:41-230`. IFOX00 assembly with SYS1.MACLIB + SYS1.AMODGEN; link with `SETCODE AC(1)` into SYS2.LINKLIB. Two procedures in SYS2.PROCLIB: `OSEXP4` (`PARM='HOLD'`, fixed) and `OSEXP4F` (`PARM='FREE=&A'`, only the address is variable).
+- HOLD: `MODESET KEY=ZERO,MODE=SUP` only around `GETMAIN RC,LV=4096,SP=241`, the mark (`C'OSEX4H01'` + STCK) and the self-FREEMAIN after `STIMER WAIT` (10 min). Verify the key-0 window: nothing else stored in key 0, problem state restored on every path.
+- FREE: parses hex, requires doubleword alignment, the whole 4096 bytes inside CSA (CVT+X'230' CVTGDA → GDA+8 CSAPQEP → PQEREGN +X'18', PQESIZE +X'14'), and the mark, before a conditional FREEMAIN. Questions: can it be made to free or write any storage it did not obtain? Is one PQE the whole of CSA on this system, or can CSA have several PQEs (a block in another one would be refused, which is safe; anything accepted wrongly would not be)? Can it ABEND in key 0 / supervisor state, and what is left then (there is no ESTAE)?
+- Exposure: an AC(1) module in SYS2.LINKLIB (check whether SYS2.LINKLIB is APF-authorized on the pinned MVS/CE image), startable from the operator console. It exists only between `OSE4XS5S` and `OSE4XS5C`. Cleanup runs in `finally` and is checked from the cleanup job's own `LISTDS` output (`exp2/analyze.py listds_members`). Disposable volume only, under a lease.
+- WTO list form: the `ORG` offsets of ACT/CSA/RC (`MSG+4+16`, `+25`, `+37`) against the text.
+- Gate: `exp4/run.sh` runs step 5 only when `STEP5_REVIEW=review/OSE-202-...@<commit>` names an existing commit. **If G2 passes, state in the review: "G2: OSEX4H approved to run at `<task commit>`"**, so the run can cite it. Any later change to the G2 files needs a new review.
+
+**G3: EXP-002 and its run**
+- `osexp2.c` (the fixed START program), `exp2p.c` (the probe: CVT+X'22C' CVTASVT, ASVT X'200'/X'204'/X'210', GDA CSAPQEP and SQASPLFT +X'1C', FBQE chain; check the offsets against pinned AMODGEN), `setup.jcl` and `cleanup.jcl` (OSEXP2 added to and deleted from SYS2.PROCLIB), `exp2_guest.py` (escalation check: each started task's `$HASP373` names OSEXP2; command echo and resend; 0.05 s poll), `exp2/analyze.py` (validity rule uses cycle 1 only; cycles 2–3 are a diagnostic outside the design, approved by the human after the SQA escalation).
+- Evidence (local, not in git): `artifacts/evidence/ose-202/guest/runs/20261205T170557Z-556/`. sha256: `summary.txt` `897c9c4e…4523`, `run/result.json` `7ed52ed4…0963`, `run/mvslog.txt` `371ea7b1…74d3`, `run/prt00e.txt` `acdf8d25…bb8b`, `run/hercules.log` `327e95ff…7ba7d`. The earlier run `20261205T163237Z-1028` is development only (exp2 rebuilt during it); it is not evidence.
+- Claims to check against the evidence: 25 instances before `IEE328I`, ASVTMAXU 32; about 1 KiB CSA and 1.6 KiB SQA per address space; SQA 8 / 60 / 60 KiB below baseline after cycles 1–3 while CSA and ASIDs return fully; the run is invalid by the design's 4 KB rule; start and stop latency below the 0.05 s poll resolution; OSEXP2 deleted (`IDC0549I`). Is "SQA kept up to a level, not lost every cycle" a fair reading of three cycles, or more than they support? Note the RC 1 of the run came from the old `proc_removed` check (fixed at `c5af6af`, replayed).
+- Redaction: no guest password value in any saved file (count occurrences only; never print a value).
+
+**Commands (expected RC 0):** `python -m unittest discover -s tests/host -p "test_exp*_analyze.py"`, `python -m unittest discover -s tests/host -p test_ose202_jcl.py`, `python -m unittest discover -s tests/host` (author: 358 run, 16 skipped at `62ae32d`; plus the OSE-202 tests), `python scripts/check_repo.py`, `git diff --check 62ae32d..c802ee3`. Optional: the compile check of `exp2/build.sh` and `exp4/build.sh` in the pinned tools image.
+
+**Not for the reviewer:** no step 5 run, no OSEX4H in any guest, no shared-guest change, no merge or push. A guest repeat of G1 or G3 only on a fresh disposable volume under a lease.
