@@ -45,7 +45,7 @@ Merged to main after independent review (2026-11-26):
 | Files survive an IPL | 102, 105 | OSE-105 phase 2: four files identical to phase 1 by sha256 |
 | Binary data round-trips | 102, 104, 105 | OSE-105: 70 000 bytes of every byte value, `cp`, before and after the IPL |
 | Failures reported: full disk, UFSD stopped, command ABEND | 104, 105 | OSE-105 phase 1: `No space left on device`, `I/O error`, `ended by ABEND U0042`; the shell goes on |
-| Independent repeat and human M1 decision | 105 | OSE-105 merged (`96c4ff3`); OSE-020 merged (`ebd80c5`): G-6 and G-15 path (a) confirmed on the guest. **Human decision 2026-12-04: option (a)** for the single-user lab M1 — operator rules in a runbook (OSE-021) and upstream reports (the human sends the OSE-020 drafts); both gaps stay open defects to fix before any multi-user milestone. **M1 closes when OSE-021 merges and the human declares it.** |
+| Independent repeat and human M1 decision | 105 | OSE-105 merged (`96c4ff3`); OSE-020 merged (`ebd80c5`): G-6 and G-15 path (a) confirmed on the guest. **Human decision 2026-12-04: option (a)** for the single-user lab M1 — operator rules in a runbook (OSE-021) and upstream reports (the human sends the OSE-020 drafts); both gaps stay open defects to fix before any multi-user milestone. OSE-021 merged (`d44c141`, runbook `docs/runbooks/ufsd-operator-rules.md`, VERIFIED r3 `9cf36b6`). **M1 (single-user lab) CLOSED: declared by the human 2026-12-05.** |
 
 ## Task board
 
@@ -70,7 +70,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-018 | Strategy for reusing public software (ADR 0012) | MERGED (2026-12-03, `5b396a5`; ADR 0012 accepted; next: a card for controls 7(a), 7(c), 7(e)) | standard → high review | coordinator |
 | OSE-019 | ADR 0012 controls: reuse-check template, check_repo rule, candidate register | MERGED (`cd463d4` 2026-12-04; VERIFIED r1 `0b4cdd7`) | standard, independent review | coordinator |
 | OSE-020 | UFSD integrity: unmount with open handles (G-6), block double allocation after an I/O failure (G-15) | MERGED (`ebd80c5` 2026-12-04; VERIFIED r1 `3f9e006`) | standard → high, independent high review | coordinator |
-| OSE-021 | UFSD operator runbook: unmount and I/O-error rules for the single-user lab (G-6/G-15, option (a)) | VERIFIED (review r3 `9cf36b6` 2026-12-05, no findings; prerequisite to closing M1) | economy → standard, independent review | coordinator |
+| OSE-021 | UFSD operator runbook: unmount and I/O-error rules for the single-user lab (G-6/G-15, option (a)) | MERGED (`d44c141` 2026-12-05; VERIFIED r3 `9cf36b6`) | economy → standard, independent review | coordinator |
 | OSE-101 | OMVS shell skeleton: start, prompt, exit (single-user lab) | MERGED (2026-12-02, `024859e`; r3 VERIFIED; human accepted authorized context and TAXESTAX lab risk, confirmed acceptance 1, 2026-12-02) | standard → high review | coordinator |
 | OSE-102 | POSIX file layer over libufs (single-user lab) | MERGED (2026-12-02, `b363efc`; r2 VERIFIED; ENOSYS = 134 by human decision) | standard → high review | coordinator |
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
@@ -959,3 +959,9 @@ Reviewed `cc43a50..a51ce1c` on `review/OSE-021-r3`: **VERIFIED; R21-3 and R21-4 
 - **Merged** on the human's instruction: OSE-019 (`cd463d4`) and OSE-020 (`ebd80c5`). The `docs/status.md`/`usage.jsonl`/research-index conflicts were appends on both sides and kept both. Host suite on `ebd80c5`: 335 tests OK; `check_repo` OK.
 - **Human decision (option (a))** for the single-user lab M1: G-6 and G-15 are handled by operator rules, written as a runbook on **OSE-021**, and by upstream reports, which the human sends from the OSE-020 drafts. Both remain open defects; a fix is required before any multi-user milestone.
 - **M1** closes when OSE-021 merges and the human declares it.
+
+## OSE-021 merged; M1 closed — 2026-12-05
+
+- **Merged** on the human's instruction: OSE-021 (`d44c141`), the UFSD operator runbook for G-6 and G-15 (`docs/runbooks/ufsd-operator-rules.md`), VERIFIED in focused review r3 (`9cf36b6`) after findings R21-1 to R21-4 were fixed.
+- **M1 (single-user lab only) is closed**, declared by the human on 2026-12-05. G-6 and G-15 remain open UFSD defects covered by operator rules; a fix (upstream or an approved local patch) is required before any multi-user milestone. The OSE-020 upstream drafts are the human's to send.
+- **Volumes removed** on the human's instruction, each under a lease: `ose-g020-a`, `ose-review-020-r1`. The baseline volume `ose-sysgen-1` is unchanged; no leases are held.
