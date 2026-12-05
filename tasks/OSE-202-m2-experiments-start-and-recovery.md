@@ -142,3 +142,29 @@ SYS2.LINKLIB is APF-authorized in the pinned image, the WTO list-form offsets (A
 The saved run's five hashes match the request. Independent evidence reading confirms 25 distinct OSEXP2 instances, `$HASP373 OSEXP2`, UP and STOP/END records, the 26th `IEE328I`, ASVTMAXU 32, cycle-end SQA deficits 8/60/60 KiB, full CSA/ASID return, and `IDC0549I MEMBER OSEXP2 DELETED`; the old `proc_removed` result is a parser defect, not failed cleanup. The design outcome is invalid because cycle 1 leaves 8 KiB SQA, as reported. Both guest password values occur zero times in the saved evidence. “Not lost every cycle” is supported specifically by no additional deficit from cycle 2 to 3; longer-term behavior and ownership are not established.
 
 Checks: focused EXP-002/EXP-004 analyzer suite 13 tests OK; OSE-202 JCL suite 2 tests OK; full host suite 373 tests OK (16 skipped); `python scripts/check_repo.py` and `git diff --check 62ae32d..c802ee3` returned 0. No guest, EXP-004 end, OSEX4H, system-library change, lease, merge or push. The optional compile repeat was not run; the isolated review worktree has no private toolchain/cache, and the findings do not depend on compilation.
+
+### Review r2 — 2026-12-05 (`review/OSE-202-r2`)
+
+Focused re-review of `d58f127..3339aaf` at the high tier. **G2 is VERIFIED and open at the reviewed task commit. G1 and G3 still require changes and remain closed.**
+
+G2: OSEX4H approved to run at `3339aaf`
+
+#### G1 — changes requested
+
+- **R202-6 (P2), `tests/experiments/exp4/analyze.py:139-184,217-237`: the rewritten EXP-004 oracle still accepts mutually inconsistent or unsuccessful termination evidence as `pass`.** Independent altered-evidence replay accepted `DETACH rc=8`; accepted `HELD tcbs=99` and `GRAND tcbs=99` while the held probe still reported 7; and does not bind the GRAND TCB to the `CTHDTASK` returned in `HELD gtask`. The last relation cannot be checked from the current records: pinned libc370 defines `gtask` as a `CTHDTASK *`, not its TCB, so the child must record `cthread_get_tcb(gtask)` or an equivalent common identifier. Require successful DETACH and internally consistent child/grandchild/held/probe identities and counts; add altered-evidence regressions. Under the card's fail-closed rule these cases are incomplete, not pass. R202-1 is therefore only partly closed and G1 does not open.
+
+The acquisition `ok=1`, required records, mode/address/completion relations, job step RCs and normal-return data-set readback added by this rework otherwise close the r1 examples. The generalized storage source conclusions from r1 are unchanged.
+
+#### G2 — VERIFIED
+
+R202-2 and R202-3 are closed. OSEX4H has no address input and no FREE function or procedure. Its only accepted parameter is the fixed `HOLD`; if it survives the wait it FREEMAINs only the address it obtained and retained in R5. The key-0/supervisor windows cover GETMAIN plus the mark and the self-FREEMAIN, with explicit restoration on the GETMAIN-RC and normal paths. A cancelled allocation is never touched again: the result is measured, the authorized module/procedure are removed, the guest shuts down, and `run.sh` removes the disposable volume before its exit trap releases the lease. The fixed procedure, AC(1) link, APF premise and WTO offsets remain as checked in r1.
+
+`step5_gate.py` now requires a real local `review/OSE-202-rN` branch, an approved ancestor commit followed by a review commit, this exact approval line absent from the task commit and present on the review tip, and byte identity of every G2 file in the working tree to the approved commit. Focused tests cover the former invented-ref bypass, missing/non-ancestor/tip commits, prewritten approval and committed/uncommitted G2 changes. Its documented identity limit is acceptable within the repository's independent-review process. Any G2-file change after `3339aaf` revokes this approval.
+
+#### G3 — changes requested
+
+- **R202-7 (P2), `tests/experiments/exp2/analyze.py:127-201`: the rewritten EXP-002 oracle still does not bind the complete event series or each stop/failure to its evidence.** Independent altered-evidence replay still returned `valid` with: an extra start and stop assigned to a cycle that has no probes (silently ignored); three started instances but a final step labelled/running `N2`; the final `END0` event saying 99 instances were running; an arbitrary unrelated line as the sole evidence of the failed START; and a stop whose command targets `SOMEBODYELSE`. The analyzer trusts the stop event's `stc`, `how` and times without a saved/matched `EXP2 END` and `$HASP395` line. Require all event cycle numbers to belong to the exact expected cycle set, bind the last step count to the started/live set and the final probe to zero live instances, validate the failure message, and retain/re-derive each stop from its command echo, matching `EXP2 END` and `$HASP395` records. Diagnostic cycles must also have the same started count as cycle 1 before their claims are complete. Add altered-evidence regressions. R202-4 is therefore only partly closed and G3 does not open.
+
+The unchanged saved run and all five hashes replay as the author reports: complete under the current oracle, 25 instances, ASVTMAXU 32, latency 50/50/101 ms, release 50–51 ms, cycle-1 outcome invalid from 8192 bytes of SQA not returned, and cycles 2 and 3 each 61440 bytes below baseline. The R202-5 wording corrections are accurate. These observations do not waive R202-7's fail-closed requirement.
+
+Checks: focused analyzers 16 tests OK; step-5 gate 4 OK; JCL 2 OK; full host suite 380 OK (16 skipped); `python scripts/check_repo.py` and `git diff --check d58f127..3339aaf` returned 0. The first full-suite attempt was invalid because the Windows sandbox denied Git Bash/MSYS named-object creation; the clean result is the outside-sandbox rerun. No guest, EXP-004 end, OSEX4H, system-library mutation, lease, merge or push.
