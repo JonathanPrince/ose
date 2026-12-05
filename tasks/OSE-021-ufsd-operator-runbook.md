@@ -75,3 +75,11 @@ Lightweight note (ADR 0012 item 1: documentation).
 - Usage/cost if available: not available (see `tasks/usage.jsonl`).
 
 ## Independent review and gate result
+
+**Changes requested (independent standard review r1, 2026-12-05).** Reviewed `38bed80..dc2e359` on `review/OSE-021-r1`.
+
+- **R21-1 — P2 — `docs/runbooks/ufsd-operator-rules.md:20-23`:** the stale-session procedure is incomplete for the repository's observed batch case. OSE-006 T008 shows a client ABENDed and its program ended, but the JES2 initiator ASID remained alive; the session and open file stayed allocated and `F UFSD,SESSIONS PRUNE` released zero sessions (`docs/research/2026-11-30-ufsd-guest-tests.md:38-45`). Therefore waiting for or ending the program does not necessarily make the count fall. Preserve the zero-session fail-safe, but tell the operator that PRUNE can leave this observed kind of stale session, that UNMOUNT must not proceed while the count is nonzero, and give only a supported next step (or explicitly stop there). Correct the handoff's broad claim that PRUNE behaviour was unverified.
+- **R21-2 — P3 — `docs/runbooks/ufsd-operator-rules.md:81`:** only the failed remove and missing directory entry were observed. That the unreachable inode still names reallocated blocks is an inference from the code and truncate result, explicitly labelled as such in the OSE-020 findings (`docs/research/2026-12-04-ufsd-integrity.md:94-97`). Carry that qualification into the runbook.
+- The G-6 redirection, uppercase-path boundary, G-15 cross-link, REBUILD-before-reuse result, persistence after restart, and upstream command/message text otherwise match the OSE-020 evidence and pinned UFSD `1a63bf52` manuals. No invented file-repair procedure was found.
+- `python -I -m unittest discover -s tests/host`: RC 0, 335 tests OK (16 skipped; rerun outside the Windows sandbox after its Git Bash named-object restriction invalidated the first attempt). `python scripts/check_repo.py`: RC 0. `git diff --check 38bed80..dc2e359`: RC 0. No credential value was added.
+- No guest run was required. No merge or push.
