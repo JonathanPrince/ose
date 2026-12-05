@@ -946,6 +946,10 @@ Reviewed `4a75e65..baa728c` on `review/OSE-020-r1`: **VERIFIED**. Independent fr
 
 Reviewed `38bed80..dc2e359` on `review/OSE-021-r1`: **changes requested**. R21-1/P2: the stale-session procedure omits OSE-006's observed batch case, where the program ended but its JES2 initiator ASID remained alive and PRUNE released zero sessions; the zero-session guard must remain fail-closed and the procedure must not imply that waiting for program termination resolves it. R21-2/P3: the orphaned inode retaining reallocated block pointers must be labelled as an inference, as it is in OSE-020. Other G-6/G-15 and pinned-manual claims check out; no invented repair was found. Host suite 335 OK (16 skipped), repository and range checks passed. No guest, merge or push.
 
+## OSE-021 focused review r2 — 2026-12-05
+
+Reviewed `acb6028..9b79857` on `review/OSE-021-r2`: **changes requested**. R21-2 is closed and R21-1 now fails closed on a nonzero session count. R21-3/P2: the new `P UFSD`/`S UFSD` fallback must stop every UFSD client, not only OSE programs, accurately describe `UFSD098W` as in-flight work, and refuse restart after `UFSD130W` superblock writeback failure. R21-4/P3: the JES2-initiator explanation for PRUNE releasing zero must remain labelled as an inference; the zero-release result itself was observed. Host suite 335 OK (16 skipped), repository and range checks passed. No guest, merge or push.
+
 ## OSE-019 and OSE-020 merged; M1 decision on G-6/G-15 — 2026-12-04
 
 - **Merged** on the human's instruction: OSE-019 (`cd463d4`) and OSE-020 (`ebd80c5`). The `docs/status.md`/`usage.jsonl`/research-index conflicts were appends on both sides and kept both. Host suite on `ebd80c5`: 335 tests OK; `check_repo` OK.
