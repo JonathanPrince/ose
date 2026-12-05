@@ -58,6 +58,7 @@ Lightweight note (test programs and harness); the A3 helper is authorized code a
   - `S OSEXP2.Xnnn` and `P Xnnn` work. 25 instances started (ASVTMAXU 32, 7 assigned at baseline); the 26th: `IEE328I S COMMAND ABORTED`. Every instance wrote its WTO and ended by `P`.
   - CSA and SQA move in 4 KiB pages: 25 instances used 24 KiB CSA (about 1 KiB each) and 40 KiB SQA (about 1.6 KiB each).
   - After all ended and the ASIDs were free again: CSA back to the baseline; **SQA left 8 KiB below the baseline** (1540096 → 1531904 bytes). Beyond the design's 4 KB: the design's finding, and this card's escalation trigger. **Stopped; asking the human before continuing EXP-002** (a repeat would show whether it is lost per cycle or kept once).
+  - **Human decision 2026-12-05:** continue EXP-002: rerun on a fresh disposable volume with repeated start/stop cycles (a diagnostic outside the design, `--cycles`, default 3; cycle 1 alone is the design's run) to tell SQA lost per cycle from SQA kept once.
 - EXP-004 ends 1-4 and the step 5 helper are written and host-tested, not run: the ends wait for the re-review of OSE-201's probe; step 5 for the helper's independent review (`STEP5_REVIEW` gate in `tests/experiments/exp4/run.sh`).
 
 ## Handoff

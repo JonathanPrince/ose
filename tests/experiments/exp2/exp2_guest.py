@@ -22,6 +22,9 @@ One IPL:
     identifiers), and wait for its `$HASP395 ... ENDED`.
  5. Probe until the assigned ASIDs are back to the baseline (at most three
     probes, 15 s apart).
+ 5a. DIAGNOSTIC outside the design (--cycles, default 3; human approval
+    2026-12-05 after the SQA escalation of run 20261205T163237Z-1028): start
+    the same number again, probe, stop all, probe; once per further cycle.
  6. Delete SYS2.PROCLIB(OSEXP2) (OSE2XCLN, admin) and check the member list.
  7. Clean shutdown.
 
@@ -117,6 +120,8 @@ def main():
     a.add_argument("--xmit", type=Path, required=True)
     a.add_argument("--volume", default="PUB000")
     a.add_argument("--max-steps", type=int, default=12, help="safety bound on the number of probe steps")
+    a.add_argument("--cycles", type=int, default=3,
+                   help="start/stop cycles; cycles 2.. are a diagnostic outside the design (human 2026-12-05)")
     args = a.parse_args()
     au, ap = os.environ["GUEST_ADMIN_USER"], os.environ["GUEST_ADMIN_PASS"]
     uu, up = os.environ["GUEST_USER"], os.environ["GUEST_PASS"]
@@ -133,15 +138,24 @@ def main():
     checks, obs = {}, {}
     t0 = time.time()
     h = smoke.Herc(args.mvsce, ev / "hercules.log")
-    running = []              # started instances: {'stc', 'ident', 'asid'}
+    running = []              # every instance started: {'stc', 'ident', 'asid', 'cycle'}
+    cycle = [1]
+
+    def stopped_stcs():
+        return {s["stc"] for s in events["stops"]}
+
+    def live():
+        gone = stopped_stcs()
+        return [r for r in running if r["stc"] not in gone]
 
     def probe(tag):
         rc, cons, _text = m2.run(h, smoke, args.mvsce, "OSE2XPRB",
                                  m2.job_jcl("OSE2XPRB", uu, up, "EXP2P", loadlib, parm=tag), m2.JOB_TIMEOUT, result)
         lines = [l for l in cons if "EXP2 " in l]
         pr = an.probe(lines)
-        events["probes"].append({"tag": tag, "running": len(running), "rc": rc, "probe": pr, "lines": lines})
-        print(f"probe {tag}: running={len(running)} {pr}")
+        events["probes"].append({"tag": tag, "cycle": cycle[0], "running": len(live()), "rc": rc, "probe": pr,
+                                 "lines": lines})
+        print(f"probe {tag}: running={len(live())} {pr}")
         return pr
 
     def send_cmd(cmd, tries=3):
@@ -170,7 +184,7 @@ def main():
         first = use_ident and events["ident_form"] is None
         i, line, t_up = wait_new(h, re.compile(r"EXP2 UP asid=([0-9A-F]{4})"), mark, START_WAIT,
                                  IDENT_REJECT if first else None)
-        rec = {"k": k, "cmd": cmd, "attempts": attempts, "t_sent": t_sent, "t_echo": t_echo, "t_up": t_up,
+        rec = {"k": k, "cycle": cycle[0], "cmd": cmd, "attempts": attempts, "t_sent": t_sent, "t_echo": t_echo, "t_up": t_up,
                "line": line,
                "stc": stc_of(line), "failed": t_up is None}
         if t_up is not None:
@@ -194,11 +208,13 @@ def main():
             _j, hasp, _t = wait_new(h, re.compile(rf"STC\s+{rec['stc']}\b.*\$HASP373\s+(\S+)"), mark, 10)
             rec["jobname"] = re.search(r"\$HASP373\s+(\S+)", hasp).group(1) if hasp else None
             if rec["jobname"] != "OSEXP2":
-                running.append({"stc": rec["stc"], "ident": ident if use_ident else None, "asid": rec["asid"]})
+                running.append({"stc": rec["stc"], "ident": ident if use_ident else None, "asid": rec["asid"],
+                                "cycle": cycle[0]})
                 result["stopped"] = (f"ESCALATE: START {cmd} -> STC {rec['stc']} job {rec['jobname']!r}, "
                                      "not OSEXP2")
                 raise RuntimeError(result["stopped"])
-            running.append({"stc": rec["stc"], "ident": ident if use_ident else None, "asid": rec["asid"]})
+            running.append({"stc": rec["stc"], "ident": ident if use_ident else None, "asid": rec["asid"],
+                                "cycle": cycle[0]})
         print(f"start {k}: {cmd} stc={rec['stc']} up={t_up is not None} "
               f"latency={None if t_up is None else round(t_up - t_sent, 2)}s")
         return t_up is not None
@@ -229,7 +245,7 @@ def main():
                 break
         _j, _l2, t_ended = wait_new(h, rx_hasp, mark, STOP_WAIT)
         how = re.search(r"how=(\w+)", line).group(1) if line else None
-        events["stops"].append({"stc": stc, "cmd": cmd, "tried": tried, "t_sent": t_sent, "t_end": t_end,
+        events["stops"].append({"stc": stc, "cycle": cycle[0], "cmd": cmd, "tried": tried, "t_sent": t_sent, "t_end": t_end,
                                 "t_ended": t_ended, "how": how})
         print(f"stop stc={stc}: {cmd} how={how} ended={t_ended is not None}")
         return t_ended is not None
@@ -263,26 +279,42 @@ def main():
         mark0 = len(h.console)
         failed = False
         for target in targets:
-            while len(running) < target and not failed:
+            while len(live()) < target and not failed:
                 failed = not start_one()
-            probe(f"N{len(running)}")
+            probe(f"N{len(live())}")
             if failed:
                 break
         checks["failure_point_reached"] = failed
-        for inst in list(running):
-            stop_one(inst)
-        # a START that queued instead of failing may have come up late: stop it too
-        late = {stc_of(l) for l in h.console[mark0:] if "EXP2 UP" in l} - {r["stc"] for r in running}
-        for stc in sorted(s for s in late if s is not None):
-            inst = {"stc": stc, "ident": None, "asid": None}
-            running.append(inst)
-            stop_one(inst)
-        checks["all_stopped"] = all(s["t_ended"] is not None for s in events["stops"])
-        for n in range(3):
-            time.sleep(15)
-            pr = probe(f"END{n}")
-            if pr and pr["assigned"] <= base["assigned"]:
-                break
+
+        def stop_all_and_settle(prefix):
+            for inst in live():
+                stop_one(inst)
+            # a START that queued instead of failing may have come up late: stop it too
+            late = {stc_of(l) for l in h.console[mark0:] if "EXP2 UP" in l} - {r["stc"] for r in running}
+            for stc in sorted(s for s in late if s is not None):
+                inst = {"stc": stc, "ident": None, "asid": None, "cycle": cycle[0]}
+                running.append(inst)
+                stop_one(inst)
+            for n in range(3):
+                time.sleep(15)
+                pr = probe(f"{prefix}END{n}")
+                if pr and pr["assigned"] <= base["assigned"]:
+                    break
+
+        n1 = len(live())
+        stop_all_and_settle("")
+        # DIAGNOSTIC outside the design (human approval 2026-12-05, after the
+        # SQA escalation of run 20261205T163237Z-1028): repeat the cycle with
+        # the same number of instances; probes tagged C<n>...; never part of
+        # the design's validity rule (analyze.exp2 uses cycle 1 only)
+        for c in range(2, args.cycles + 1):
+            cycle[0] = c
+            while len(live()) < n1:
+                if not start_one():
+                    break
+            probe(f"C{c}N{len(live())}")
+            stop_all_and_settle(f"C{c}")
+        checks["all_stopped"] = all(s["t_ended"] is not None for s in events["stops"]) and not live()
     except Exception as e:  # noqa: BLE001
         result["error"] = f"{type(e).__name__}: {e}"
         print(f"ERROR {result['error']}", file=sys.stderr)
@@ -328,6 +360,8 @@ def main():
         print(f"OBS exp2 returned={o['returned']} finding={o['finding']} problems={o['problems']}")
         for s in o["steps"]:
             print(f"OBS exp2 step {s}")
+        for d in o["diagnostic_cycles"]:
+            print(f"OBS exp2 diagnostic cycle (outside the design) {d}")
         if o["start_failure"]:
             print(f"OBS exp2 start_failure cmd={o['start_failure']['cmd']} "
                   f"lines={o['start_failure'].get('lines', [])[:12]}")

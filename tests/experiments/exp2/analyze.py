@@ -73,9 +73,10 @@ def exp2(events):
     """events: {'probes': [{'tag', 'running', 'probe'}...],
                 'starts': [{'k', 'cmd', 't_sent', 't_up', 'stc', 'asid', 'failed', 'lines'}...],
                 'stops':  [{'stc', 'cmd', 't_sent', 't_end', 't_ended', 'how'}...]}"""
-    probes = events.get("probes", [])
-    starts = events.get("starts", [])
-    stops = events.get("stops", [])
+    probes_all = events.get("probes", [])
+    probes = [p for p in probes_all if p.get("cycle", 1) == 1]
+    starts = [s for s in events.get("starts", []) if s.get("cycle", 1) == 1]
+    stops = [s for s in events.get("stops", []) if s.get("cycle", 1) == 1]
     base = next((p["probe"] for p in probes if p["tag"] == "BASE" and p.get("probe")), None)
     final = next((p["probe"] for p in reversed(probes) if p["tag"].startswith("END") and p.get("probe")), None)
 
@@ -121,7 +122,22 @@ def exp2(events):
             finding = (f"common storage not returned after all instances ended: CSA "
                        f"{returned['csa_not_returned']} bytes, SQA {returned['sqa_not_returned']} bytes")
             problems.append(finding)
-    return {"baseline": base, "final": final, "maxu": base.get("maxu") if base else None,
+    # DIAGNOSTIC outside the design: cycles 2.. (same count started and
+    # stopped again); the probe after each cycle against the baseline
+    diag = []
+    cycles = sorted({p.get("cycle", 1) for p in probes_all} - {1})
+    for c in cycles:
+        cp = [p for p in probes_all if p.get("cycle") == c and p.get("probe")]
+        peak = next((p["probe"] for p in cp if re.match(rf"C{c}N\d+$", p["tag"])), None)
+        end = next((p["probe"] for p in reversed(cp) if p["tag"].startswith(f"C{c}END")), None)
+        cs = [s for s in events.get("starts", []) if s.get("cycle") == c]
+        diag.append({"cycle": c, "started": len([s for s in cs if not s.get("failed")]),
+                     "peak_running": next((p["running"] for p in cp if re.match(rf"C{c}N\d+$", p["tag"])), None),
+                     "sqa_used_at_peak": base["sqaleft"] - peak["sqaleft"] if base and peak else None,
+                     "csa_not_returned": base["csafree"] - end["csafree"] if base and end else None,
+                     "sqa_not_returned": base["sqaleft"] - end["sqaleft"] if base and end else None,
+                     "asids_still_assigned": end["assigned"] - base["assigned"] if base and end else None})
+    return {"diagnostic_cycles": diag, "baseline": base, "final": final, "maxu": base.get("maxu") if base else None,
             "max_concurrent": len(up), "start_failure": failed[0] if failed else None,
             "latency_ms": _summary(lat_ms), "release_ms": _summary(rel_ms), "steps": steps,
             "returned": returned, "valid": not problems, "problems": problems, "finding": finding}

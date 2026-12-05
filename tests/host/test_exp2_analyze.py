@@ -68,6 +68,19 @@ class TestExp2(unittest.TestCase):
         self.assertFalse(an.exp2(e)["valid"])
         self.assertFalse(an.exp2({"probes": [], "starts": [], "stops": []})["valid"])
 
+    def test_diagnostic_cycles_do_not_change_the_rule(self):
+        e = events()
+        e["starts"] += [dict(s, cycle=2, stc=s["stc"] + 100) for s in e["starts"] if not s.get("failed")]
+        e["stops"] += [dict(s, cycle=2, stc=s["stc"] + 100, how="TIMER") for s in e["stops"]]
+        e["probes"] += [{"tag": "C2N3", "cycle": 2, "running": 3, "probe": pr("C2N3", 991000, 94000, 23)},
+                        {"tag": "C2END0", "cycle": 2, "running": 0, "probe": pr("C2END0", 1_000_000, 91808, 20)}]
+        r = an.exp2(e)
+        self.assertTrue(r["valid"], r["problems"])          # cycle 2's TIMER end is not the design's
+        self.assertEqual(r["max_concurrent"], 3)
+        self.assertEqual(r["diagnostic_cycles"], [{"cycle": 2, "started": 3, "peak_running": 3,
+                                                   "sqa_used_at_peak": 6000, "csa_not_returned": 0,
+                                                   "sqa_not_returned": 8192, "asids_still_assigned": 0}])
+
     def test_percentile(self):
         self.assertEqual(an._pct([1, 2, 3, 4], 50), 2)
         self.assertEqual(an._pct(list(range(1, 101)), 95), 95)
