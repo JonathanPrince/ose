@@ -110,6 +110,7 @@ def exp3_lines(a2_static="0B0000", read_try="00000000", b_ppa="0C3000"):
         "EXP3 RUNTIME who=DRV tcb=009000 ppa=0A0000 crt=0A1000 grt=0A2000",
         "EXP3 STATIC who=A1 static=0A8000 main=0A7000 value=1",
         "EXP3 RUNTIME who=A1 tcb=009100 ppa=0B1000 crt=0B2000 grt=0B3000",
+        "EXP3 BLOCK who=A1 addr=0B9000 mark=A1",
         "EXP3 STATIC who=A2 static=%s main=0A7000 value=1" % a2_static,
         "EXP3 RUNTIME who=A2 tcb=009200 ppa=0B5000 crt=0B6000 grt=0B7000",
         "EXP3 RUNTIME who=B tcb=009300 ppa=%s crt=0C4000 grt=0C5000" % b_ppa,
@@ -155,6 +156,34 @@ class TestExp3(unittest.TestCase):
         self.assertIn("RUNTIME A1 ['grt']", r["missing"])
         self.assertTrue(an.exp3([])["h3a"].startswith("incomplete"))
 
+    def test_relations_never_an_outcome(self):
+        """R201-5: each of these was complete, accepted and H-3b 'confirmed' before."""
+        full = exp3_lines()
+        cases = {"reader not B": ("CROSSREAD who=B", "CROSSREAD who=A2"),
+                 "writer not B": ("CROSSWRITE who=B", "CROSSWRITE who=A1"),
+                 "readback not A1": ("READBACK who=A1", "READBACK who=B"),
+                 "block not A1": ("BLOCK who=A1", "BLOCK who=B"),
+                 "write address differs": ("CROSSWRITE who=B addr=0B9000", "CROSSWRITE who=B addr=0BA000"),
+                 "read address not the block": ("CROSSREAD who=B addr=0B9000", "CROSSREAD who=B addr=0BA000"),
+                 "both marks in readback": ("mark_a=0 mark_b=4096", "mark_a=4096 mark_b=4096"),
+                 "cc disagrees with sys/user": ("role=B cc=000000", "role=B cc=FFFFFF"),
+                 "no BLOCK": ("EXP3 BLOCK", "EXP3 XBLOCK")}
+        for name, (old, new) in cases.items():
+            lines = [l.replace(old, new) for l in full]
+            self.assertNotEqual(lines, full, name)
+            r = an.exp3(lines)
+            with self.subTest(name):
+                self.assertFalse(r["complete"], r["missing"])
+                self.assertTrue(r["h3b"].startswith("incomplete"), r["h3b"])
+                self.assertFalse(an.accepted("3", "0000", r))
+        # a consistent abend code is an abend, not a disagreement
+        r = an.exp3([l.replace("role=B cc=000000 sys=000", "role=B cc=0C4000 sys=0C4") for l in full])
+        self.assertEqual((r["missing"], r["abended"]), ([], ["B"]))
+        # a readback that is not decisive (A1's mark partly left) is inconclusive, not confirmed
+        r = an.exp3([l.replace("mark_a=0 mark_b=4096", "mark_a=96 mark_b=4000") for l in full])
+        self.assertEqual(r["h3b"], "inconclusive")
+        self.assertTrue(an.accepted("3", "0000", r))
+
     def test_corrupt_fields_never_an_outcome(self):
         """R201-4: present records with absent or malformed outcome fields
         (e.g. CROSSREAD without try= gave H-3b 'refused', accepted)."""
@@ -175,7 +204,7 @@ class TestExp3(unittest.TestCase):
                 self.assertFalse(r["complete"], r["missing"])
                 self.assertTrue(all(r[h].startswith("incomplete") for h in ("h3a", "h3b", "h3c")), r["h3b"])
                 self.assertFalse(an.accepted("3", "0000", r))
-        r = an.exp3(full + [full[6]])                        # CROSSREAD twice
+        r = an.exp3(full + [full[7]])                        # CROSSREAD twice
         self.assertIn("CROSSREAD (found 2)", r["missing"])
 
 

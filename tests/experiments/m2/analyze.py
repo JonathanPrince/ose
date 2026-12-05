@@ -259,17 +259,33 @@ def exp3(lines):
                       f"STATIC {w}") for w in ("A1", "A2")}
     runtime = {w: need("RUNTIME", "who", w, {"tcb": ("hex", 6), "ppa": ("hex", 6), "crt": ("hex", 6),
                                              "grt": ("hex", 6)}, f"RUNTIME {w}") for w in EXP3_RUNTIME}
-    read = need("CROSSREAD", None, None, {"addr": ("hex", 6), "try": ("hex", 8), "mark_a": ("int", 0, EXP3_LEN)},
-                "CROSSREAD")
-    write = need("CROSSWRITE", None, None, {"addr": ("hex", 6), "try": ("hex", 8)}, "CROSSWRITE")
-    back = need("READBACK", None, None, {"bytes": ("in", (str(EXP3_LEN),)), "mark_a": ("int", 0, EXP3_LEN),
-                                         "mark_b": ("int", 0, EXP3_LEN)}, "READBACK")
+    # R201-5: each record is bound to the actor the hypothesis names (exp3a.c
+    # prints BLOCK and READBACK as A1, exp3b.c CROSSREAD/CROSSWRITE as B)
+    block = need("BLOCK", None, None, {"who": ("in", ("A1",)), "addr": ("hex", 6), "mark": ("hex", 2)}, "BLOCK")
+    read = need("CROSSREAD", None, None, {"who": ("in", ("B",)), "addr": ("hex", 6), "try": ("hex", 8),
+                                          "mark_a": ("int", 0, EXP3_LEN)}, "CROSSREAD")
+    write = need("CROSSWRITE", None, None, {"who": ("in", ("B",)), "addr": ("hex", 6), "try": ("hex", 8)},
+                 "CROSSWRITE")
+    back = need("READBACK", None, None, {"who": ("in", ("A1",)), "bytes": ("in", (str(EXP3_LEN),)),
+                                         "mark_a": ("int", 0, EXP3_LEN), "mark_b": ("int", 0, EXP3_LEN)},
+                "READBACK")
+    # the same block throughout: A1's BLOCK is what B read and wrote
+    if block and read and write and not (read["addr"] == write["addr"] == block["addr"]):
+        missing.append(f"addresses differ: BLOCK {block['addr']} CROSSREAD {read['addr']} "
+                       f"CROSSWRITE {write['addr']}")
+    # a byte of A1's block is either A1's mark or B's, never both
+    if back and _int(back["mark_a"]) + _int(back["mark_b"]) > EXP3_LEN:
+        missing.append(f"READBACK mark_a={back['mark_a']} + mark_b={back['mark_b']} > {EXP3_LEN}")
     ends = {w: need("END", "role", w, {"cc": ("hex", 6), "sys": ("hex", 3), "user": ("int", 0, 4095)},
                     f"END {w}") for w in EXP3_ENDS}
+    for w, e in list(ends.items()):           # exp3drv.c:83-84: sys and user are derived from cc
+        if e and _hex(e["cc"]) != (_hex(e["sys"]) << 12) | _int(e["user"]):
+            missing.append(f"END {w} cc={e['cc']} disagrees with sys={e['sys']} user={e['user']}")
+            ends[w] = None
     static = {k: v for k, v in static.items() if v}
     runtime = {k: v for k, v in runtime.items() if v}
     ends = {k: v for k, v in ends.items() if v}
-    out = {"ends": ends, "static": static, "runtime": runtime, "crossread": read,
+    out = {"ends": ends, "static": static, "runtime": runtime, "block": block, "crossread": read,
            "crosswrite": write, "readback": back, "missing": missing}
     out["abended"] = [k for k in EXP3_ENDS if k in ends and (_cc(ends[k]) != 0 or _int(ends[k]["user"]) != 0)]
     out["complete"] = not missing
@@ -285,8 +301,8 @@ def exp3(lines):
     ok = "00000000"
     if read["try"] != ok or write["try"] != ok:
         out["h3b"] = "refused"
-    elif _int(read["mark_a"]) == EXP3_LEN and _int(back["mark_b"]) == EXP3_LEN:
-        out["h3b"] = "confirmed"
+    elif _int(read["mark_a"]) == EXP3_LEN and _int(back["mark_a"]) == 0 and _int(back["mark_b"]) == EXP3_LEN:
+        out["h3b"] = "confirmed"            # B read all of A1's mark; A1 reads back only B's
     else:
         out["h3b"] = "inconclusive"
 
