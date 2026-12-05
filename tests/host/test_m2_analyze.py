@@ -84,6 +84,7 @@ class TestExp3(unittest.TestCase):
         r = an.exp3(exp3_lines())
         self.assertEqual((r["h3a"], r["h3b"], r["h3c"]), ("confirmed", "confirmed", "confirmed"))
         self.assertEqual(r["abended"], [])
+        self.assertTrue(r["complete"])
 
     def test_refuted_and_refused(self):
         self.assertEqual(an.exp3(exp3_lines(a2_static="0A8000"))["h3a"], "refuted")
@@ -91,13 +92,31 @@ class TestExp3(unittest.TestCase):
         self.assertEqual(an.exp3(exp3_lines(b_ppa="0B1000"))["h3c"], "refuted")      # B = A1, both alive
         # B reusing A2's place after A2 ended is not a shared runtime
         self.assertEqual(an.exp3(exp3_lines(b_ppa="0B5000"))["h3c"], "confirmed")
-        self.assertEqual(an.exp3([])["h3a"], "inconclusive")
+
+    def test_incomplete_never_an_outcome(self):
+        """R201-1: each omitted record, and an abended program, leaves every
+        hypothesis incomplete (independent replay: no END records gave
+        confirmed/confirmed/confirmed before the fix)."""
+        full = exp3_lines()
+        for i, line in enumerate(full):
+            r = an.exp3(full[:i] + full[i + 1:])
+            with self.subTest(dropped=line):
+                self.assertFalse(r["complete"])
+                self.assertTrue(all(r[h].startswith("incomplete") for h in ("h3a", "h3b", "h3c")), r)
+        r = an.exp3([l for l in full if "EXP3 END" not in l])
+        self.assertEqual(r["missing"], ["END A1", "END A2", "END B"])
+        r = an.exp3([l.replace("role=B cc=000000 sys=000", "role=B cc=0C4000 sys=0C4") for l in full])
+        self.assertEqual(r["abended"], ["B"])
+        self.assertTrue(r["h3b"].startswith("incomplete: abended"))
+        r = an.exp3([l.replace("grt=0B3000", "grt=") for l in full])     # corrupt field
+        self.assertIn("RUNTIME A1", r["missing"])
+        self.assertTrue(an.exp3([])["h3a"].startswith("incomplete"))
 
 
 class TestExp5(unittest.TestCase):
-    def lines(self, count):
+    def lines(self, count, envs=("BATCH", "TSO")):
         out = []
-        for w in ("BATCH", "TSO"):
+        for w in envs:
             out += [f"EXP5 ENV where={w} asid=0021 asxb=ok",
                     "EXP5 ASXBUSER try=00000000 user=MVSCE02",
                     "EXP5 ACEE try=00000000 addr=0F0000 eye=ok sp=255 usri=MVSCE02 grpn=USER",
@@ -110,27 +129,103 @@ class TestExp5(unittest.TestCase):
         self.assertTrue(r["TSO"]["acee_present"])
         self.assertEqual(r["TSO"]["acee_sp"], 255)
         self.assertEqual(r["TSO"]["pswd"], "no exposure")
+        self.assertTrue(r["TSO"]["complete"])
 
     def test_finding(self):
         self.assertTrue(an.exp5(self.lines(6))["BATCH"]["pswd"].startswith("FINDING"))
 
     def test_not_readable(self):
-        r = an.exp5(["EXP5 ENV where=BATCH asid=0021 asxb=ok", "EXP5 PSWD try=000C4000 readable=0 count=-1"])
+        lines = [l for l in self.lines(0, ("BATCH",)) if "PSWD" not in l] \
+            + ["EXP5 PSWD try=000C4000 readable=0 count=-1"]
+        r = an.exp5(lines)
         self.assertEqual(r["BATCH"]["pswd"], "no exposure")
         self.assertFalse(r["BATCH"]["pswd_readable"])
+
+    def test_incomplete_never_no_exposure(self):
+        """R201-1: readable=1 with no count gave 'no exposure' before the fix."""
+        cases = {"no count": ("count=0", ""), "bad count": ("count=0", "count=x"),
+                 "negative count": ("count=0", "count=-1"), "no readable": ("readable=1 ", ""),
+                 "no try": ("PSWD try=00000000 ", "PSWD "), "no grpn": (" grpn=USER", ""),
+                 "no sp": (" sp=255", ""), "asxb missing": ("asxb=ok", "asxb=missing")}
+        for name, (old, new) in cases.items():
+            r = an.exp5([l.replace(old, new) for l in self.lines(0)])
+            with self.subTest(name):
+                self.assertTrue(r["BATCH"]["pswd"].startswith("incomplete"), r["BATCH"])
+                self.assertFalse(r["BATCH"]["complete"])
+        r = an.exp5([l for l in self.lines(0) if "ACEE" not in l])
+        self.assertIn("ACEE (try, eye, sp, usri, grpn)", r["TSO"]["missing"])
+        r = an.exp5([l for l in self.lines(0) if "ASXBUSER" not in l])
+        self.assertIn("ASXBUSER", r["BATCH"]["missing"])
+
+
+class TestAccepted(unittest.TestCase):
+    def test_rc_and_completeness(self):
+        five = an.exp5(TestExp5.lines(None, 0))
+        self.assertTrue(an.accepted("5", "0000", five))
+        self.assertFalse(an.accepted("5", "0004", five))
+        self.assertFalse(an.accepted("5", None, five))
+        self.assertFalse(an.accepted("5", "0000", an.exp5(TestExp5.lines(None, 0, ("BATCH",)))))
+        self.assertFalse(an.accepted("5", "0000", an.exp5([l.replace("count=0", "")
+                                                             for l in TestExp5.lines(None, 0)])))
+        self.assertTrue(an.accepted("5", "0000", an.exp5(TestExp5.lines(None, 3))))   # a finding is an outcome
+        self.assertTrue(an.accepted("3", "0000", an.exp3(exp3_lines())))
+        self.assertFalse(an.accepted("3", "0008", an.exp3(exp3_lines())))
+        self.assertFalse(an.accepted("3", "0000", an.exp3(exp3_lines()[:-1])))
+        self.assertTrue(an.accepted("1", "0000", an.exp1(exp1_lines())))
+        self.assertTrue(an.accepted("1", "0000", an.exp1(exp1_lines(leak=12))))   # invalid run, complete record
+        self.assertFalse(an.accepted("1", "0000", an.exp1(exp1_lines()[:-1])))
+        self.assertFalse(an.accepted("1", "0012", an.exp1(exp1_lines())))
+        self.assertFalse(an.accepted("6", None, None))
+
+
+HERC = ["HHC00811I Processor CP00: architecture mode S/370",
+        "HHC00891I   6 00 02 --00  006_ASN_LX_REUSE            ASN-and-LX-Reuse Facility",
+        "HHC00891W  45 05 04 Y-01* 045_INTERLOCKED_ACCESS_1   *Interlocked-Access Facility 1",
+        "HHC00891I  75 09 10 --00  075_ACC_EX_FS_INDIC         Access-Exception-Fetch/Store-Indication Facility"]
+DAL = ["IEE104I 10.00.00 ACTIVITY"]
 
 
 class TestExp6(unittest.TestCase):
     def test_outcomes(self):
-        herc = ["HHC00811I Processor CP00: architecture mode S/370", "HHC00151I Activated facility: X"]
-        self.assertEqual(an.exp6(herc, ["IEE104I 10.00.00 ACTIVITY"], [])["outcome"],
-                         "none found in the inspected structures")
-        self.assertEqual(an.exp6(herc, [], ["CVT:10: LINKAGE TABLE ADDRESS"])["outcome"], "contrary evidence")
+        r = an.exp6(HERC, DAL, [])
+        self.assertEqual(r["outcome"], "none found in the inspected structures")
+        self.assertEqual(r["facility_rows"], 3)
+        self.assertEqual([(f["name"], f["status"]) for f in r["relevant_inactive"]], [("006_ASN_LX_REUSE", "--00")])
+        self.assertEqual(an.exp6(HERC, DAL, ["CVT:10: LINKAGE TABLE ADDRESS"])["outcome"], "contrary evidence")
+
+    def test_active_relevant_facility_is_contrary(self):
+        """R201-2: an active ASN/LX row gave 'none found' before the fix."""
+        active = [l.replace("--00 ", "Y-01*") for l in HERC]
+        r = an.exp6(active, DAL, [])
+        self.assertEqual(r["outcome"], "contrary evidence")
+        self.assertIn("006_ASN_LX_REUSE", r["contrary"][0])
+        for name, desc in (("XXX_DUAL_ADDR_SPACE", "Dual Address-Space Facility"),
+                           ("XXX_PC", "Program-Call Facility"), ("XXX_LINKAGE_STACK", "Linkage Stack")):
+            row = f"HHC00891W  99 0C 10 Y-01* {name:27} *{desc}"
+            with self.subTest(name):
+                self.assertEqual(an.exp6(HERC + [row], DAL, [])["outcome"], "contrary evidence")
+        # an inactive one (status --00, I message) is reported, not contrary
+        row = "HHC00891I  99 0C 10 --00  XXX_PC                      Program-Call Facility"
+        r = an.exp6(HERC + [row], DAL, [])
+        self.assertEqual(r["outcome"], "none found in the inspected structures")
+        self.assertEqual(len(r["relevant_inactive"]), 2)
+
+    def test_modified_rows_parsed(self):
+        rows = an.facility_rows(HERC)
+        self.assertEqual(rows[1]["status"], "Y-01*")
+        self.assertTrue(rows[1]["current"] and rows[1]["modified"])
+        self.assertEqual(rows[1]["description"], "Interlocked-Access Facility 1")
+        self.assertFalse(any(an.XM_FACILITY.search(r["name"] + " " + r["description"]) for r in rows[1:]))
+
+    def test_incomplete(self):
+        self.assertTrue(an.exp6(HERC[:1], DAL, [])["outcome"].startswith("incomplete"))   # no table
+        self.assertTrue(an.exp6(HERC, [], [])["outcome"].startswith("incomplete"))        # no D A,L
+        self.assertFalse(an.accepted("6", None, an.exp6([], DAL, [])))
+        self.assertTrue(an.accepted("6", None, an.exp6(HERC, DAL, [])))
 
     def test_macro_scan(self):
         hits = an.macro_scan({"X": "A DS F\nB DS A   ADDRESS OF ENTRY TABLE\n"})
         self.assertEqual(hits, ["X:2: B DS A   ADDRESS OF ENTRY TABLE"])
-
 
 if __name__ == "__main__":
     unittest.main()

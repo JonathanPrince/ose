@@ -1,5 +1,5 @@
 # OSE-201 — M2 experiments without authorized code or system changes: EXP-001, EXP-003, EXP-005, EXP-006
-Status: IMPLEMENTED (2026-12-05: run of record `20261205T135938Z-332`; claimed by the coordinator; opened after M1 closed; first M2 card)
+Status: IMPLEMENTED (2026-12-05: rework r1 for review r1 `496473b`; run of record `20261205T135938Z-332`, unchanged; claimed by the coordinator; opened after M1 closed; first M2 card)
 Milestone: M2
 Dependencies: OSE-008 (MERGED, designs), M1 (closed 2026-12-05)
 Owner: coordinator (Claude Opus 5.5)
@@ -73,7 +73,13 @@ Lightweight note (ordinary test programs and harness; full form only if a seriou
 - Tests not run and why: EXP-001 was not rerun with a changed rule; the rule is the design's. No per-create CPU figure.
 - Decisions / ADRs: none. Deviations, all recorded in the note: one harness directory instead of four (card updated at claim); WTO output for EXP-003/005 (several tasks or TSO); H-3c compares only programs alive at the same time (oracle fixed after run `…135624Z-191`); EXP-001 SYSPRINT buffer allocated before the first probe; EXP-001 capped at 2048 per step (not reached); diagnostic repeats and total-free probe added after the design's steps.
 - Known defects / blockers: EXP-001's storage rule cannot tell fragmentation from loss; a reviewed design change, or EXP-004 (OSE-202), has to settle it. Escalation for review: the run failed a design rule (card trigger "unexpected guest behaviour").
-- Next action: independent high-tier review. OSE-202 may start (its probe is this card's `m2util.c`).
+- Next action: focused re-review of rework r1 (below). OSE-202 is claimed on a branch from this card's head (its probe is this card's `m2util.c`).
+- **Rework r1 (2026-12-05, review r1 `496473b`; no guest run, the findings are analysis and wording defects):**
+  - R201-1: `analyze.py` fails closed. EXP-003 needs STATIC A1/A2, RUNTIME DRV/A1/A2/B with PPA and GRT, CROSSREAD/CROSSWRITE/READBACK and END A1/A2/B; EXP-005 needs, per environment, ENV `asxb=ok`, ASXBUSER, the ACEE (try, eye, subpool, user, group) and a complete PSWD (try, readable 0/1, an integer count, not negative when readable); EXP-006 needs facility rows, `D A,L` and the architecture lines; EXP-001 needs START, END and steps. Anything missing gives `incomplete: missing [...]`, never an outcome. New `analyze.accepted()`: RC 0000 and complete records; the driver's `exp<n>_ran` checks and `ok` use it. Found while testing: EXP-003 read `sys=` as decimal, so an S0C4 end never counted as abended; now hex.
+  - R201-2: `facility_rows()` parses the pinned row format (`facility.c:1628-1648`, SRDC and `*`), including the 31 `HHC00891W` rows the old filter skipped; `XM_FACILITY` matches ASN/LX, dual address space, program call, linkage stack/table/index, access registers, secondary space in names and descriptions. A current (enabled) one is contrary evidence; an inactive one is reported (`relevant_inactive`). Note corrected: the table names `006_ASN_LX_REUSE` with status `--00` (not enabled); EXP-006's Run line says so.
+  - R201-3: note corrected: `ASXBUSER` is `CL7` (`IHAASXB.macro:68`).
+  - Replay on the run of record: EXP-003 confirmed ×3, EXP-005 complete with no exposure (both), EXP-006 none found (only relevant row the inactive ASN/LX one), EXP-001 complete and invalid as before; all four accepted, all jobs RC 0000. Outcomes and verdicts unchanged.
+  - `python -m unittest discover -s tests/host -p test_m2_analyze.py`: 16 OK (new negative tests for every omitted EXP-003 record, each corrupt or missing EXP-005 field, nonzero RCs, active ASN/LX, DAS, PC, linkage-stack rows, an inactive row, a missing table). `python -m unittest discover -s tests/host`: RC 0, `Ran 351 tests`, `OK (skipped=16)`. `python scripts/check_repo.py`, `git diff --check`: RC 0.
 - Usage/cost if available: not available (see `tasks/usage.jsonl`).
 
 ## Independent review and gate result

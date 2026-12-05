@@ -2,6 +2,9 @@
 
 Each function turns the lines one experiment printed into the outcome its
 design defines (docs/research/experiments/EXP-00n-*.md), and nothing more.
+Fail closed (review R201-1): a record the outcome depends on that is missing
+or unparsable makes the result "incomplete: ..." (with what is missing),
+never one of the design's outcomes.
 Lines are found by their prefix anywhere in a console or printer line, so
 job and time stamps in front of them do not matter.
 """
@@ -91,12 +94,25 @@ def exp1(lines):
             "repeat_after": [{"freek": _int(r.get("freek")), "tcbs": _int(r.get("tcbs"))}
                              for r in recs if r["kind"] == "RPROBE" and r.get("at") == "after"]}
     return {"start": start, "end": end, "stacks": stacks, "leak_k": leak_k,
+            "complete": start is not None and end is not None and bool(stacks),
             "valid": not problems, "problems": problems, "diagnostic": diag}
 
 
 # ------------------------------------------------------------------ EXP-003
+def _hex(v):
+    try:
+        return int(v, 16)
+    except (TypeError, ValueError):
+        return None
+
+
 def _cc(rec):
-    return _int(rec.get("sys"), None) if rec else None
+    """The system completion code of an END record (sys=, three hex digits)."""
+    return _hex(rec.get("sys")) if rec else None
+
+
+EXP3_RUNTIME = ("DRV", "A1", "A2", "B")
+EXP3_ENDS = ("A1", "A2", "B")
 
 
 def exp3(lines):
@@ -109,6 +125,21 @@ def exp3(lines):
     back = next((r for r in recs if r["kind"] == "READBACK"), None)
     out = {"ends": ends, "static": static, "runtime": runtime, "crossread": read,
            "crosswrite": write, "readback": back}
+    missing = [f"STATIC {w}" for w in ("A1", "A2") if not (static.get(w, {}).get("static")
+                                                          and static[w].get("value"))]
+    missing += [f"RUNTIME {w}" for w in EXP3_RUNTIME if not (runtime.get(w, {}).get("ppa")
+                                                            and runtime[w].get("grt"))]
+    missing += [n for n, r in (("CROSSREAD", read), ("CROSSWRITE", write), ("READBACK", back)) if r is None]
+    missing += [f"END {w}" for w in EXP3_ENDS if _cc(ends.get(w)) is None
+                or _int(ends.get(w, {}).get("user"), None) is None]
+    out["missing"] = missing
+    out["abended"] = [k for k in EXP3_ENDS if k in ends and k not in missing
+                      and ((_cc(ends[k]) or 0) != 0 or (_int(ends[k].get("user")) or 0) != 0)]
+    out["complete"] = not missing
+    if missing or out["abended"]:
+        why = f"incomplete: missing {missing}" if missing else f"incomplete: abended {out['abended']}"
+        out.update(h3a=why, h3b=why, h3c=why)
+        return out
 
     a1, a2 = static.get("A1"), static.get("A2")
     if a1 and a2:
@@ -141,7 +172,6 @@ def exp3(lines):
         out["h3c_pairs"] = [f"{x}-{y}" for x, y in pairs]
     else:
         out["h3c"] = "inconclusive"
-    out["abended"] = [k for k, v in ends.items() if (_cc(v) or 0) != 0 or (_int(v.get("user")) or 0) != 0]
     return out
 
 
@@ -160,6 +190,19 @@ def exp5(lines):
     out = {}
     for where, d in by.items():
         acee, pw = d.get("acee", {}), d.get("pswd", {})
+        missing = []
+        if d["env"].get("asxb") != "ok":
+            missing.append("ENV asxb=ok")
+        if not d.get("asxbuser", {}).get("try"):
+            missing.append("ASXBUSER")
+        if acee.get("try") is None or (acee.get("try") == "00000000"
+                                       and not (acee.get("eye") and _int(acee.get("sp")) is not None
+                                                and acee.get("usri") and acee.get("grpn"))):
+            missing.append("ACEE (try, eye, sp, usri, grpn)")
+        count = _int(pw.get("count"))
+        if pw.get("try") is None or pw.get("readable") not in ("0", "1") or count is None \
+                or (pw.get("readable") == "1" and count < 0):
+            missing.append("PSWD (try, readable, count)")
         res = {
             "acee_present": acee.get("try") == "00000000" and acee.get("eye") == "ok",
             "acee_user": acee.get("usri"), "acee_group": acee.get("grpn"), "acee_sp": _int(acee.get("sp")),
@@ -167,9 +210,11 @@ def exp5(lines):
             "pswd_readable": pw.get("readable") == "1", "pswd_count": _int(pw.get("count")),
             "pswd_try": pw.get("try"),
         }
-        if pw.get("readable") is None:
-            res["pswd"] = "not run"
-        elif res["pswd_readable"] and (res["pswd_count"] or 0) > 0:
+        res["missing"] = missing
+        res["complete"] = not missing
+        if missing:
+            res["pswd"] = f"incomplete: missing {missing}"
+        elif res["pswd_readable"] and res["pswd_count"] > 0:
             res["pswd"] = "FINDING: readable, count > 0"
         else:
             res["pswd"] = "no exposure"
@@ -192,10 +237,75 @@ def macro_scan(texts: dict):
     return hits
 
 
+# Facility names and descriptions in Hercules' table that belong to dual
+# address space / cross-memory (review R201-2: "006_ASN_LX_REUSE  ASN-and-LX-
+# Reuse Facility"; pinned hyperion featchk.h:876-877: it requires the Dual
+# Address-Space feature). Underscores and hyphens both separate words there.
+XM_FACILITY = re.compile(r"(^|[^A-Z])(ASN|LX)([^A-Z]|$)|DUAL[-_ ]?ADDRESS|CROSS[-_ ]?MEMORY|PROGRAM[-_ ]CALL|"
+                         r"LINKAGE[-_ ](STACK|TABLE|INDEX)|ACCESS[-_ ]REGISTER|SECONDARY[-_ ]SPACE", re.I)
+# One row of `facility query all` (pinned hyperion facility.c:1628-1648):
+# "%3d %02X %02X %c%c%c%c%c %-27s%c%s", S/R = Y or -, D/C = 1 or 0, then '*'
+# when current differs from default; such rows are HHC00891W, not I.
+FAC_ROW = re.compile(r"HHC00891[IW]\s+(\d+)\s+[0-9A-F]{2}\s+[0-9A-F]{2}\s+([Y-])([Y-])([01])([01])(\*?)\s+"
+                     r"(\S+)\s+\*?(.*?)\s*$")
+
+
+def facility_rows(lines):
+    rows = []
+    for l in lines:
+        m = FAC_ROW.search(l)
+        if m:
+            rows.append({"bit": int(m.group(1)), "supported": m.group(2) == "Y", "required": m.group(3) == "Y",
+                         "default": m.group(4) == "1", "current": m.group(5) == "1",
+                         "modified": m.group(6) == "*", "name": m.group(7), "description": m.group(8),
+                         "status": m.group(2) + m.group(3) + m.group(4) + m.group(5) + m.group(6)})
+    return rows
+
+
 def exp6(hercules_lines, console_lines, scan_hits):
     arch = [l for l in hercules_lines if re.search(r"HHC00811I|HHC02204I|HHC01417I", l)]
-    facilities = [l for l in hercules_lines if re.search(r"HHC00151I|HHC00898W|HHC00890I|HHC00891I", l)]
-    contrary = list(scan_hits) + [l for l in console_lines + facilities if XM_WORDS.search(l)]
-    return {"architecture": arch, "facility_lines": facilities, "scan_hits": list(scan_hits),
-            "outcome": "contrary evidence" if contrary else "none found in the inspected structures",
-            "contrary": contrary}
+    facilities = [l for l in hercules_lines if re.search(r"HHC00151I|HHC00898W|HHC00890I|HHC00891[IW]", l)]
+    rows = facility_rows(hercules_lines)
+    relevant = [r for r in rows if XM_FACILITY.search(r["name"]) or XM_FACILITY.search(r["description"])]
+    active = [r for r in relevant if r["current"]]
+    contrary = list(scan_hits) + [l for l in console_lines if XM_WORDS.search(l)] \
+        + [f"facility {r['name']} ({r['description']}) status {r['status']}: current" for r in active]
+    out = {"architecture": arch, "facility_lines": facilities, "facility_rows": len(rows),
+           "scan_hits": list(scan_hits), "relevant_facilities": relevant,
+           "relevant_inactive": [r for r in relevant if not r["current"]], "contrary": contrary}
+    missing = []
+    if not rows:
+        missing.append("facility table rows (HHC00891I/W)")
+    if not console_lines:
+        missing.append("D A,L display")
+    if not arch:
+        missing.append("architecture mode lines")
+    out["missing"] = missing
+    out["complete"] = not missing
+    if contrary:
+        out["outcome"] = "contrary evidence"
+    elif missing:
+        out["outcome"] = f"incomplete: missing {missing}"
+    else:
+        out["outcome"] = "none found in the inspected structures"
+    return out
+
+
+# ------------------------------------------------------------------ acceptance
+def accepted(exp, rc, obs):
+    """Did experiment `exp` ("6", "5", "3", "1") produce complete evidence
+    (review R201-1)? rc: the step RC of its batch job (EXP-005: OSEM2E5B;
+    its TSO half has no job), None for EXP-006, which runs no job. Every job
+    must end RC 0000. A design outcome on complete evidence (a finding or
+    contrary evidence included) is accepted; incomplete evidence never is."""
+    if exp == "6":
+        return bool(obs) and obs.get("complete") is True
+    if rc != "0000" or not obs:
+        return False
+    if exp == "5":
+        return {"BATCH", "TSO"} <= set(obs) and all(obs[w].get("complete") is True for w in ("BATCH", "TSO"))
+    if exp == "3":
+        return obs.get("complete") is True and not obs.get("abended")
+    if exp == "1":
+        return obs.get("complete") is True
+    return False

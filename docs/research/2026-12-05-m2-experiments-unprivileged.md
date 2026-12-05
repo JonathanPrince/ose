@@ -7,13 +7,13 @@
 - **Earlier runs** (harness development, same programs unless noted): `20261205T135315Z-1283` (EXP-006, EXP-005; same results), `20261205T135624Z-191` (EXP-003, EXP-001 before the EXP-001 diagnostics and the H-3c oracle fix below; same raw behaviour).
 - **Harness:** `tests/experiments/m2/` (programs, `build.sh`, `deploy.jcl`, `m2_guest.py`, `analyze.py`, `run.sh`); host tests `tests/host/test_m2_analyze.py`. Entry point: `sh tests/experiments/m2/run.sh`.
 
-Each result below is one of the outcomes its design defines, never more. Measurements feed OSE-205 (storage budget and architecture ADR).
+Each result below is one of the outcomes its design defines, never more. **Review r1 (R201-1):** the analysis now fails closed: a missing or unparsable record the outcome depends on gives "incomplete", never an outcome, and each experiment is accepted only with RC 0000 and complete records (`analyze.accepted`). Replayed on the run of record (`run/result.json` data, `run/hercules.log`) the outcomes below are unchanged and every experiment is accepted. The rework also fixed EXP-003's reading of `sys=` (hex: an S0C4 end would not have counted as abended) and EXP-006's filter, which skipped the 31 `HHC00891W` rows. Measurements feed OSE-205 (storage budget and architecture ADR).
 
 ## EXP-006 — what the guest reports about cross-memory facilities
 
 **Outcome: none found in the inspected structures** (the only form the design allows; it is not proof of absence, review R08-1).
 - **Source side:** the pinned `CVT`, `IHAASCB`, `IHAASXB` and `IHAPSA` macros (maclib370 `amodgen/`) contain no field whose description names a linkage table, an entry table, an authorization index or a linkage index (`analyze.macro_scan`, 0 hits).
-- **Emulator:** both processors run in architecture mode S/370 (`HHC00811I`, `HHC02204I ARCHLVL set to S/370`). The S/370 facility table from Hercules' own display command `facility query all` (219 lines in `hercules.log`) names no dual-address-space or cross-memory facility. It shows `HERC_370_EXTENSION` ("Hercules S/370 Instruction Extension Facility") enabled; `hercules.log` shows it enabled at start-up (`HHC01603I facility enable herc_370_extension`). It is recorded as context, not examined further.
+- **Emulator:** both processors run in architecture mode S/370 (`HHC00811I`, `HHC02204I ARCHLVL set to S/370`). The S/370 facility table from Hercules' own display command `facility query all` has 234 rows in `hercules.log` (203 `HHC00891I`, 31 `HHC00891W`: rows whose current state differs from the default; pinned `facility.c:1628-1648`). **One row names a facility of the cross-memory family:** `006_ASN_LX_REUSE`, "ASN-and-LX-Reuse Facility", status `--00`: not supported for S/370, not required, off by default and **not enabled** (pinned `featchk.h:872-877`: z/Architecture only, and it requires the Dual Address-Space feature). No row naming dual address space, program call, a linkage stack, a linkage table or index, access registers or secondary space is enabled (`analyze.exp6`, `relevant_facilities`; review R201-2). The table shows `HERC_370_EXTENSION` ("Hercules S/370 Instruction Extension Facility") enabled; `hercules.log` shows it enabled at start-up (`HHC01603I facility enable herc_370_extension`). It is recorded as context, not examined further.
 - **MVS:** `D A,L` (`IEE102I`) listed only JES2, NET and TSO.
 - No dual-address-space instruction was issued.
 
@@ -27,7 +27,7 @@ Each result below is one of the outcomes its design defines, never more. Measure
 | `ASXBPSWD` | readable (no ABEND), **0** non-blank, non-zero bytes | same |
 
 **Outcomes:** the OSE-007 hypothesis (ACEE present, user MVSCE02, subpool 255 in both environments) is **confirmed**. `ASXBPSWD`: count 0 → **no exposure** by the design's rule; the escalation trigger was not met. The program never printed or stored the bytes, only the count.
-- In the pinned macro `ASXBUSER` is 8 bytes and `ASXBPSWD` 0x30 bytes before `ASXBSENV` (X'C0', X'98', X'C8'); `ASXBSENV` led to a valid ACEE, which supports the offsets used.
+- In the pinned macro (`amodgen/IHAASXB.macro`) `ASXBPSWD` is `CL8` at X'98' (line 54), `ASXBUSER` is `CL7` at X'C0' (line 68) and `ASXBSENV` a word at X'C8' (line 82); the probe reads 8 and 7 bytes. `ASXBSENV` led to a valid ACEE, which supports the offsets used (review R201-3).
 - Not shown: whether `ASXBPSWD` is ever filled on this system (for example at a TSO logon with a password change, or for another logon path). Readability is what was measured.
 
 ## EXP-003 — module copies and storage sharing in one address space

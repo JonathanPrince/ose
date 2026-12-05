@@ -18,9 +18,10 @@ One IPL:
  5. EXP-001: EXP1 as the ordinary user in batch (longest; last).
  6. Clean shutdown.
 
-Every saved file has both guest passwords redacted. Exit 0 if every planned
-experiment produced output, no job failed to end and the shutdown was clean,
-whatever the experiments found.
+Every saved file has both guest passwords redacted. Each exp<n>_ran check is
+analyze.accepted(): RC 0000 and complete records (review R201-1). Exit 0 if
+every planned experiment was accepted and the shutdown was clean, whatever
+the experiments found.
 """
 import argparse
 import hashlib
@@ -186,7 +187,6 @@ def main():
             raise RuntimeError("deploy failed")
         if "6" in only:
             exp6(g, h, data, obs)
-            checks["exp6_ran"] = True
         stop = False
         if "5" in only:
             rc, cons, _text = run(h, smoke, args.mvsce, "OSEM2E5B",
@@ -196,7 +196,7 @@ def main():
             lines5 = [l for l in lines5 if "EXP5 " in l]
             data["exp5_lines"] = lines5
             obs["exp5"] = an.exp5(lines5)
-            checks["exp5_ran"] = {"BATCH", "TSO"} <= set(obs["exp5"])
+            checks["exp5_ran"] = an.accepted("5", rc, obs["exp5"])
             stop = any(v.get("pswd", "").startswith("FINDING") for v in obs["exp5"].values())
             if stop:
                 result["stopped"] = "EXP-005 finding: ASXBPSWD readable with count > 0; report privately first"
@@ -207,14 +207,14 @@ def main():
             lines3 = [l for l in cons if "EXP3 " in l]
             data["exp3_lines"] = lines3
             obs["exp3"] = an.exp3(lines3)
-            checks["exp3_ran"] = rc is not None
+            checks["exp3_ran"] = an.accepted("3", rc, obs["exp3"])
         if "1" in only and not stop:
             rc, _cons, text = run(h, smoke, args.mvsce, "OSEM2E1",
                                   job_jcl("OSEM2E1", uu, up, "EXP1", loadlib), EXP1_TIMEOUT, result)
             lines1 = job_lines(text, "OSEM2E1", "EXP1")
             data["exp1_lines"] = lines1
             obs["exp1"] = an.exp1(lines1)
-            checks["exp1_ran"] = rc is not None
+            checks["exp1_ran"] = an.accepted("1", rc, obs["exp1"])
     except Exception as e:  # noqa: BLE001
         result["error"] = f"{type(e).__name__}: {e}"
         print(f"ERROR {result['error']}", file=sys.stderr)
@@ -228,6 +228,7 @@ def main():
             herc_lines = txt.split("\n")
         if "6" in only:
             obs["exp6"] = an.exp6(herc_lines, data.get("exp6_d_a_l", []), obs.get("exp6_scan_hits", []))
+            checks["exp6_ran"] = an.accepted("6", None, obs["exp6"])
         mark = h.stop_mark if h.stop_mark is not None else len(h.console)
         _stopped, missing = smoke.shutdown_check(h.console, mark)
         checks["shutdown_clean"] = not (h.quit_fallback or rc != 0 or h.exited_early or missing)
