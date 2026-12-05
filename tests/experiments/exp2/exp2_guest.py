@@ -330,9 +330,9 @@ def main():
                 good, text = guestjob.run_job(smoke, h, args.mvsce, "OSE2XCLN",
                                               fill("cleanup.jcl", {"USER": au, "PASS": ap}),
                                               {"DELPROC": "0000", "LIST": "0000"}, result)
-                listed = [l for l in text.split("\n") if re.match(r"^\W?\s*OSEXP2\s*$", l)]
-                checks["proc_removed"] = good and not listed
-                result["cleanup_member_lines"] = listed
+                members = an.listds_members(text, "SYS2.PROCLIB")
+                checks["proc_removed"] = good and members is not None and "OSEXP2" not in members
+                result["cleanup_proclib_members"] = members
         except Exception as e:  # noqa: BLE001
             result["cleanup_error"] = f"{type(e).__name__}: {e}"
             checks["proc_removed"] = False

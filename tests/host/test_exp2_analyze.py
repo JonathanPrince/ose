@@ -81,6 +81,15 @@ class TestExp2(unittest.TestCase):
                                                    "sqa_used_at_peak": 6000, "csa_not_returned": 0,
                                                    "sqa_not_returned": 8192, "asids_still_assigned": 0}])
 
+    def test_listds_members(self):
+        text = "\n".join(["./ ADD NAME=OSEXP2", "  OSEXP2", "  LISTDS 'SYS2.PROCLIB' MEMBERS", "SYS2.PROCLIB",
+                          "--VOLUMES--", "  MVS000", "--MEMBERS--", "  ACEAUTH", "  ZTIMER", "END", "",
+                          "  OSEXP2"])
+        self.assertEqual(an.listds_members(text, "SYS2.PROCLIB"), ["ACEAUTH", "ZTIMER"])
+        self.assertIsNone(an.listds_members(text, "SYS2.LINKLIB"))
+        two = text + "\n  LISTDS 'SYS2.PROCLIB' MEMBERS\n--MEMBERS--\n  OSEXP2\nEND"
+        self.assertEqual(an.listds_members(two, "SYS2.PROCLIB"), ["OSEXP2"])    # the last listing counts
+
     def test_percentile(self):
         self.assertEqual(an._pct([1, 2, 3, 4], 50), 2)
         self.assertEqual(an._pct(list(range(1, 101)), 95), 95)

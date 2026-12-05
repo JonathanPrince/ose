@@ -75,11 +75,6 @@ def deploy_deck(xmit: bytes, values: dict) -> bytes:
                     + guestjob.jcl_cards(guestjob.fill(tail, vals)))
 
 
-def member_lines(text, name):
-    """LISTDS ... MEMBERS output lines that are exactly the member name."""
-    return [l for l in text.split("\n") if re.match(rf"^\W?\s*{re.escape(name)}\s*$", l)]
-
-
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--mvsce", type=Path, default=Path("/work/sysgen/MVSCE"))
@@ -178,9 +173,12 @@ def main():
                 good, text = guestjob.run_job(smoke, h, args.mvsce, "OSE4XS5C",
                                               fill("step5-cleanup.jcl", {"USER": au, "PASS": ap}),
                                               {"DELS5": "0000", "LIST": "0000"}, result)
-                left = member_lines(text, "OSEX4H") + member_lines(text, "OSEXP4") + member_lines(text, "OSEXP4F")
-                checks["step5_removed"] = good and not left
-                result["step5_cleanup_member_lines"] = left
+                link = an2.listds_members(text, "SYS2.LINKLIB")
+                proc = an2.listds_members(text, "SYS2.PROCLIB")
+                left = [m for m in (link or []) if m == "OSEX4H"] \
+                    + [m for m in (proc or []) if m in ("OSEXP4", "OSEXP4F")]
+                checks["step5_removed"] = good and link is not None and proc is not None and not left
+                result["step5_cleanup_members_left"] = left
             except Exception as e:  # noqa: BLE001
                 result["cleanup_error"] = f"{type(e).__name__}: {e}"
                 checks["step5_removed"] = False

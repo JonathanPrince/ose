@@ -141,3 +141,28 @@ def exp2(events):
             "max_concurrent": len(up), "start_failure": failed[0] if failed else None,
             "latency_ms": _summary(lat_ms), "release_ms": _summary(rel_ms), "steps": steps,
             "returned": returned, "valid": not problems, "problems": problems, "finding": finding}
+
+
+def listds_members(text, dsn):
+    """The member names TSO LISTDS '<dsn>' MEMBERS printed, from its LAST
+    occurrence in the printer text (the cleanup job's), between --MEMBERS--
+    and END; None if no such listing. Run 20261205T170557Z-556: a bare
+    member-name line elsewhere in the printer file (the setup job's IEBUPDTE
+    listing) must not count."""
+    lines = text.split("\n")
+    start = None
+    for i, l in enumerate(lines):
+        if l.strip() == f"LISTDS '{dsn}' MEMBERS":
+            start = i
+    if start is None:
+        return None
+    members, inside = [], False
+    for l in lines[start + 1:]:
+        s = l.strip()
+        if s == "--MEMBERS--":
+            inside = True
+        elif inside and (s == "END" or s.startswith("LISTDS ") or not s):
+            break
+        elif inside:
+            members.append(s)
+    return members if inside else None
