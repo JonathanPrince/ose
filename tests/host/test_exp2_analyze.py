@@ -1,5 +1,7 @@
 """OSE-202 host tests: the EXP-002 analysis (tests/experiments/exp2/analyze.py).
-No guest; the lines and events are shaped like the driver's."""
+No guest; the lines and events are shaped like the driver's (saved run
+20261205T170557Z-556 result.json `events`)."""
+import copy
 import importlib.util
 import sys
 import unittest
@@ -11,75 +13,142 @@ an = importlib.util.module_from_spec(spec)
 sys.modules["exp2_analyze"] = an
 spec.loader.exec_module(an)
 
-
-def pr(tag, csafree, sqaleft, assigned, maxu=32):
-    line = (f"FFFF 10.00.00 JOB   12  +EXP2 PROBE tag={tag} csafree={csafree} sqaleft={sqaleft} "
-            f"assigned={assigned} maxu={maxu} good=3")
-    return an.probe(["FFFF 10.00.00 JOB   12  +EXP2 SNAP i=0 try=00000000 cfree=1", line])
+P = "FFFF 12.06.33 JOB   14  +EXP2 "
 
 
-def events(n=3, leak=0, fail=True, how="STOP", end_ok=True):
-    starts = [{"k": i + 1, "cmd": f"S OSEXP2.X{i + 1:03d}", "t_sent": 100.0 + i, "t_up": 100.5 + i,
-               "stc": 200 + i, "asid": f"{0x20 + i:04X}", "failed": False} for i in range(n)]
-    if fail:
-        starts.append({"k": n + 1, "cmd": f"S OSEXP2.X{n + 1:03d}", "t_sent": 200.0, "t_up": None,
-                       "stc": None, "failed": True, "lines": ["IEA602I ADDRESS SPACE CREATE FAILED"]})
-    stops = [{"stc": 200 + i, "cmd": f"P X{i + 1:03d}", "t_sent": 300.0 + i, "t_end": 300.2 + i,
+def probe_lines(tag, csafree, sqaleft, assigned, maxu=32):
+    snaps = [P + f"SNAP i={i} try=00000000 cfree={csafree} cblk=1 cbig={csafree} csize=2109440 sqa={sqaleft} "
+             f"maxu={maxu} asg={assigned}" for i in range(3)]
+    return snaps + [P + f"PROBE tag={tag} csafree={csafree} sqaleft={sqaleft} assigned={assigned} maxu={maxu} good=3"]
+
+
+def pev(tag, running, csafree, sqaleft, assigned, cycle=1):
+    return {"tag": tag, "cycle": cycle, "running": running, "rc": "0000",
+            "lines": probe_lines(tag, csafree, sqaleft, assigned)}
+
+
+def events(n=3, leak=0, sqa_leak=0, asid_left=0, how="STOP", end_ok=True):
+    starts = [{"k": i + 1, "cycle": 1, "cmd": f"S OSEXP2.X{i + 1:03d}", "t_sent": 100.0 + i, "t_up": 100.5 + i,
+               "stc": 200 + i, "asid": f"{0x20 + i:04X}", "jobname": "OSEXP2", "failed": False,
+               "line": f"FFFF 12.06.35 STC  {200 + i}  +EXP2 UP asid={0x20 + i:04X} tod=E3AF64C93AD05000"}
+              for i in range(n)]
+    starts.append({"k": n + 1, "cycle": 1, "cmd": f"S OSEXP2.X{n + 1:03d}", "t_sent": 200.0, "t_up": None,
+                   "stc": None, "failed": True, "lines": ["IEE328I S        COMMAND ABORTED"]})
+    stops = [{"stc": 200 + i, "cycle": 1, "cmd": f"P X{i + 1:03d}", "t_sent": 300.0 + i, "t_end": 300.2 + i,
               "t_ended": (301.0 + i) if end_ok else None, "how": how} for i in range(n)]
-    probes = [{"tag": "BASE", "running": 0, "probe": pr("BASE", 1_000_000, 100_000, 20)},
-              {"tag": f"N{n}", "running": n, "probe": pr(f"N{n}", 1_000_000 - 3000 * n, 100_000 - 2000 * n, 20 + n)},
-              {"tag": "END0", "running": n, "probe": pr("END0", 1_000_000 - leak, 100_000, 20)}]
+    probes = [pev("BASE", 0, 1_000_000, 100_000, 20),
+              pev(f"N{n}", n, 1_000_000 - 3000 * n, 100_000 - 2000 * n, 20 + n),
+              pev("END0", 0, 1_000_000 - leak, 100_000 - sqa_leak, 20 + asid_left)]
     return {"probes": probes, "starts": starts, "stops": stops}
 
 
-class TestExp2(unittest.TestCase):
-    def test_probe_parse(self):
-        p = pr("BASE", 5, 6, 7)
-        self.assertEqual((p["tag"], p["csafree"], p["sqaleft"], p["assigned"], p["maxu"]), ("BASE", 5, 6, 7, 32))
+class TestProbe(unittest.TestCase):
+    def test_checked_probe(self):
+        p, why = an.checked_probe(probe_lines("BASE", 5, 6, 7), "0000", "BASE")
+        self.assertEqual(why, [])
+        self.assertEqual((p["csafree"], p["sqaleft"], p["assigned"], p["maxu"]), (5, 6, 7, 32))
+        lines = probe_lines("BASE", 5, 6, 7)
+        bad = {"RC 0008": (lines, "0008", "BASE"), "tag": (lines, "0000", "N1"),
+               "two SNAPs": (lines[1:], "0000", "BASE"),
+               "SNAP not read": ([lines[0].replace("try=00000000", "try=000C4000")] + lines[1:], "0000", "BASE"),
+               "not the median": (lines[:3] + [lines[3].replace("csafree=5", "csafree=9")], "0000", "BASE"),
+               "good=2": (lines[:3] + [lines[3].replace("good=3", "good=2")], "0000", "BASE"),
+               "two PROBEs": (lines + lines[3:], "0000", "BASE"),
+               "garbage field": (lines[:3] + [lines[3].replace("sqaleft=6", "sqaleft=x")], "0000", "BASE")}
+        for name, args in bad.items():
+            with self.subTest(name):
+                self.assertIsNone(an.checked_probe(*args)[0])
         self.assertIsNone(an.probe(["EXP2 SNAP i=0 try=000C4000"]))
 
+
+class TestExp2(unittest.TestCase):
     def test_valid_run(self):
         r = an.exp2(events())
-        self.assertTrue(r["valid"], r["problems"])
+        self.assertEqual(r["outcome"], "valid", r["missing"])
+        self.assertTrue(r["valid"] and r["complete"])
         self.assertEqual(r["max_concurrent"], 3)
         self.assertEqual(r["latency_ms"]["median"], 500)
         self.assertEqual(r["release_ms"]["max"], 1000)
         self.assertEqual(r["steps"][0]["csa_per_as"], 3000)
         self.assertEqual(r["steps"][0]["sqa_per_as"], 2000)
         self.assertEqual(r["steps"][0]["asids_added"], 3)
-        self.assertEqual(r["start_failure"]["lines"], ["IEA602I ADDRESS SPACE CREATE FAILED"])
+        self.assertEqual(r["start_failure"]["lines"], ["IEE328I S        COMMAND ABORTED"])
         self.assertEqual(r["returned"], {"csa_not_returned": 0, "sqa_not_returned": 0, "asids_still_assigned": 0})
         self.assertIsNone(r["finding"])
 
     def test_within_4k_is_valid_beyond_is_finding(self):
-        self.assertTrue(an.exp2(events(leak=4096))["valid"])
-        r = an.exp2(events(leak=4097))
-        self.assertFalse(r["valid"])
-        self.assertTrue(r["finding"].startswith("common storage not returned"))
+        self.assertEqual(an.exp2(events(leak=4096))["outcome"], "valid")
+        self.assertEqual(an.exp2(events(leak=-4096))["outcome"], "valid")
+        for kw in ({"leak": 4097}, {"sqa_leak": 8192}, {"leak": -99_900}, {"sqa_leak": -99_900},
+                   {"asid_left": 2}):
+            r = an.exp2(events(**kw))
+            with self.subTest(**kw):                     # R202-4: absolute differences, ASIDs
+                self.assertEqual(r["outcome"], "invalid")
+                self.assertTrue(r["finding"].startswith("common storage or ASIDs not returned"))
 
     def test_invalid_runs(self):
-        self.assertFalse(an.exp2(events(how="TIMER"))["valid"])
-        self.assertFalse(an.exp2(events(end_ok=False))["valid"])
-        e = events()
-        e["stops"].pop()
-        self.assertIn("never stopped", " ".join(an.exp2(e)["problems"]))
-        e = events()
-        e["starts"][0]["t_up"] = None
-        self.assertFalse(an.exp2(e)["valid"])
-        self.assertFalse(an.exp2({"probes": [], "starts": [], "stops": []})["valid"])
+        self.assertEqual(an.exp2(events(how="TIMER"))["outcome"], "invalid")
+        self.assertEqual(an.exp2(events(end_ok=False))["outcome"], "invalid")
+
+    def test_incomplete_never_an_outcome(self):
+        """R202-4: each of these was 'valid' (or an outcome) before."""
+        def mod(f):
+            e = copy.deepcopy(events())
+            f(e)
+            return e
+
+        cases = {
+            "nothing at all": {"probes": [], "starts": [], "stops": []},
+            "zero starts and stops": mod(lambda e: (e["starts"].clear(), e["stops"].clear())),
+            "no failure point": mod(lambda e: e["starts"].pop()),
+            "failure point not last": mod(lambda e: e["starts"].insert(0, e["starts"].pop())),
+            "two failed starts": mod(lambda e: e["starts"].append(dict(e["starts"][-1], k=9))),
+            "instance never stopped": mod(lambda e: e["stops"].pop()),
+            "instance stopped twice": mod(lambda e: e["stops"].append(dict(e["stops"][0]))),
+            "stop of a stranger": mod(lambda e: e["stops"].append(dict(e["stops"][0], stc=999))),
+            "two instances share an ASID": mod(lambda e: e["starts"][1].update(
+                asid=e["starts"][0]["asid"], line=e["starts"][1]["line"].replace("0021", "0020"))),
+            "UP line of another STC": mod(lambda e: e["starts"][0].update(line=e["starts"][1]["line"])),
+            "not OSEXP2": mod(lambda e: e["starts"][0].update(jobname="OTHER")),
+            "no UP time": mod(lambda e: e["starts"][0].update(t_up=None)),
+            "UP before the command": mod(lambda e: e["starts"][0].update(t_up=99.0)),
+            "probe RC 8": mod(lambda e: e["probes"][0].update(rc="0008")),
+            "probe good=2": mod(lambda e: e["probes"][1].update(lines=e["probes"][1]["lines"][:3] + [
+                e["probes"][1]["lines"][3].replace("good=3", "good=2")])),
+            "probe tag duplicated": mod(lambda e: e["probes"].append(copy.deepcopy(e["probes"][2]))),
+            "no baseline": mod(lambda e: e["probes"].pop(0)),
+            "no step probe": mod(lambda e: e["probes"].pop(1)),
+            "no end probe": mod(lambda e: e["probes"].pop()),
+            "series out of order": mod(lambda e: e["probes"].reverse()),
+            "step probe disagrees with running": mod(lambda e: e["probes"][1].update(running=2)),
+            "maxu changes": mod(lambda e: e["probes"][2].update(
+                lines=[l.replace("maxu=32", "maxu=40") for l in e["probes"][2]["lines"]])),
+        }
+        for name, ev in cases.items():
+            r = an.exp2(ev)
+            with self.subTest(name):
+                self.assertFalse(r["complete"], r["outcome"])
+                self.assertTrue(r["outcome"].startswith("incomplete"))
+                self.assertIsNone(r["valid"])
 
     def test_diagnostic_cycles_do_not_change_the_rule(self):
         e = events()
-        e["starts"] += [dict(s, cycle=2, stc=s["stc"] + 100) for s in e["starts"] if not s.get("failed")]
+        e["starts"] += [dict(s, cycle=2, stc=s["stc"] + 100, line=s["line"].replace(f"STC  {s['stc']}",
+                                                                                  f"STC  {s['stc'] + 100}"))
+                        for s in e["starts"] if not s.get("failed")]
         e["stops"] += [dict(s, cycle=2, stc=s["stc"] + 100, how="TIMER") for s in e["stops"]]
-        e["probes"] += [{"tag": "C2N3", "cycle": 2, "running": 3, "probe": pr("C2N3", 991000, 94000, 23)},
-                        {"tag": "C2END0", "cycle": 2, "running": 0, "probe": pr("C2END0", 1_000_000, 91808, 20)}]
+        e["probes"] += [pev("C2N3", 3, 991000, 94000, 23, cycle=2), pev("C2END0", 0, 1_000_000, 91808, 20, cycle=2)]
         r = an.exp2(e)
-        self.assertTrue(r["valid"], r["problems"])          # cycle 2's TIMER end is not the design's
+        self.assertEqual(r["outcome"], "valid", r["missing"])          # cycle 2's TIMER end is not the design's
         self.assertEqual(r["max_concurrent"], 3)
-        self.assertEqual(r["diagnostic_cycles"], [{"cycle": 2, "started": 3, "peak_running": 3,
+        self.assertEqual(r["diagnostic_cycles"], [{"cycle": 2, "started": 3, "complete": True, "peak_running": 3,
                                                    "sqa_used_at_peak": 6000, "csa_not_returned": 0,
                                                    "sqa_not_returned": 8192, "asids_still_assigned": 0}])
+        e["probes"].pop()                                                # no end probe in cycle 2
+        r = an.exp2(e)
+        self.assertEqual(r["outcome"], "valid")
+        self.assertFalse(r["diagnostic_cycles"][0]["complete"])
+        self.assertTrue(r["diagnostic_missing"])
 
     def test_listds_members(self):
         text = "\n".join(["./ ADD NAME=OSEXP2", "  OSEXP2", "  LISTDS 'SYS2.PROCLIB' MEMBERS", "SYS2.PROCLIB",

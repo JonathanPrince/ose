@@ -80,8 +80,13 @@ int main(int argc, char **argv)
     c->gtask = cthread_create_ex(grandchild, c, 0, 16384);
     if (c->gtask)
         cthread_wait(&c->gstarted);
-    m2_out("EXP4 HELD lockrc=%d fp=%06X dcb=%06X written=%d gtask=%06X tcbs=%d", c->lockrc,
-           (unsigned)c->fp, (unsigned)c->dcb, c->written, (unsigned)c->gtask, m2_tcbs());
+    /* ok=1 only if every resource was acquired (review R202-1). The child
+    ** posts ready either way, so that the driver never hangs; the analysis
+    ** accepts no end whose HELD line does not say ok=1. */
+    m2_out("EXP4 HELD lockrc=%d fp=%06X dcb=%06X written=%d gtask=%06X tcbs=%d ok=%d", c->lockrc,
+           (unsigned)c->fp, (unsigned)c->dcb, c->written, (unsigned)c->gtask, m2_tcbs(),
+           c->sp0 != 0 && c->sp1 != 0 && c->lockrc == 0 && c->fp != 0 && c->dcb != 0 && c->written == 3
+           && c->gtask != 0);
     cthread_post(&c->ready, 0);
     cthread_wait(&c->hold);
     m2_out("EXP4 ENDING mode=%d", c->mode);

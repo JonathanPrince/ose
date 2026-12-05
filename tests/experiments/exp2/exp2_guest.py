@@ -30,8 +30,9 @@ One IPL:
 
 Escalation (card): any sign that a START ran something other than OSEXP2
 stops the run (no further START). Every saved file has both guest
-passwords redacted. Exit 0 if the experiment ran to its end, the procedure
-was removed and the shutdown was clean, whatever EXP-002 found.
+passwords redacted. Exit 0 if the experiment ran to its end with complete
+evidence (analyze.exp2 not "incomplete", review R202-4), the procedure was
+removed and the shutdown was clean, whatever EXP-002 found.
 """
 import argparse
 import hashlib
@@ -344,8 +345,9 @@ def main():
         _stopped, missing = smoke.shutdown_check(h.console, mark)
         checks["shutdown_clean"] = not (h.quit_fallback or rc != 0 or h.exited_early or missing)
         obs["exp2"] = an.exp2(events)
-        ok = all(checks.get(k) for k in ("deploy", "proc_added", "all_stopped", "proc_removed", "shutdown_clean")) \
-            and "error" not in result
+        checks["evidence_complete"] = obs["exp2"]["complete"] is True      # review R202-4
+        ok = all(checks.get(k) for k in ("deploy", "proc_added", "all_stopped", "proc_removed", "shutdown_clean",
+                                         "evidence_complete")) and "error" not in result
         result.update(checks=checks, observations=obs, events=events, hercules_rc=rc, shutdown_missing=missing,
                       total_seconds=round(time.time() - t0), ok=ok)
         (ev / "mvslog.txt").write_text(red("\n".join(h.console)) + "\n", encoding="utf-8")
@@ -354,10 +356,12 @@ def main():
         for k, v in checks.items():
             print(f"CHECK {k}: {v}")
         o = obs["exp2"]
-        print(f"OBS exp2: valid={o['valid']} max_concurrent={o['max_concurrent']} maxu={o['maxu']} "
+        print(f"OBS exp2: outcome={o['outcome'][:200]} max_concurrent={o['max_concurrent']} maxu={o['maxu']} "
               f"ident_form={events['ident_form']} stop_form={events['stop_form']}")
         print(f"OBS exp2 latency_ms={o['latency_ms']} release_ms={o['release_ms']}")
         print(f"OBS exp2 returned={o['returned']} finding={o['finding']} problems={o['problems']}")
+        if o["diagnostic_missing"]:
+            print(f"OBS exp2 diagnostic incomplete: {o['diagnostic_missing'][:5]}")
         for s in o["steps"]:
             print(f"OBS exp2 step {s}")
         for d in o["diagnostic_cycles"]:

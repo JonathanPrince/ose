@@ -14,17 +14,18 @@ One IPL:
     S0C4, DETACH; the child's data set <user>.OSE.EXP4.Mn is catalogued by
     the job (DISP=(NEW,CATLG,CATLG)); a COND=EVEN step lists, prints and
     deletes it.
- 3. Step 5 (--step5 only): add SYS2.PROCLIB(OSEXP4, OSEXP4F) and the helper
-    SYS2.LINKLIB(OSEX4H) (step5-setup.jcl, admin); probe CSA (EXP2P) S5BASE;
-    `S OSEXP4` (the helper takes 4 KiB of CSA and waits); probe S5HELD;
-    `C OSEXP4`; probe S5CANCEL; `S OSEXP4F,A=<address>` (the helper frees
-    the block only if it still carries its mark: RC 0 proves it was still
-    allocated); probe S5FREED; delete the helper and both procedures
-    (step5-cleanup.jcl) and check that they are gone.
+ 3. Step 5 (--step5 only; run.sh opens it through step5_gate.py): add
+    SYS2.PROCLIB(OSEXP4) and the helper SYS2.LINKLIB(OSEX4H)
+    (step5-setup.jcl, admin); probe CSA (EXP2P) S5BASE; `S OSEXP4` (the
+    helper takes 4 KiB of CSA and waits); probe S5HELD; `C OSEXP4`; probe
+    S5CANCEL, and S5LATE 60 s later. Nothing is freed afterwards (review
+    R202-2: no FREE path); delete the helper and its procedure
+    (step5-cleanup.jcl) and check that they are gone; run.sh then removes
+    the volume.
  4. Clean shutdown.
 Every saved file has both guest passwords redacted. Exit 0 if every planned
-part ran to its end, the cleanup was confirmed and the shutdown was clean,
-whatever EXP-004 found.
+part ran to its end with complete evidence (analyze.py: never "incomplete"),
+the cleanup was confirmed and the shutdown was clean, whatever EXP-004 found.
 """
 import argparse
 import hashlib
@@ -112,7 +113,7 @@ def main():
         checks["deploy"] = good
         if not good:
             raise RuntimeError("deploy failed")
-        failures = {}
+        failures, step_rcs = {}, {}
         for mode in ends:
             job = f"OSE4XE{mode}"
             dsn = f"{uu}.OSE.EXP4.M{mode}"
@@ -122,9 +123,12 @@ def main():
             data["ends"][mode] = lines
             failures[mode] = guestjob.job_failures(text, job)
             rcs = dict(result.get(job, {}).get("step_rcs") or [])
+            step_rcs[mode] = rcs
             checks[f"end{mode}_ran"] = result.get(job, {}).get("ended", False) and any("EXP4 END" in l for l in lines)
             checks[f"end{mode}_dataset_deleted"] = rcs.get("CHECK") == "0000"
-        obs["exp4"] = an.exp4(data["ends"], failures)
+        obs["exp4"] = an.exp4(data["ends"], failures, step_rcs)
+        for mode in ends:                       # review R202-1: an end counts only on complete evidence
+            checks[f"end{mode}_complete"] = obs["exp4"]["ends"][mode]["complete"] is True
 
         if args.step5:
             good, _t = guestjob.run_job(smoke, h, args.mvsce, "OSE4XS5S",
@@ -134,36 +138,40 @@ def main():
             checks["step5_setup"] = good
             if not good:
                 raise RuntimeError("step 5 setup failed")
-            probes, helper = {}, []
+            probes, probe_missing, probe_raw = {}, {}, {}
 
             def probe(tag):
-                _rc, cons, _x = m2.run(h, smoke, args.mvsce, "OSE4XPRB",
-                                       m2.job_jcl("OSE4XPRB", uu, up, "EXP2P", loadlib, parm=tag), JOB_TIMEOUT,
-                                       result)
-                probes[tag] = an2.probe([l for l in cons if "EXP2 " in l])
-                print(f"probe {tag}: {probes[tag]}")
+                rc, cons, _x = m2.run(h, smoke, args.mvsce, "OSE4XPRB",
+                                      m2.job_jcl("OSE4XPRB", uu, up, "EXP2P", loadlib, parm=tag), JOB_TIMEOUT,
+                                      result)
+                lines = [l for l in cons if "EXP2 " in l]
+                probe_raw[tag] = {"rc": rc, "lines": lines}
+                probes[tag], probe_missing[tag] = an2.checked_probe(lines, rc, tag)
+                print(f"probe {tag}: {probes[tag]} {probe_missing[tag]}")
 
+            # review R202-2: HOLD only; nothing is freed after the cancel
             probe("S5BASE")
-            mark = len(h.console)
+            mark0 = len(h.console)
             m1.console_cmd(h, "S OSEXP4", tries=1)
-            line = m1.og.console_new(h, r"EXP4 HELPER ACT=HOLD", 120, mark)
-            helper.append(line)
-            addr = re.search(r"CSA=00([0-9A-F]{6})", line).group(1)
+            line = m1.og.console_new(h, r"EXP4 HELPER ACT=HOLD", 120, mark0)
             stc = e2.stc_of(line)
             probe("S5HELD")
             mark = len(h.console)
             m1.console_cmd(h, "C OSEXP4", tries=1)
-            m1.og.console_new(h, rf"STC\s+{stc}\b.*\$HASP395", 120, mark)
+            cancelled = False
+            try:
+                cancelled = m1.og.console_new(h, rf"STC\s+{stc}\b.*\$HASP395", 120, mark) is not None
+            except Exception as e:  # noqa: BLE001
+                result["step5_cancel_error"] = f"{type(e).__name__}: {e}"
             time.sleep(15)
             probe("S5CANCEL")
-            mark = len(h.console)
-            m1.console_cmd(h, f"S OSEXP4F,A={addr}", tries=1)
-            helper.append(m1.og.console_new(h, r"EXP4 HELPER ACT=(FREE|NOTC|NOTM|BADP)", 120, mark))
-            time.sleep(5)
-            probe("S5FREED")
-            data["step5"] = {"probes": probes, "helper": helper, "address": addr}
-            obs["step5"] = an.step5(probes, helper)
+            time.sleep(60)
+            probe("S5LATE")
+            helper = [l for l in h.console[mark0:] if "EXP4 HELPER" in l]
+            data["step5"] = {"probes": probe_raw, "helper": helper, "stc": stc, "cancelled": cancelled}
+            obs["step5"] = an.step5(probes, probe_missing, helper, cancelled)
             checks["step5_ran"] = True
+            checks["step5_complete"] = obs["step5"]["complete"] is True
     except Exception as e:  # noqa: BLE001
         result["error"] = f"{type(e).__name__}: {e}"
         print(f"ERROR {result['error']}", file=sys.stderr)
@@ -176,7 +184,7 @@ def main():
                 link = an2.listds_members(text, "SYS2.LINKLIB")
                 proc = an2.listds_members(text, "SYS2.PROCLIB")
                 left = [m for m in (link or []) if m == "OSEX4H"] \
-                    + [m for m in (proc or []) if m in ("OSEXP4", "OSEXP4F")]
+                    + [m for m in (proc or []) if m == "OSEXP4"]
                 checks["step5_removed"] = good and link is not None and proc is not None and not left
                 result["step5_cleanup_members_left"] = left
             except Exception as e:  # noqa: BLE001
@@ -190,7 +198,8 @@ def main():
         _stopped, missing = smoke.shutdown_check(h.console, mark)
         checks["shutdown_clean"] = not (h.quit_fallback or rc != 0 or h.exited_early or missing)
         want = ["deploy", "shutdown_clean"] + [f"end{m}_ran" for m in ends] \
-            + [f"end{m}_dataset_deleted" for m in ends] + (["step5_ran", "step5_removed"] if args.step5 else [])
+            + [f"end{m}_dataset_deleted" for m in ends] + [f"end{m}_complete" for m in ends] \
+            + (["step5_ran", "step5_complete", "step5_removed"] if args.step5 else [])
         ok = all(checks.get(k) for k in want) and "error" not in result
         result.update(checks=checks, observations=obs, data=data, hercules_rc=rc, shutdown_missing=missing,
                       total_seconds=round(time.time() - t0), ok=ok)
@@ -203,13 +212,15 @@ def main():
             o = obs["exp4"]
             print(f"OBS exp4: outcome={o['outcome']} sp0_kept_in_ends={o['finding_sp0_stays_with_driver']}")
             for m, e in o["ends"].items():
-                print(f"OBS exp4 end {m} {e.get('name')}: outcome={e['outcome']} code={e.get('completion')} "
+                print(f"OBS exp4 end {m} {e.get('name')}: outcome={e['outcome'][:300]} code={e.get('completion')} "
                       f"sp1={e.get('sp1_released')} enq={e.get('enq_released')} dcb={e.get('dcb_released')} "
                       f"grandchild={e.get('grandchild_released')} sp0_kept={e.get('sp0_kept_by_driver')} "
                       f"missing_k={e.get('total_missing_k')} problems={e['problems']}")
         if "step5" in obs:
-            print(f"OBS exp4 step5: {obs['step5'].get('outcome')} "
-                  f"cancel={obs['step5'].get('csa_returned_by_cancel')} free={obs['step5'].get('csa_returned_by_free')}")
+            s5 = obs["step5"]
+            print(f"OBS exp4 step5: {s5.get('outcome')} taken={s5.get('csa_taken_by_hold')} "
+                  f"below_base_after_cancel={s5.get('csa_below_base_after_cancel')} "
+                  f"below_base_60s_later={s5.get('csa_below_base_60s_later')}")
         print(f"ok={ok} hercules rc={rc} total {result['total_seconds']}s")
     sys.exit(0 if ok else 1)
 

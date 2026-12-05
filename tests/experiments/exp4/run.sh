@@ -9,8 +9,11 @@
 #        STEP5_REVIEW   set ONLY when the independent review of the step 5
 #                       helper (tests/experiments/exp4/step5-setup.jcl,
 #                       OSEX4H, authorized) is recorded: the review branch and
-#                       commit, e.g. review/OSE-202-r1@abc1234. Step 5 runs
-#                       only then (AGENTS.md; human approval A3 2026-12-05).
+#                       the approved commit, e.g. review/OSE-202-r2@abc1234.
+#                       step5_gate.py checks the branch, the commit, the
+#                       review's own approval line and that the G2 files are
+#                       unchanged (AGENTS.md; human approval A3 2026-12-05).
+#                       After a step 5 run the volume is removed.
 # Evidence: artifacts/evidence/ose-202/guest/runs/<UTC>-<pid>/{run,summary.txt},
 # every guest password redacted. Exit 0 if every planned part ran to its end,
 # the cleanup was confirmed and the shutdown was clean, whatever EXP-004 found.
@@ -30,10 +33,11 @@ GUEST_EV=/work/evidence/ose-202/runs/$RUN_ID
 case "$DASD_VOLUME" in ose-sysgen-*) die "refusing to run experiments on $DASD_VOLUME" ;; esac
 STEP5_ARG=
 if [ -n "$STEP5_REVIEW" ]; then
-    case "$STEP5_REVIEW" in review/OSE-202-*@*) STEP5_ARG=--step5 ;;
-        *) die "STEP5_REVIEW must name the recorded review as review/OSE-202-...@<commit>" ;; esac
-    git -C "$ROOT" cat-file -e "${STEP5_REVIEW#*@}^{commit}" 2>/dev/null \
-        || die "STEP5_REVIEW commit ${STEP5_REVIEW#*@} not found"
+    # review R202-3: the review branch must exist, contain the commit and
+    # the review's own approval line, and the G2 files must be that commit's
+    "$PY" -I "$ROOT/tests/experiments/exp4/step5_gate.py" "$ROOT" "$STEP5_REVIEW" \
+        || die "step 5 not approved (tests/experiments/exp4/step5_gate.py)"
+    STEP5_ARG=--step5
 fi
 
 sh "$ROOT/tests/experiments/exp4/build.sh" || die "build failed"
@@ -59,5 +63,16 @@ guest_run ose-e4 /ose/tests/experiments/exp4/exp4_guest.py run \
     grep -h '^CHECK \|^OBS \|^ok=' "$OUT/run/console.txt" 2>/dev/null || true
     echo "rc=$rc"
 } > "$OUT/summary.txt"
+if [ -n "$STEP5_ARG" ]; then
+    # review R202-2: there is no FREE path; a CSA block the cancel left stays
+    # until shutdown, and the volume that ran the authorized helper is
+    # discarded (the next run restores a fresh one from BASE_SNAPSHOT)
+    if docker volume rm "$DASD_VOLUME" >/dev/null; then
+        echo "step 5: volume $DASD_VOLUME discarded" >> "$OUT/summary.txt"
+    else
+        echo "step 5: volume $DASD_VOLUME NOT discarded: remove it by hand" >> "$OUT/summary.txt"
+        rc=1
+    fi
+fi
 cat "$OUT/summary.txt"
 [ "$rc" -eq 0 ]
