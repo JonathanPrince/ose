@@ -1,5 +1,5 @@
 # OSE-202 — M2 experiments that change the system or end an address space: EXP-002 and EXP-004
-Status: CLAIMED (2026-12-05, coordinator; human approved A1, A2 and A3 in advance. G2 VERIFIED at `3339aaf` (review r2 `17c2e09`); G1 VERIFIED at `8c6f80d` (review r3 `9bd7db4`); rework r4 for R202-9 (G3) awaits re-review of G3)
+Status: CLAIMED (2026-12-05, coordinator; human approved A1, A2 and A3 in advance. All gates open: G1 VERIFIED at `8c6f80d` (review r3 `9bd7db4`), G2 VERIFIED at `3339aaf` (review r2 `17c2e09`; any G2-file change revokes it), G3 VERIFIED at `0854414` (review r5 `626a42c`, run `20261205T170557Z-556` accepted as EXP-002's run of record). Next: EXP-004 ends 1-4 run and step 5 (human runs step 5), then findings note and handoff)
 Milestone: M2
 Dependencies: OSE-008 (MERGED, designs); OSE-201 (shares harness and the storage probe; may run in parallel once its probe is reviewed)
 Owner: coordinator (Claude Opus 5.5)
