@@ -33,13 +33,38 @@ def events(n=3, leak=0, sqa_leak=0, asid_left=0, how="STOP", end_ok=True):
                "line": f"FFFF 12.06.35 STC  {200 + i}  +EXP2 UP asid={0x20 + i:04X} tod=E3AF64C93AD05000"}
               for i in range(n)]
     starts.append({"k": n + 1, "cycle": 1, "cmd": f"S OSEXP2.X{n + 1:03d}", "t_sent": 200.0, "t_up": None,
-                   "stc": None, "failed": True, "lines": ["IEE328I S        COMMAND ABORTED"]})
+                   "stc": None, "failed": True, "lines": [f"0000 12.06.44           S OSEXP2.X{n + 1:03d}",
+                                                          "0000 12.06.44           IEE328I S        COMMAND ABORTED"]})
     stops = [{"stc": 200 + i, "cycle": 1, "cmd": f"P X{i + 1:03d}", "t_sent": 300.0 + i, "t_end": 300.2 + i,
               "t_ended": (301.0 + i) if end_ok else None, "how": how} for i in range(n)]
     probes = [pev("BASE", 0, 1_000_000, 100_000, 20),
               pev(f"N{n}", n, 1_000_000 - 3000 * n, 100_000 - 2000 * n, 20 + n),
               pev("END0", 0, 1_000_000 - leak, 100_000 - sqa_leak, 20 + asid_left)]
     return {"probes": probes, "starts": starts, "stops": stops}
+
+
+def console(e):
+    """The console the driver would have saved for these events (R202-7)."""
+    out = []
+    asid = {s["stc"]: s.get("asid") for s in e["starts"] if not s.get("failed")}
+    for c in sorted({s["cycle"] for s in e["starts"]}):
+        for s in (s for s in e["starts"] if s["cycle"] == c):
+            if s.get("failed"):
+                out += s["lines"]
+                continue
+            out += [f"0000 12.06.35           {s['cmd']}", f"4000 12.06.35 STC  {s['stc']}  $HASP373 OSEXP2   STARTED",
+                    s["line"]]
+        for s in (s for s in e["stops"] if s["cycle"] == c):
+            out.append(f"0000 12.07.51           {s['cmd']}")
+            if s.get("how"):
+                out.append(f"FFFF 12.07.51 STC  {s['stc']}  +EXP2 END asid={asid.get(s['stc'])} how={s['how']}")
+            if s.get("t_ended") is not None:
+                out.append(f"4000 12.07.51 STC  {s['stc']}  $HASP395 OSEXP2   ENDED")
+    return out
+
+
+def run(e, con=None):
+    return an.exp2(e, console(e) if con is None else con)
 
 
 class TestProbe(unittest.TestCase):
@@ -63,7 +88,7 @@ class TestProbe(unittest.TestCase):
 
 class TestExp2(unittest.TestCase):
     def test_valid_run(self):
-        r = an.exp2(events())
+        r = run(events())
         self.assertEqual(r["outcome"], "valid", r["missing"])
         self.assertTrue(r["valid"] and r["complete"])
         self.assertEqual(r["max_concurrent"], 3)
@@ -72,23 +97,23 @@ class TestExp2(unittest.TestCase):
         self.assertEqual(r["steps"][0]["csa_per_as"], 3000)
         self.assertEqual(r["steps"][0]["sqa_per_as"], 2000)
         self.assertEqual(r["steps"][0]["asids_added"], 3)
-        self.assertEqual(r["start_failure"]["lines"], ["IEE328I S        COMMAND ABORTED"])
+        self.assertEqual(r["start_failure"]["lines"][1:], ["0000 12.06.44           IEE328I S        COMMAND ABORTED"])
         self.assertEqual(r["returned"], {"csa_not_returned": 0, "sqa_not_returned": 0, "asids_still_assigned": 0})
         self.assertIsNone(r["finding"])
 
     def test_within_4k_is_valid_beyond_is_finding(self):
-        self.assertEqual(an.exp2(events(leak=4096))["outcome"], "valid")
-        self.assertEqual(an.exp2(events(leak=-4096))["outcome"], "valid")
+        self.assertEqual(run(events(leak=4096))["outcome"], "valid")
+        self.assertEqual(run(events(leak=-4096))["outcome"], "valid")
         for kw in ({"leak": 4097}, {"sqa_leak": 8192}, {"leak": -99_900}, {"sqa_leak": -99_900},
                    {"asid_left": 2}):
-            r = an.exp2(events(**kw))
+            r = run(events(**kw))
             with self.subTest(**kw):                     # R202-4: absolute differences, ASIDs
                 self.assertEqual(r["outcome"], "invalid")
                 self.assertTrue(r["finding"].startswith("common storage or ASIDs not returned"))
 
     def test_invalid_runs(self):
-        self.assertEqual(an.exp2(events(how="TIMER"))["outcome"], "invalid")
-        self.assertEqual(an.exp2(events(end_ok=False))["outcome"], "invalid")
+        self.assertEqual(run(events(how="TIMER"))["outcome"], "invalid")
+        self.assertEqual(run(events(end_ok=False))["outcome"], "invalid")
 
     def test_incomplete_never_an_outcome(self):
         """R202-4: each of these was 'valid' (or an outcome) before."""
@@ -123,9 +148,34 @@ class TestExp2(unittest.TestCase):
             "step probe disagrees with running": mod(lambda e: e["probes"][1].update(running=2)),
             "maxu changes": mod(lambda e: e["probes"][2].update(
                 lines=[l.replace("maxu=32", "maxu=40") for l in e["probes"][2]["lines"]])),
+            # review r2, R202-7: each of these was 'valid' under rework r1
+            "start and stop in an unprobed cycle": mod(lambda e: (
+                e["starts"].append(dict(e["starts"][0], cycle=5, stc=777)),
+                e["stops"].append(dict(e["stops"][0], cycle=5, stc=777)))),
+            "last step N2 with three started": mod(lambda e: e["probes"][1].update(
+                tag="N2", running=2, lines=[l.replace("tag=N3", "tag=N2") for l in e["probes"][1]["lines"]])),
+            "END0 says 99 running": mod(lambda e: e["probes"][2].update(running=99)),
+            "failure evidence unrelated": mod(lambda e: e["starts"][-1].update(lines=["anything at all"])),
+            "failure without IEE328I": mod(lambda e: e["starts"][-1].update(lines=e["starts"][-1]["lines"][:1])),
+            "stop targets SOMEBODYELSE": mod(lambda e: e["stops"][0].update(cmd="P SOMEBODYELSE")),
+            "stop targets another instance": mod(lambda e: e["stops"][0].update(cmd="P X002")),
+            "stop how disagrees with the console": mod(lambda e: e["stops"][0].update(how="TIMER")),
+            "stop ended, no $HASP395 on the console": "no-hasp",
+            "stop not ended, $HASP395 on the console": mod(lambda e: e["stops"][0].update(t_ended=None)),
+            "stop times out of order": mod(lambda e: e["stops"][0].update(t_end=e["stops"][0]["t_ended"] + 5)),
+            "an event without a cycle": mod(lambda e: e["stops"][0].pop("cycle")),
+            "UP line not on the console": mod(lambda e: e["starts"][0].update(
+                line=e["starts"][0]["line"].replace("12.06.35", "12.06.36"))),
+            "no console": "no-console",
         }
+        con = console(events())
         for name, ev in cases.items():
-            r = an.exp2(ev)
+            c = con
+            if ev == "no-hasp":
+                ev, c = events(), [l for l in con if "STC  200  $HASP395" not in l]
+            elif ev == "no-console":
+                ev, c = events(), []
+            r = an.exp2(ev, c)
             with self.subTest(name):
                 self.assertFalse(r["complete"], r["outcome"])
                 self.assertTrue(r["outcome"].startswith("incomplete"))
@@ -138,17 +188,25 @@ class TestExp2(unittest.TestCase):
                         for s in e["starts"] if not s.get("failed")]
         e["stops"] += [dict(s, cycle=2, stc=s["stc"] + 100, how="TIMER") for s in e["stops"]]
         e["probes"] += [pev("C2N3", 3, 991000, 94000, 23, cycle=2), pev("C2END0", 0, 1_000_000, 91808, 20, cycle=2)]
-        r = an.exp2(e)
+        r = run(e)
         self.assertEqual(r["outcome"], "valid", r["missing"])          # cycle 2's TIMER end is not the design's
         self.assertEqual(r["max_concurrent"], 3)
         self.assertEqual(r["diagnostic_cycles"], [{"cycle": 2, "started": 3, "complete": True, "peak_running": 3,
                                                    "sqa_used_at_peak": 6000, "csa_not_returned": 0,
                                                    "sqa_not_returned": 8192, "asids_still_assigned": 0}])
+        f = copy.deepcopy(e)
         e["probes"].pop()                                                # no end probe in cycle 2
-        r = an.exp2(e)
+        r = run(e)
         self.assertEqual(r["outcome"], "valid")
         self.assertFalse(r["diagnostic_cycles"][0]["complete"])
         self.assertTrue(r["diagnostic_missing"])
+        # R202-7: a diagnostic cycle that started fewer than cycle 1 is not complete
+        f["starts"].pop()
+        f["stops"].pop()
+        f["probes"][-2:] = [pev("C2N2", 2, 991000, 94000, 22, cycle=2), pev("C2END0", 0, 1_000_000, 91808, 20, cycle=2)]
+        r = run(f)
+        self.assertEqual(r["outcome"], "valid")
+        self.assertFalse(r["diagnostic_cycles"][0]["complete"])
 
     def test_listds_members(self):
         text = "\n".join(["./ ADD NAME=OSEXP2", "  OSEXP2", "  LISTDS 'SYS2.PROCLIB' MEMBERS", "SYS2.PROCLIB",

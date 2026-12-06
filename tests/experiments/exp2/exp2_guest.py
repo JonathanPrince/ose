@@ -31,7 +31,8 @@ One IPL:
 Escalation (card): any sign that a START ran something other than OSEXP2
 stops the run (no further START). Every saved file has both guest
 passwords redacted. Exit 0 if the experiment ran to its end with complete
-evidence (analyze.exp2 not "incomplete", review R202-4), the procedure was
+evidence (analyze.exp2 not "incomplete", reviews R202-4/7: probes, starts,
+the failure and every stop bound to the saved console), the procedure was
 removed and the shutdown was clean, whatever EXP-002 found.
 """
 import argparse
@@ -68,7 +69,7 @@ POLL = 0.05                   # run 20261205T163237Z-1028 polled 0.25 s: every l
 # MVS rejecting the identifier form of START (first START only) ends that
 # wait early. Every other START waits START_WAIT seconds for its EXP2 UP.
 IDENT_REJECT = re.compile(r"IEE305I|IEE535I|INVALID")
-STOP_FORMS = ("P {ident}", "P OSEXP2.{ident}", "F {ident},STOP")
+STOP_FORMS = an.STOP_FORMS       # the analysis checks each stop against them (R202-7)
 STOP_TRY = 20                 # seconds per stop form while the working form is not yet known
 
 
@@ -344,7 +345,7 @@ def main():
         mark = h.stop_mark if h.stop_mark is not None else len(h.console)
         _stopped, missing = smoke.shutdown_check(h.console, mark)
         checks["shutdown_clean"] = not (h.quit_fallback or rc != 0 or h.exited_early or missing)
-        obs["exp2"] = an.exp2(events)
+        obs["exp2"] = an.exp2(events, h.console)              # R202-7: stops re-derived
         checks["evidence_complete"] = obs["exp2"]["complete"] is True      # review R202-4
         ok = all(checks.get(k) for k in ("deploy", "proc_added", "all_stopped", "proc_removed", "shutdown_clean",
                                          "evidence_complete")) and "error" not in result

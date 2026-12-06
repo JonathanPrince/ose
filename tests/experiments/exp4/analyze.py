@@ -17,7 +17,10 @@ must be there exactly once and well formed, every resource must have been
 acquired (the child's HELD ok=1, the held probe shows the ENQ held by
 another task and the child and grandchild TCBs), records must agree with
 each other (mode, TCB, addresses, completion codes) and the job's RUN and
-CHECK steps must end RC 0000. Otherwise the end is "incomplete: ...".
+CHECK steps must end RC 0000. Review R202-6 adds: DETACH rc=0; the
+grandchild's TCBOTC is the child's TCB and its TCB is the one the child's
+CTHDTASK names (HELD gtcb); GRAND, HELD and the held probe count the same
+TCBs. Otherwise the end is "incomplete: ...".
 
 Rules (stated here, used by the note):
 - grandchild released: ASXBTCBS "after" equals "before" (the child and its
@@ -136,12 +139,13 @@ def one_end(mode, lines, step_rcs=None):
     att = one("ATTACH", {"rc": ("in", ("0",)), "tcb": ("hex", 6)})
     ready = one("READY", {"posted": ("in", ("1",))})
     child = one("CHILD", {"tcb": ("hex", 6), "mode": ("in", (str(mode),)), "sp0": ("hex", 6), "sp1": ("hex", 6)})
-    grand = one("GRAND", {"tcb": ("hex", 6), "tcbs": ("int", 1, None)})
+    grand = one("GRAND", {"tcb": ("hex", 6), "otc": ("hex", 6), "tcbs": ("int", 1, None)})
     held = one("HELD", {"lockrc": ("in", ("0",)), "fp": ("hex", 6), "dcb": ("hex", 6),
-                        "written": ("in", (str(RECORDS),)), "gtask": ("hex", 6), "tcbs": ("int", 1, None),
+                        "written": ("in", (str(RECORDS),)), "gtask": ("hex", 6), "gtcb": ("hex", 6),
+                        "tcbs": ("int", 1, None),
                         "ok": ("in", ("1",))})
     tcbcmp = one("TCBCMP", {"try": ("in", ("00000000",)), "cmp": ("hex", 8)})
-    det = one("DETACH", {"rc": ("int", None, None), "ecb": ("hex", 8)})
+    det = one("DETACH", {"rc": ("in", ("0",)), "ecb": ("hex", 8)})          # R202-6: DETACH succeeded
     dcb = one("DCB", {"try": ("hex", 8), "addr": ("hex", 6), "oflgs": ("hex", 2), "open": ("in", ("0", "1"))})
     sp0 = one("SP0FREE", {"addr": ("hex", 6), "rc": ("int", None, None)})
     ds = one("DATASET", {"open": ("in", ("1",)), "lines": ("int", 0, RECORDS)})
@@ -166,6 +170,14 @@ def one_end(mode, lines, step_rcs=None):
         missing.append("HELD fp/dcb/gtask not acquired")
     if grand and child and grand["tcb"] == child["tcb"]:
         missing.append("GRAND tcb is the child's")
+    # R202-6: the grandchild is the child's thread: attached by the child
+    # (its TCBOTC) and the TCB of the CTHDTASK the child holds
+    if grand and child and grand["otc"] != child["tcb"]:
+        missing.append(f"GRAND otc={grand['otc']} is not the child's TCB {child['tcb']}")
+    if grand and held and held["gtcb"] != grand["tcb"]:
+        missing.append(f"HELD gtcb={held['gtcb']} is not the GRAND tcb {grand['tcb']}")
+    if "000000" in [r["tcb"] for r in (att, child, grand) if r]:
+        missing.append("a TCB address of 0")
     if dcb and held and dcb["addr"] != held["dcb"]:
         missing.append(f"DCB addr={dcb['addr']} is not the child's DCB {held['dcb']}")
     if dcb and dcb["try"] == "00000000" and dcb["open"] != str(int(bool(int(dcb["oflgs"], 16) & 0x10))):
@@ -180,6 +192,10 @@ def one_end(mode, lines, step_rcs=None):
             missing.append(f"held probe lock={h['lock']}: the ENQ was not held by the child")
         if _int(h["tcbs"]) != _int(b["tcbs"]) + 2:
             missing.append(f"held probe tcbs={h['tcbs']}: not before+2 (child and grandchild)")
+        # R202-6: the child's own counts, taken while it holds, agree
+        for r in (grand, held):
+            if r and r["tcbs"] != h["tcbs"]:
+                missing.append(f"{r['kind']} tcbs={r['tcbs']} disagrees with the held probe tcbs={h['tcbs']}")
     if b and b["lock"] != "0":
         missing.append(f"before probe lock={b['lock']}: the ENQ was not free")
     rcs = step_rcs or {}

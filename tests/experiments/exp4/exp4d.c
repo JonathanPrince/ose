@@ -30,7 +30,8 @@
 **   EXP4 SP0FREE addr=.. rc=..        EXP4 DATASET open=0|1 lines=..
 **   EXP4 END mode=..
 ** Lines of the child (exp4c.c): EXP4 CHILD tcb= mode= sp0= sp1=;
-** EXP4 GRAND tcb= tcbs=; EXP4 HELD lockrc= fp= dcb= written= gtask= tcbs= ok=;
+** EXP4 GRAND tcb= otc= tcbs=; EXP4 HELD lockrc= fp= dcb= written= gtask= gtcb= tcbs=
+** ok=;
 ** EXP4 ENDING mode= (ends 1-3).
 ** SINGLE-USER LAB ONLY.
 */

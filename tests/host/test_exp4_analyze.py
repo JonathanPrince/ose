@@ -20,8 +20,8 @@ def end_lines(mode, after_lock=0, after_tcbs=5, missing_k=0, dcb_open=0, sp0_rc=
     out = [p + "PROBE at=before sp0k=7800 sp1k=7800 totk=7820 tcbs=5 lock=0",
            p + "ATTACH rc=0 tcb=9F1234",
            p + "CHILD tcb=9F1234 mode=%d sp0=0A0000 sp1=0B0000" % mode,
-           p + "GRAND tcb=9F2000 tcbs=7",
-           p + "HELD lockrc=0 fp=0C0000 dcb=0C0100 written=3 gtask=0C0200 tcbs=7 ok=1",
+           p + "GRAND tcb=9F2000 otc=9F1234 tcbs=7",
+           p + "HELD lockrc=0 fp=0C0000 dcb=0C0100 written=3 gtask=0C0200 gtcb=9F2000 tcbs=7 ok=1",
            p + "READY posted=1",
            p + "PROBE at=held sp0k=7600 sp1k=7600 totk=7650 tcbs=7 lock=4"]
     code = int(cmp or CMP[mode], 16) & 0xFFFFFF
@@ -109,6 +109,15 @@ class TestExp4(unittest.TestCase):
             "probe lock garbage": sub("tcbs=5 lock=0", "tcbs=5 lock=x"),
             "duplicate PROBE": full[:1] + full,
             "END not last": full + [full[1]],
+            # review r2, R202-6: each of these gave 'pass' under rework r1
+            "DETACH rc=8": sub("DETACH rc=0", "DETACH rc=8"),
+            "HELD tcbs=99": sub("gtcb=9F2000 tcbs=7", "gtcb=9F2000 tcbs=99"),
+            "GRAND tcbs=99": sub("otc=9F1234 tcbs=7", "otc=9F1234 tcbs=99"),
+            "GRAND not the child's thread": sub("gtcb=9F2000", "gtcb=9F3000"),
+            "GRAND not attached by the child": sub("otc=9F1234", "otc=9F5555"),
+            "no gtcb": sub(" gtcb=9F2000", ""),
+            "no otc": sub(" otc=9F1234", ""),
+            "TCB 0": [l.replace("9F1234", "000000") for l in full],
         }
         for name, lines in cases.items():
             self.assertNotEqual(lines, full, name)

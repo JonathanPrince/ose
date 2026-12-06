@@ -47,9 +47,13 @@ struct exp4comm *exp4_comm(int argc, char **argv)
 static int grandchild(void *arg1, void *arg2)
 {
     struct exp4comm *c = arg1;
+    void *tcb = m2_a24(*(void **)0x21C);
 
     (void)arg2;
-    m2_out("EXP4 GRAND tcb=%06X tcbs=%d", (unsigned)m2_a24(*(void **)0x21C), m2_tcbs());
+    /* otc: TCBOTC (TCB+X'84', libc370 include/ibm/mvs/ikjtcb.h), the task
+    ** that attached this one: must be the child (review R202-6) */
+    m2_out("EXP4 GRAND tcb=%06X otc=%06X tcbs=%d", (unsigned)tcb,
+           (unsigned)m2_a24(*(void **)((char *)tcb + 0x84)), m2_tcbs());
     cthread_post(&c->gstarted, 0);
     cthread_wait(&c->gnever);           /* nobody posts it */
     return 0;
@@ -83,8 +87,11 @@ int main(int argc, char **argv)
     /* ok=1 only if every resource was acquired (review R202-1). The child
     ** posts ready either way, so that the driver never hangs; the analysis
     ** accepts no end whose HELD line does not say ok=1. */
-    m2_out("EXP4 HELD lockrc=%d fp=%06X dcb=%06X written=%d gtask=%06X tcbs=%d ok=%d", c->lockrc,
-           (unsigned)c->fp, (unsigned)c->dcb, c->written, (unsigned)c->gtask, m2_tcbs(),
+    /* gtcb: the grandchild's TCB from its CTHDTASK (cthread_get_tcb, pinned
+    ** libc370 src/mvs/thread/@@ctgtcb.c): binds GRAND to gtask (R202-6) */
+    m2_out("EXP4 HELD lockrc=%d fp=%06X dcb=%06X written=%d gtask=%06X gtcb=%06X tcbs=%d ok=%d",
+           c->lockrc, (unsigned)c->fp, (unsigned)c->dcb, c->written, (unsigned)c->gtask,
+           c->gtask ? (unsigned)m2_a24((void *)cthread_get_tcb(c->gtask)) : 0u, m2_tcbs(),
            c->sp0 != 0 && c->sp1 != 0 && c->lockrc == 0 && c->fp != 0 && c->dcb != 0 && c->written == 3
            && c->gtask != 0);
     cthread_post(&c->ready, 0);
