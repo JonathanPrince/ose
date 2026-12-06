@@ -37,7 +37,8 @@ def events(n=3, leak=0, sqa_leak=0, asid_left=0, how="STOP", end_ok=True):
                    "stc": None, "failed": True, "lines": [f"0000 12.06.44           S OSEXP2.X{n + 1:03d}",
                                                           "0000 12.06.44           IEE328I S        COMMAND ABORTED"]})
     stops = [{"stc": 200 + i, "cycle": 1, "cmd": f"P X{i + 1:03d}", "t_sent": 300.0 + i, "t_end": 300.2 + i,
-              "t_ended": (301.0 + i) if end_ok else None, "how": how} for i in range(n)]
+              "t_ended": (301.0 + i) if end_ok else None, "how": how, "tried": [f"P X{i + 1:03d}"]}
+             for i in range(n)]
     probes = [pev("BASE", 0, 1_000_000, 100_000, 20),
               pev(f"N{n}", n, 1_000_000 - 3000 * n, 100_000 - 2000 * n, 20 + n),
               pev("END0", 0, 1_000_000 - leak, 100_000 - sqa_leak, 20 + asid_left)]
@@ -56,12 +57,29 @@ def console(e):
             out += [f"0000 12.06.35           {s['cmd']}", f"4000 12.06.35 STC  {s['stc']}  $HASP373 OSEXP2   STARTED",
                     s["line"]]
         for s in (s for s in e["stops"] if s["cycle"] == c):
-            out.append(f"0000 12.07.51           {s['cmd']}")
+            out += [f"0000 12.07.51           {t}" for t in s.get("tried") or [s["cmd"]]]
             if s.get("how"):
                 out.append(f"FFFF 12.07.51 STC  {s['stc']}  +EXP2 END asid={asid.get(s['stc'])} how={s['how']}")
             if s.get("t_ended") is not None:
                 out.append(f"4000 12.07.51 STC  {s['stc']}  $HASP395 OSEXP2   ENDED")
     return out
+
+
+def _echo(cmd):
+    return f"0000 12.07.51           {cmd}"
+
+
+def _insert_before(con, before, cmd):
+    """An extra echo of cmd just before the echo of `before`."""
+    i = next(i for i, l in enumerate(con) if l.endswith(f"  {before}"))
+    return con[:i] + [_echo(cmd)] + con[i:]
+
+
+def _swap_after(con, first, second):
+    """Move the EXP2 END and $HASP395 of `first`'s stop to after `second`'s echo."""
+    i = con.index(_echo(first))
+    j = con.index(_echo(second))
+    return con[:i + 1] + con[i + 3:j + 1] + con[i + 1:i + 3] + con[j + 1:]
 
 
 def run(e, con=None):
@@ -111,6 +129,17 @@ class TestExp2(unittest.TestCase):
             with self.subTest(**kw):                     # R202-4: absolute differences, ASIDs
                 self.assertEqual(r["outcome"], "invalid")
                 self.assertTrue(r["finding"].startswith("common storage or ASIDs not returned"))
+
+    def test_rejected_identifier_start_is_kept(self):
+        """R202-9: the driver keeps the rejected identifier-form START."""
+        e = events()
+        e["starts"].insert(0, {"k": 0, "cycle": 1, "cmd": "S OSEXP2.X000", "t_sent": 50.0, "t_up": None,
+                               "stc": None, "failed": True, "rejected": True, "lines": []})
+        con = ["0000 12.06.30           S OSEXP2.X000", "0000 12.06.30           IEE305I S        COMMAND INVALID"]
+        self.assertEqual(an.exp2(e, con + console(events()))["outcome"], "valid")
+        r = an.exp2(e, con[:1] + console(events()))
+        self.assertTrue(r["outcome"].startswith("incomplete"))
+        self.assertEqual(an.exp2(events(), con + console(events()))["outcome"][:10], "incomplete")
 
     def test_invalid_runs(self):
         self.assertEqual(run(events(how="TIMER"))["outcome"], "invalid")
@@ -179,6 +208,16 @@ class TestExp2(unittest.TestCase):
             "$HASP373 after UP": ("con", lambda c: [c[0], c[2], c[1]] + c[3:]),
             "echoes out of send order": mod(lambda e: e["starts"][0].update(t_sent=150.0, t_up=150.5)),
             "stop form tried but not echoed": mod(lambda e: e["stops"][0].update(tried=["P OSEXP2.X001", "P X001"])),
+            # review r4, R202-9: each of these was 'valid' under rework r3
+            "START spans overlap": ("con", lambda c: [c[0], c[3], c[1], c[2]] + c[4:]),
+            "tried form echoed, tried absent": "tried-absent",
+            "tried form echoed, not in tried": ("con", lambda c: _insert_before(c, "P X001", "P OSEXP2.X001")),
+            "unrecorded rejected START": ("con", lambda c: _insert_before(c, "S OSEXP2.X002", "S OSEXP2.X999")),
+            # and the rest of the ledger/span rules
+            "tried absent": mod(lambda e: e["stops"][0].pop("tried")),
+            "END after the next stop's echo": ("con", lambda c: _swap_after(c, "P X001", "P X002")),
+            "driver send ledger differs": mod(lambda e: e.update(commands=[{"cmd": "S OSEXP2.X001", "echoed": True}])),
+            "rejected START not first": mod(lambda e: e["starts"].insert(1, dict(e["starts"][0], rejected=True))),
         }
         con = console(events())
         for name, ev in cases.items():
@@ -187,6 +226,10 @@ class TestExp2(unittest.TestCase):
                 ev, c = events(), [l for l in con if "STC  200  $HASP395" not in l]
             elif ev == "no-console":
                 ev, c = events(), []
+            elif ev == "tried-absent":
+                ev = events()
+                ev["stops"][0].pop("tried")
+                c = _insert_before(con, "P X001", "P OSEXP2.X001")
             elif isinstance(ev, tuple):
                 ev, c = events(), ev[1](list(con))
             r = an.exp2(ev, c)

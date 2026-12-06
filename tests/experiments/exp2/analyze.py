@@ -51,12 +51,24 @@ the run's mvslog.txt):
   STC follows that END line if and only if the event says it ended; the
   host times are ordered t_sent <= t_end <= t_ended;
 - diagnostic cycles must start the same number as cycle 1 to be complete.
+
+Review R202-9 replaces the echo search by a ledger (bind_echoes): every
+experiment command echoed on the console (START/STOP/MODIFY/CANCEL naming
+OSEXP2 or an Xnnn identifier) must be, one-to-one and in order, the
+commands the events record (each START, including a rejected one the
+driver now keeps; each stop's required `tried` forms); each command owns
+the span up to the next one's echo, and its evidence (START: $HASP373 and
+UP; stop: END and $HASP395; failed START: its lines) must lie in it. The
+driver's own send ledger (`commands`), when present, must agree.
 """
 import re
 
 LIMIT = 4096                 # bytes: the design's "within 4 KB"
 STOP_FORMS = ("P {ident}", "P OSEXP2.{ident}", "F {ident},STOP")   # exp2_guest.py tries them in turn
 _ABORTED = re.compile(r"\bIEE328I\s+S\s+COMMAND ABORTED\b")
+_IDENT_REJECT = re.compile(r"IEE305I|IEE535I|INVALID")             # exp2_guest.py IDENT_REJECT
+_EXP_ECHO = re.compile(r"^\S+\s+\d\d\.\d\d\.\d\d\s+((?:S|P|F|C|START|STOP|MODIFY|CANCEL)\s+"
+                       r"\S*(?:OSEXP2|\bX\d{3}\b)\S*)\s*$")
 
 _KV = re.compile(r"(\w+)=(\S*)")
 _INT = re.compile(r"-?\d+")
@@ -163,68 +175,112 @@ def _indexes(console, rx):
     return [i for i, line in enumerate(console) if rx.search(line)]
 
 
+def console_ledger(console):
+    """R202-9: every experiment command echoed on the console, in console
+    order: [(index, text)]. An experiment command is an operator START, STOP,
+    MODIFY or CANCEL (short forms S, P, F, C) naming OSEXP2 or an Xnnn
+    identifier. Built from the console, not from the events, so a command
+    the events omit (a rejected START, an untried stop form) still appears."""
+    out = []
+    for i, line in enumerate(console):
+        m = _EXP_ECHO.match(line)
+        if m:
+            out.append((i, m.group(1)))
+    return out
+
+
 def bind_echoes(events, console):
-    """R202-8: bind every command the driver sent to exactly one console echo.
-    The commands (each START, each stop form tried, the stop's final command)
-    are taken in the order the driver sent them (t_sent; a stop's earlier
-    forms before its final one), and each consumes the first unused echo of
-    its text after the previous one: the bindings are monotonic and no echo
-    is used twice. Echoes of these command texts left unbound (a duplicate
-    or a command the events do not record) are a problem too.
-    Returns ({id(event): echo index}, problems)."""
+    """R202-8/R202-9: bind the commands the events record, one-to-one and in
+    order, to the console's command ledger, and give each its span.
+
+    The recorded commands are each START (successful, failed or rejected)
+    and, for each stop, every form in its `tried` list (required, ending
+    with its final command), in the order the driver sent them (t_sent; a
+    stop's earlier forms before its final one). They must equal the
+    ledger's texts exactly, entry by entry: a missing, extra, duplicated or
+    reordered echo is a problem. A command's span is from its echo to the
+    next experiment command's echo (the driver sends nothing else until the
+    command's evidence is in: the UP, or the stop's END and $HASP395), so
+    spans never overlap and each is consumed by one command only. An
+    earlier, unsuccessful stop form must have no END or $HASP395 of its STC
+    in its span. If the events carry the driver's own send ledger
+    (`commands`, from rework r4 on), its echoed entries must be the same
+    sequence. Returns ({id(event): (echo, end of span)}, problems)."""
     uses, problems = [], []
     for s in events.get("starts", []):
-        uses.append((s.get("t_sent"), 0, s.get("cmd"), s))
+        uses.append((s.get("t_sent"), 0, s.get("cmd"), s, None))
     for s in events.get("stops", []):
-        tried = list(s.get("tried") or [s.get("cmd")])
-        if not tried or tried[-1] != s.get("cmd"):
-            problems.append(f"stop STC {s.get('stc')}: tried {tried} does not end with its command")
+        tried = s.get("tried")
+        if not isinstance(tried, list) or not tried or tried[-1] != s.get("cmd"):
+            problems.append(f"stop STC {s.get('stc')}: tried {tried!r} is not a list ending with its command")
             tried = [s.get("cmd")]
         for j, cmd in enumerate(tried):
-            uses.append((s.get("t_sent"), j - len(tried) + 1, cmd, s if j == len(tried) - 1 else None))
-    if not all(_num(t) and isinstance(c, str) and c for t, _j, c, _e in uses):
+            last = j == len(tried) - 1
+            uses.append((s.get("t_sent"), j - len(tried) + 1, cmd, s if last else None, None if last else s))
+    if not all(_num(t) and isinstance(c, str) and c for t, _j, c, _e, _f in uses):
         problems.append("a command without a send time or text")
         return {}, problems
     uses.sort(key=lambda u: (u[0], u[1]))
-    texts = {c for _t, _j, c, _e in uses}
-    echoes = {c: _indexes(console, _echo_rx(c)) for c in texts}
-    used, at, pos = set(), {}, -1
-    for _t, _j, cmd, ev in uses:
-        i = next((i for i in echoes[cmd] if i > pos and i not in used), None)
-        if i is None:
-            problems.append(f"no echo of {cmd!r} after console line {pos}")
-            continue
-        used.add(i)
-        pos = i
+    ledger = console_ledger(console)
+    texts = [c for _t, _j, c, _e, _f in uses]
+    if [t for _i, t in ledger] != texts:
+        k = next((k for k, (a, b) in enumerate(zip([t for _i, t in ledger], texts)) if a != b),
+                 min(len(ledger), len(texts)))
+        problems.append(f"the console's experiment commands ({len(ledger)}) are not the recorded commands "
+                        f"({len(texts)}) in order: first difference at #{k}: console "
+                        f"{ledger[k] if k < len(ledger) else None}, recorded {texts[k] if k < len(texts) else None}")
+        return {}, problems
+    cmds = events.get("commands")
+    if cmds is not None and [c.get("cmd") for c in cmds if c.get("echoed")] != texts:
+        problems.append("the driver's send ledger differs from the console's experiment commands")
+    at = {}
+    for k, (_t, _j, _c, ev, tried_of) in enumerate(uses):
+        span = (ledger[k][0], ledger[k + 1][0] if k + 1 < len(ledger) else len(console))
         if ev is not None:
-            at[id(ev)] = i
-    left = sorted({i for v in echoes.values() for i in v} - used)
-    if left:
-        problems.append(f"command echoes not bound to a recorded command: console lines {left[:10]}")
+            at[id(ev)] = span
+        if tried_of is not None:
+            rx = re.compile(rf"\bSTC\s+{tried_of.get('stc')}\s+(?:\+?EXP2 END|\$HASP395)")
+            if any(rx.search(l) for l in console[span[0]:span[1]]):
+                problems.append(f"stop STC {tried_of.get('stc')}: an earlier form ended it")
     return at, problems
+
+
+def _within(span, idx):
+    return span is not None and span[0] < idx < span[1]
 
 
 def _failure_ok(f, console, echo_at):
     """R202-7: the failed START's lines are a console slice starting with the
-    echo of its command (R202-8: the echo bound to it), with IEE328I ...
-    COMMAND ABORTED and no EXP2 UP."""
+    echo of its command (R202-8/9: the echo bound to it, inside its span),
+    with IEE328I ... COMMAND ABORTED and no EXP2 UP."""
     lines = f.get("lines") or []
     if not lines or not _echo_rx(f.get("cmd") or "").search(lines[0]):
         return False
     if not any(_ABORTED.search(l) for l in lines) or any("EXP2 UP" in l for l in lines):
         return False
-    i = echo_at.get(id(f))
-    return i is not None and console[i:i + len(lines)] == lines
+    span = echo_at.get(id(f))
+    return span is not None and span[0] + len(lines) <= span[1] and console[span[0]:span[0] + len(lines)] == lines
+
+
+def _rejected_ok(s, console, echo_at):
+    """R202-9: a START whose identifier form MVS rejected (the driver keeps
+    it, `rejected`): its span has the rejection and no EXP2 UP."""
+    span = echo_at.get(id(s))
+    if span is None:
+        return False
+    lines = console[span[0]:span[1]]
+    return any(_IDENT_REJECT.search(l) for l in lines[1:]) and not any("EXP2 UP" in l for l in lines)
 
 
 def _start_problems(s, console, echo_at):
-    """R202-8: a successful START re-derived from the console: its bound echo,
-    then the single `$HASP373 OSEXP2 STARTED` of its STC, then its single UP."""
+    """R202-8/9: a successful START re-derived from the console: its bound
+    echo, then the single `$HASP373 OSEXP2 STARTED` of its STC, then its
+    single UP, both inside its span (before the next experiment command)."""
     out = []
-    e = echo_at.get(id(s))
+    span = echo_at.get(id(s))
     h373 = _indexes(console, re.compile(rf"\bSTC\s+{s.get('stc')}\s+\$HASP373\s+(\S+)\s+STARTED"))
     up = [i for i, l in enumerate(console) if l == s.get("line")]
-    if e is None:
+    if span is None:
         out.append("no echo of its command bound to it")
     if len(h373) != 1:
         out.append(f"{len(h373)} $HASP373 lines of the STC")
@@ -232,8 +288,8 @@ def _start_problems(s, console, echo_at):
         out.append(f"$HASP373 of another job: {console[h373[0]]!r}")
     if len(up) != 1:
         out.append(f"UP line on the console {len(up)} times")
-    if not out and not e < h373[0] < up[0]:
-        out.append("echo, $HASP373 and UP not in that order")
+    if not out and not (_within(span, h373[0]) and _within(span, up[0]) and h373[0] < up[0]):
+        out.append("echo, $HASP373 and UP not in that order within the START's span")
     return out
 
 
@@ -246,8 +302,8 @@ def _stop_problems(s, inst, console, echo_at):
         out.append(f"command {s.get('cmd')!r} is not a stop of {inst.get('cmd')!r}")
         return out
     up = [i for i, l in enumerate(console) if l == inst.get("line")]
-    e = echo_at.get(id(s))                                   # R202-8: the echo bound to this stop
-    echo = [e] if e is not None and up and e > up[0] else []
+    span = echo_at.get(id(s))                                # R202-8/9: the echo bound to this stop
+    echo = [span[0]] if span is not None and up and span[0] > up[0] else []
     ends = _indexes(console, re.compile(rf"\bSTC\s+{stc}\s+\+?EXP2 END asid=(\w+) how=(\w+)"))
     hasp = _indexes(console, re.compile(rf"\bSTC\s+{stc}\s+\$HASP395 OSEXP2\s+ENDED"))
     if len(up) != 1:
@@ -258,6 +314,9 @@ def _stop_problems(s, inst, console, echo_at):
         out.append(f"{len(ends)} EXP2 END / {len(hasp)} $HASP395 lines of the STC")
     if out:
         return out
+    for idx, what in ((ends, "EXP2 END"), (hasp, "$HASP395")):          # R202-9: inside the stop's span
+        if idx and not _within(span, idx[0]):
+            out.append(f"{what} of the STC outside the stop's span")
     if ends:
         m = re.search(r"EXP2 END asid=(\w+) how=(\w+)", console[ends[0]])
         if ends[0] < echo[0]:
@@ -318,6 +377,13 @@ def _cycle(events, c, missing, base_required, console, echo_at):
     final = next((pr for k, _p, pr in reversed(order) if k == "END"), None)
     steps = [(p, pr) for k, p, pr in order if k == "N"]
 
+    # R202-9: a START whose identifier form MVS rejected is kept by the driver
+    # (`rejected`); allowed only as cycle 1's first START, with its rejection
+    rejected = [s for s in starts if s.get("rejected")]
+    if rejected and (c != 1 or rejected != starts[:1] or not _rejected_ok(rejected[0], console, echo_at)):
+        missing.append(f"cycle {c}: rejected START(s) {[s.get('cmd') for s in rejected]} not the first, "
+                       "or without the rejection on the console")
+    starts = [s for s in starts if not s.get("rejected")]
     up = [s for s in starts if not s.get("failed")]
     failed = [s for s in starts if s.get("failed")]
     if not up:

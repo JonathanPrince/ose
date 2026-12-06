@@ -15,7 +15,8 @@ One IPL:
  3. START one instance at a time, `S OSEXP2.Xnnn`, until 1, 5, 10, 20, 30 ...
     instances run; after each step the same probe. The first START tells
     whether the identifier form is accepted; if MVS rejects it, `S OSEXP2`
-    is used instead (recorded). A START that writes no `EXP2 UP` within
+    is used instead (the rejected START is kept, `rejected`; every send is in
+    events `commands`). A START that writes no `EXP2 UP` within
     START_WAIT seconds is the failure point: its console lines are kept
     and no further START is issued.
  4. Stop every instance, one at a time (`P Xnnn`; `P OSEXP2` without
@@ -136,7 +137,8 @@ def main():
     xmit = args.xmit.read_bytes()
     result = {"label": "OSE-202 EXP-002, disposable guest", "loadlib": loadlib, "user": uu,
               "xmit_sha256": hashlib.sha256(xmit).hexdigest()}
-    events = {"probes": [], "starts": [], "stops": [], "ident_form": None, "stop_form": None}
+    # commands: every send attempt of an experiment command, echoed or not (R202-9)
+    events = {"probes": [], "starts": [], "stops": [], "commands": [], "ident_form": None, "stop_form": None}
     checks, obs = {}, {}
     t0 = time.time()
     h = smoke.Herc(args.mvsce, ev / "hercules.log")
@@ -172,6 +174,7 @@ def main():
             t_sent = time.time()
             h.send("/" + cmd)
             _i, _l, t_echo = wait_new(h, rx, mark, 15)
+            events["commands"].append({"cmd": cmd, "t_sent": t_sent, "echoed": t_echo is not None})
             if t_echo is not None:
                 return mark, t_sent, n + 1, t_echo
             print(f"operator command {cmd!r} not echoed (attempt {n + 1})")
@@ -202,7 +205,7 @@ def main():
             elif any(IDENT_REJECT.search(l) for l in rec["lines"]):
                 events["ident_form"] = False
                 print(f"start: '{cmd}' rejected; using 'S OSEXP2'")
-                events["starts"].pop()
+                rec["rejected"] = True          # kept: the analysis binds its echo (R202-9)
                 return start_one()
         if t_up is not None:
             # escalation check (card): the address space behind this EXP2 UP
