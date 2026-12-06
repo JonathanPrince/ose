@@ -36,7 +36,11 @@ the run's mvslog.txt):
   1..C, each with probes;
 - the step probes' running counts rise and the last is the number started
   in the cycle; every probe after the stops has running 0;
-- each start's UP line is on the console;
+- each start's UP line is on the console; R202-8: every command the driver
+  sent (each START, each stop form tried) is bound to exactly one echo, in
+  send order, no echo used twice and none of those texts left unbound; each
+  successful START is its bound echo, then the one `$HASP373 OSEXP2
+  STARTED` of its STC, then its one UP line;
 - the failed START's lines are a slice of the console that begins with the
   echo of its command, holds `IEE328I S ... COMMAND ABORTED` and no EXP2 UP;
 - each stop is re-derived from the console: its command is a stop form of
@@ -159,19 +163,81 @@ def _indexes(console, rx):
     return [i for i, line in enumerate(console) if rx.search(line)]
 
 
-def _failure_ok(f, console):
+def bind_echoes(events, console):
+    """R202-8: bind every command the driver sent to exactly one console echo.
+    The commands (each START, each stop form tried, the stop's final command)
+    are taken in the order the driver sent them (t_sent; a stop's earlier
+    forms before its final one), and each consumes the first unused echo of
+    its text after the previous one: the bindings are monotonic and no echo
+    is used twice. Echoes of these command texts left unbound (a duplicate
+    or a command the events do not record) are a problem too.
+    Returns ({id(event): echo index}, problems)."""
+    uses, problems = [], []
+    for s in events.get("starts", []):
+        uses.append((s.get("t_sent"), 0, s.get("cmd"), s))
+    for s in events.get("stops", []):
+        tried = list(s.get("tried") or [s.get("cmd")])
+        if not tried or tried[-1] != s.get("cmd"):
+            problems.append(f"stop STC {s.get('stc')}: tried {tried} does not end with its command")
+            tried = [s.get("cmd")]
+        for j, cmd in enumerate(tried):
+            uses.append((s.get("t_sent"), j - len(tried) + 1, cmd, s if j == len(tried) - 1 else None))
+    if not all(_num(t) and isinstance(c, str) and c for t, _j, c, _e in uses):
+        problems.append("a command without a send time or text")
+        return {}, problems
+    uses.sort(key=lambda u: (u[0], u[1]))
+    texts = {c for _t, _j, c, _e in uses}
+    echoes = {c: _indexes(console, _echo_rx(c)) for c in texts}
+    used, at, pos = set(), {}, -1
+    for _t, _j, cmd, ev in uses:
+        i = next((i for i in echoes[cmd] if i > pos and i not in used), None)
+        if i is None:
+            problems.append(f"no echo of {cmd!r} after console line {pos}")
+            continue
+        used.add(i)
+        pos = i
+        if ev is not None:
+            at[id(ev)] = i
+    left = sorted({i for v in echoes.values() for i in v} - used)
+    if left:
+        problems.append(f"command echoes not bound to a recorded command: console lines {left[:10]}")
+    return at, problems
+
+
+def _failure_ok(f, console, echo_at):
     """R202-7: the failed START's lines are a console slice starting with the
-    echo of its command, with IEE328I ... COMMAND ABORTED and no EXP2 UP."""
+    echo of its command (R202-8: the echo bound to it), with IEE328I ...
+    COMMAND ABORTED and no EXP2 UP."""
     lines = f.get("lines") or []
     if not lines or not _echo_rx(f.get("cmd") or "").search(lines[0]):
         return False
     if not any(_ABORTED.search(l) for l in lines) or any("EXP2 UP" in l for l in lines):
         return False
-    n = len(lines)
-    return any(console[i:i + n] == lines for i in _indexes(console, _echo_rx(f["cmd"])))
+    i = echo_at.get(id(f))
+    return i is not None and console[i:i + len(lines)] == lines
 
 
-def _stop_problems(s, inst, console):
+def _start_problems(s, console, echo_at):
+    """R202-8: a successful START re-derived from the console: its bound echo,
+    then the single `$HASP373 OSEXP2 STARTED` of its STC, then its single UP."""
+    out = []
+    e = echo_at.get(id(s))
+    h373 = _indexes(console, re.compile(rf"\bSTC\s+{s.get('stc')}\s+\$HASP373\s+(\S+)\s+STARTED"))
+    up = [i for i, l in enumerate(console) if l == s.get("line")]
+    if e is None:
+        out.append("no echo of its command bound to it")
+    if len(h373) != 1:
+        out.append(f"{len(h373)} $HASP373 lines of the STC")
+    elif not re.search(r"\$HASP373\s+OSEXP2\s+STARTED", console[h373[0]]):
+        out.append(f"$HASP373 of another job: {console[h373[0]]!r}")
+    if len(up) != 1:
+        out.append(f"UP line on the console {len(up)} times")
+    if not out and not e < h373[0] < up[0]:
+        out.append("echo, $HASP373 and UP not in that order")
+    return out
+
+
+def _stop_problems(s, inst, console, echo_at):
     """R202-7: a stop re-derived from the console (see the module doc)."""
     stc, out = s.get("stc"), []
     ident = _ident(inst.get("cmd"))
@@ -180,7 +246,8 @@ def _stop_problems(s, inst, console):
         out.append(f"command {s.get('cmd')!r} is not a stop of {inst.get('cmd')!r}")
         return out
     up = [i for i, l in enumerate(console) if l == inst.get("line")]
-    echo = [i for i in _indexes(console, _echo_rx(s["cmd"])) if up and i > up[0]]
+    e = echo_at.get(id(s))                                   # R202-8: the echo bound to this stop
+    echo = [e] if e is not None and up and e > up[0] else []
     ends = _indexes(console, re.compile(rf"\bSTC\s+{stc}\s+\+?EXP2 END asid=(\w+) how=(\w+)"))
     hasp = _indexes(console, re.compile(rf"\bSTC\s+{stc}\s+\$HASP395 OSEXP2\s+ENDED"))
     if len(up) != 1:
@@ -213,7 +280,7 @@ def _stop_problems(s, inst, console):
     return out
 
 
-def _cycle(events, c, missing, base_required, console):
+def _cycle(events, c, missing, base_required, console, echo_at):
     """Check one cycle's probes, starts and stops; return what the outcome needs."""
     pre = "" if c == 1 else f"C{c}"
     probes = [p for p in events.get("probes", []) if p.get("cycle") == c]
@@ -262,9 +329,10 @@ def _cycle(events, c, missing, base_required, console):
     for k, p, _pr in order:
         if k == "END" and p.get("running") != 0:
             missing.append(f"probe {p.get('tag')}: running={p.get('running')} after the stops")
-    for s in up:
-        if (s.get("line") or None) not in console:
-            missing.append(f"start {s.get('cmd')}: UP line not on the console")
+    for s in up:                                            # R202-8: echo, $HASP373, UP
+        probs = _start_problems(s, console, echo_at)
+        if probs:
+            missing.append(f"start {s.get('cmd')}: {probs}")
     for s in up:
         if not (_int(s.get("stc"), -1) > 0 and re.fullmatch(r"[0-9A-F]{4}", str(s.get("asid")))
                 and s.get("jobname") == "OSEXP2" and _num(s.get("t_sent")) and _num(s.get("t_up"))
@@ -279,7 +347,7 @@ def _cycle(events, c, missing, base_required, console):
         if len(failed) != 1 or starts[-1:] != failed:
             missing.append(f"cycle 1: {len(failed)} START(s) without an instance; the design needs exactly "
                            "one, the last (the failure point)")
-        elif not _failure_ok(failed[0], console):
+        elif not _failure_ok(failed[0], console, echo_at):
             missing.append("the failed START's lines are not its echo and IEE328I ... COMMAND ABORTED "
                            "on the console")
     elif failed:
@@ -292,7 +360,7 @@ def _cycle(events, c, missing, base_required, console):
         if n != 1:
             missing.append(f"STC {s.get('stc')}: {n} stops")
         else:
-            probs = _stop_problems(by_stc[s["stc"]][0], s, console)
+            probs = _stop_problems(by_stc[s["stc"]][0], s, console, echo_at)
             if probs:
                 missing.append(f"stop STC {s.get('stc')}: {probs}")
     strays = sorted(str(k) for k in by_stc if k not in {s.get("stc") for s in up})
@@ -321,7 +389,9 @@ def exp2(events, console=None):
         seen = {k: sorted(set(map(str, v))) for k, v in ev_cycles.items()}
         missing.append(f"event cycles {seen}"
                        f" are not exactly the probed cycles {sorted(expected)}")
-    c1 = _cycle(events, 1, missing, True, console)
+    echo_at, echo_problems = bind_echoes(events, console)      # R202-8
+    missing += echo_problems
+    c1 = _cycle(events, 1, missing, True, console, echo_at)
     base, final = c1["base"], c1["final"]
     if base and any(pr and pr["maxu"] != base["maxu"] for p in events.get("probes", [])
                     for pr in [checked_probe(p.get("lines") or [], p.get("rc"), p.get("tag"))[0]]):
@@ -347,7 +417,7 @@ def exp2(events, console=None):
     cycles = sorted(c for c in expected - {1})
     for c in cycles:
         before = len(diag_missing)
-        cc = _cycle(events, c, diag_missing, False, console)
+        cc = _cycle(events, c, diag_missing, False, console, echo_at)
         if len(cc["up"]) != len(up):                       # R202-7
             diag_missing.append(f"cycle {c}: {len(cc['up'])} started, not cycle 1's {len(up)}")
         peak = next((pr for p, pr in reversed(cc["steps"])), None)

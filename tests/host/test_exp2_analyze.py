@@ -2,6 +2,7 @@
 No guest; the lines and events are shaped like the driver's (saved run
 20261205T170557Z-556 result.json `events`)."""
 import copy
+import re
 import importlib.util
 import sys
 import unittest
@@ -167,6 +168,17 @@ class TestExp2(unittest.TestCase):
             "UP line not on the console": mod(lambda e: e["starts"][0].update(
                 line=e["starts"][0]["line"].replace("12.06.35", "12.06.36"))),
             "no console": "no-console",
+            # review r3, R202-8: each of these was 'valid' under rework r2
+            "no successful START echo": ("con", lambda c: [l for l in c if not re.search(r"\d\s+S OSEXP2\.X00[123]$", l)]),
+            "no $HASP373": ("con", lambda c: [l for l in c if "$HASP373" not in l]),
+            "stop echo duplicated": ("con", lambda c: c[:c.index("0000 12.07.51           P X001") + 1]
+                                     + c[c.index("0000 12.07.51           P X001"):]),
+            "START echo duplicated": ("con", lambda c: [c[0]] + c),
+            "$HASP373 of another job": ("con", lambda c: [l.replace("$HASP373 OSEXP2", "$HASP373 OTHER ")
+                                                          if "STC  201" in l else l for l in c]),
+            "$HASP373 after UP": ("con", lambda c: [c[0], c[2], c[1]] + c[3:]),
+            "echoes out of send order": mod(lambda e: e["starts"][0].update(t_sent=150.0, t_up=150.5)),
+            "stop form tried but not echoed": mod(lambda e: e["stops"][0].update(tried=["P OSEXP2.X001", "P X001"])),
         }
         con = console(events())
         for name, ev in cases.items():
@@ -175,6 +187,8 @@ class TestExp2(unittest.TestCase):
                 ev, c = events(), [l for l in con if "STC  200  $HASP395" not in l]
             elif ev == "no-console":
                 ev, c = events(), []
+            elif isinstance(ev, tuple):
+                ev, c = events(), ev[1](list(con))
             r = an.exp2(ev, c)
             with self.subTest(name):
                 self.assertFalse(r["complete"], r["outcome"])
@@ -183,10 +197,12 @@ class TestExp2(unittest.TestCase):
 
     def test_diagnostic_cycles_do_not_change_the_rule(self):
         e = events()
-        e["starts"] += [dict(s, cycle=2, stc=s["stc"] + 100, line=s["line"].replace(f"STC  {s['stc']}",
-                                                                                  f"STC  {s['stc'] + 100}"))
+        # cycle 2 is sent after cycle 1 (the echoes bind in send order, R202-8)
+        e["starts"] += [dict(s, cycle=2, stc=s["stc"] + 100, t_sent=s["t_sent"] + 1000, t_up=s["t_up"] + 1000,
+                             line=s["line"].replace(f"STC  {s['stc']}", f"STC  {s['stc'] + 100}"))
                         for s in e["starts"] if not s.get("failed")]
-        e["stops"] += [dict(s, cycle=2, stc=s["stc"] + 100, how="TIMER") for s in e["stops"]]
+        e["stops"] += [dict(s, cycle=2, stc=s["stc"] + 100, how="TIMER", t_sent=s["t_sent"] + 1000,
+                            t_end=s["t_end"] + 1000, t_ended=s["t_ended"] + 1000) for s in e["stops"]]
         e["probes"] += [pev("C2N3", 3, 991000, 94000, 23, cycle=2), pev("C2END0", 0, 1_000_000, 91808, 20, cycle=2)]
         r = run(e)
         self.assertEqual(r["outcome"], "valid", r["missing"])          # cycle 2's TIMER end is not the design's
