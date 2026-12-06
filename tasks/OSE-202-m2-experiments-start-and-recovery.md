@@ -173,3 +173,23 @@ R202-2 and R202-3 are closed. OSEX4H has no address input and no FREE function o
 The unchanged saved run and all five hashes replay as the author reports: complete under the current oracle, 25 instances, ASVTMAXU 32, latency 50/50/101 ms, release 50–51 ms, cycle-1 outcome invalid from 8192 bytes of SQA not returned, and cycles 2 and 3 each 61440 bytes below baseline. The R202-5 wording corrections are accurate. These observations do not waive R202-7's fail-closed requirement.
 
 Checks: focused analyzers 16 tests OK; step-5 gate 4 OK; JCL 2 OK; full host suite 380 OK (16 skipped); `python scripts/check_repo.py` and `git diff --check d58f127..3339aaf` returned 0. The first full-suite attempt was invalid because the Windows sandbox denied Git Bash/MSYS named-object creation; the clean result is the outside-sandbox rerun. No guest, EXP-004 end, OSEX4H, system-library mutation, lease, merge or push.
+
+### Review r3 — 2026-12-06 (`review/OSE-202-r3`)
+
+Focused re-review of `17c2e09..8c6f80d` at the high tier. **G1 is VERIFIED and open at `8c6f80d`. G3 still requires changes and remains closed. G2 is unchanged and remains VERIFIED/open at `3339aaf` through `review/OSE-202-r2@3339aaf`.**
+
+#### G1 — VERIFIED
+
+R202-6 is closed. `GRAND otc` reads the pinned MVS 3.8j TCBOTC field at TCB+X'84' and must equal the attached CHILD TCB. `HELD gtcb` comes from pinned libc370 `cthread_get_tcb(gtask)` and must equal GRAND's TCB. GRAND, HELD and the held probe must report the same count, the held count remains before+2, every involved TCB is nonzero, and DETACH must return zero. The r2 altered cases (DETACH 8, either count 99, another `gtcb`/`otc`, missing fields and zero TCB) all become incomplete.
+
+An independent pinned-toolchain rebuild of the changed EXP4C completed without warnings and exactly matched the author's hashes: EXP4D `1fcfa6f2...1034`, EXP4C `dd0107a8...088a`, EXP2P `fe2107e1...bd34`, EXP4LOAD.xmit `8629e8c4...1c4a`. This opens the unauthorized ends 1–4 run; it does not report their outcomes in advance.
+
+#### G3 — changes requested
+
+- **R202-8 (P2), `tests/experiments/exp2/analyze.py:147-212,255-306`: successful START identity is still trusted rather than re-derived, and console command echoes are not uniquely consumed.** Independent altered-evidence replay still returned `valid` after removing every successful `S OSEXP2...` command echo, after removing every `$HASP373` line, and when a stop-command echo was duplicated. The analyzer checks the saved event's `jobname == OSEXP2` and that its `EXP2 UP` line appears, but never requires the successful START echo or the same STC's `$HASP373 OSEXP2 STARTED`; this can conceal exactly the wrong-procedure condition that the card says must escalate. `_stop_problems()` accepts any first matching echo after UP and does not reject or consume duplicates, so one console command is not uniquely bound to one recorded stop. Parse/consume monotonic console spans for every successful START and stop: require its exact command echo, the same STC's single `$HASP373 OSEXP2 STARTED`, its exact UP, and for each stop one distinct echo followed by the same STC's END and `$HASP395`. Missing, changed, duplicated, reordered or reused evidence must be incomplete. Add regressions for the three accepted cases. R202-7 is therefore only partly closed and G3 does not open.
+
+The r2 cases concerning cycle membership/counts, failure evidence, stop target/how/end records and diagnostic counts now fail closed. The unchanged saved run replays complete and invalid with the same 25 instances, 8192-byte cycle-1 SQA deficit and 61440-byte deficits in cycles 2 and 3. Those observations do not waive R202-8.
+
+G2 confirmation: all five approved G2 files have zero diff from `3339aaf`; `step5_gate.py . review/OSE-202-r2@3339aaf` returns open. EXP4C and the resulting EXP4LOAD hash are G1 artifacts and are not among the G2 gate's approved files.
+
+Checks: focused analyzers 16 tests OK; step-5 gate 4 OK; JCL 2 OK; full host suite 380 OK (16 skipped); `python scripts/check_repo.py` and `git diff --check 17c2e09..8c6f80d` returned 0. No guest, EXP-004 end, OSEX4H, system-library mutation, lease, merge or push.
