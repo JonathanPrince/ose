@@ -4,7 +4,8 @@
 # Usage: sh tests/experiments/exp4/build.sh
 # Modules (test programs only, unauthorized; never installed outside a
 # disposable guest):
-#   EXP4D    the driver (batch; PARM RETURN, ABEND, S0C4 or DETACH)
+#   EXP4D    the driver (batch; PARM RETURN, ABEND, S0C4, DETACH or JOIN,
+#            optionally /NOSP1: the control without subpool 1)
 #   EXP4C    the child it attaches by name
 #   EXP2P    EXP-002's read-only common-storage probe (for step 5)
 # The step 5 helper OSEX4H (authorized) is NOT built here: it is assembled

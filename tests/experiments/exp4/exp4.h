@@ -9,8 +9,10 @@
 
 #define EXP4_BLOCK 65536U               /* the design's 64 KB blocks        */
 
-/* how the child ends (the design's ends 1-4); the PARM word of each */
-enum exp4_mode { M_RETURN = 1, M_ABEND = 2, M_S0C4 = 3, M_DETACH = 4 };
+/* how the child ends (the design's ends 1-4, and 5: a normal return after
+** the child joined its grandchild: human decision 2026-12-06); the PARM word of
+** each, optionally followed by "/NOSP1" (the control: no subpool 1 block) */
+enum exp4_mode { M_RETURN = 1, M_ABEND = 2, M_S0C4 = 3, M_DETACH = 4, M_JOIN = 5 };
 
 struct exp4comm {
     char      eye[8];                   /* "EXP4COMM"                       */
@@ -29,6 +31,8 @@ struct exp4comm {
     ECB       gstarted;                 /* posted by the grandchild         */
     ECB       gnever;                   /* the grandchild waits on it       */
     unsigned  child_tcb;
+    int       nosp1;                    /* 1: the control, no subpool 1     */
+    int       joinrc;                   /* M_JOIN: cthread_detach of gtask  */
 };
 
 /* the child's view: parse "MODE C=hhhhhh" (exp4c.c) */

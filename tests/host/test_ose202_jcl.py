@@ -37,7 +37,8 @@ class TestTemplates(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("exp4_jobs", ROOT / "tests" / "experiments" / "exp4" / "jobs.py")
         jobs = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(jobs)
-        for mode in (1, 2, 3, 4):
+        self.assertEqual(sorted(jobs.MODES), list(range(1, 11)))
+        for mode in jobs.MODES:
             check_card(self, jobs.end_jcl(f"OSE4XE{mode}", "MVSCE02", "XXXXXXXX", "MVSCE01.OSE.EXP4.LOAD",
                                           mode, f"MVSCE02.OSE.EXP4.M{mode}"), f"end {mode}")
 
