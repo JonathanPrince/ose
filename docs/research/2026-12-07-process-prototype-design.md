@@ -8,9 +8,19 @@
 
 ## Summary of the design
 
-1. **Creation** (documented, with one hypothesis): the shell verifies and loads the module exactly as OSE-103 does today, with `LOAD DE=,DCB=` and the CDE check. It then runs that verified entry point on a **new subtask**, through libc370's thread driver: `cthread_create_ex` attaches the in-storage, IDENTIFYed `CTHREAD` entry of the shell's own module, and the thread function calls the loaded entry point inside `try()`. No ATTACH fetches a module by name or by directory entry, so OSE-103's guarantee holds unchanged: only the copy the shell fetched and checked runs.
+1. **Creation** (documented, with hypotheses gated in phase 2):
+   - The shell verifies and loads the module exactly as OSE-103 does today, with `LOAD DE=,DCB=` and the CDE check.
+   - It then runs that verified entry point on a **new subtask**, through libc370's thread driver: `cthread_create_ex` attaches `CTHREAD` by name, and the thread function calls the loaded entry point.
+   - **Before every ATTACH** the shell proves that the name `CTHREAD` resolves to its own driver (review R203-1, §1). Its own `IDENTIFY` must return 4 ("entry name and address already exist"), and the job pack queue must hold exactly one `CTHREAD` CDE: a minor entry of the shell's module at the driver's address. Otherwise spawn is refused.
+   - The module's entry point is known only to the shell's thread function, so no other driver can call the verified copy.
 2. **Authorization** (documented; **the decision for the human**): APF authorization belongs to the job step. While JSCBAUTH is set, **every** task of the TSO session is authorized, including a child running at the same time. The prototype's rule: **the shell opens no SVC 244 window while any child has not been reaped**. File built-ins are refused while a child is alive, and `exit` ends or waits for children before the UFSD session is closed. A child can still set JSCBAUTH itself, because the lab user holds the SVC 244 grant (ADR 0009 decision 2). The shell detects that at its existing checkpoints and ends fatally, as M1 does.
-3. **Interface:** `spawn(path, argv, envp, cwd, fds)` → pid, `waitpid(pid, &status, WNOHANG?)`, and the child's own `exit`/`_exit`/return from `main`. argv travels as an EXEC PARM that libc370's own tokenizer splits (≤ 100 characters). The descriptors are the terminal only. There is no fork.
+3. **Interface:**
+   - `spawn(path, argv, envp, cwd, fds)` returns a pid, and `waitpid(pid, &status, WNOHANG)` reaps it. The child ends by its own `exit`, `_exit` or return from `main`.
+   - The module's return code and any ABEND code travel through a per-slot request object, not through `try()`'s result (R203-2).
+   - argv travels as an EXEC PARM that libc370's own tokenizer splits: at most 100 characters and at most 49 words (R203-3).
+   - Each child's PARM, parameter list and environment block belong to its slot, and nothing changes them until the child is reaped (R203-5).
+   - The descriptors are the terminal only. There is no fork.
+   - `wait` cannot be interrupted by attention: it blocks until a child ends, as an M1 foreground command does (R203-4).
 4. **Process table:** 8 slots; pids never reused in a shell session; states NEW, RUNNING, EXITED, REAPED. One running instance per module name.
 5. **Cleanup:** reap = DETACH the ended task, `cthread_delete`, DELETE the module on the shell's task, then check JSCBAUTH. Ending a live child = DETACH without STAE, giving S13E (EXP-004). Abnormal-end residue in the shared subpool 0 (24–280 KiB per end, EXP-004) stays for the rest of the TSO session. The prototype counts and reports it, and phase 2 measures the `SZERO=NO` alternative.
 
@@ -32,12 +42,28 @@ The guest test `_swap` showed that LOAD DE= fetches what the entry points at (OS
 - But "the load module … is brought into virtual storage **if a usable copy is not available** in virtual storage" (GC28-0683-3 p. 91 [103]), so a copy already loaded would be reused. Worse: "**the program manager processing for ATTACH is performed under the new subtask, after control has been returned to the originating task**" (GC28-0683-3 p. 95 [107]). The shell could therefore not check the CDE (OSE-103 step 4) **before** the child's code runs: a check after the fact comes too late.
 - ATTACH by name (`EP=`) has the same problem, and also searches by name, which OSE-103 ruled out (R103-1).
 
-**ATTACH DE= does not give OSE-103's guarantee. The escalation trigger "no way to ATTACH only the OSE-library copy" is avoided by not making ATTACH fetch anything.**
+**ATTACH DE= does not give OSE-103's guarantee.** The design instead ATTACHes a driver by a name that must already resolve, in the job pack area, to the shell's own identified entry. That is checked before every ATTACH (below), and a phase 2 gate tests it.
 
 ### The design: ATTACH an in-storage driver, call the verified copy
-- **libc370's thread driver.** `cthread_create_ex` issues `ATTACH EP=CTHREAD,ECB=termecb,DPMOD=-1` (`libc370 src/mvs/thread/@@ctcrtx.c:84-102`). `@@CRT0` has already `IDENTIFY`ed `CTHREAD` as an entry inside the program's own loaded module (`src/mvs/crt/@@crt0.asm:171-186`; `docs/startup.md:25-28`). The program manager therefore finds an in-storage copy and fetches nothing from a library. That copy is the shell's own module, so binding is not in question. **Documented** (source). That ATTACH by an identified name never searches a library is **observed** indirectly: EXP-001 created 977 subtasks this way (OSE-201) with no library involved beyond the program's own.
+- **libc370's thread driver.** `cthread_create_ex` issues `ATTACH EP=CTHREAD,ECB=termecb,DPMOD=-1`, with no DCB (`libc370 src/mvs/thread/@@ctcrtx.c:84-102`). `@@CRT0` has already issued `IDENTIFY EPLOC=CTHREAD,ENTRY=V(CTHREAD)` for the program's own linked driver, **and ignores its return code**. Its comment names RC 4 (already there) and RC 20, X'14' (another module identified its own copy) (`src/mvs/crt/@@crt0.asm:171-186`).
+- **How ATTACH `EP=` resolves the name** (documented):
+  - Without a DCB, "the job pack area is searched for an available copy" first, then the task libraries, the step or job library, the LPA and the link library (GC28-0683-3 p. 24 [36], Figure 17).
+  - Modules in the job pack area "are available to any task in your job step" (p. 24 [36]).
+  - IDENTIFY "assigns the identified entry point as reentrant", so an identified entry is always a usable copy (p. 151 [168]).
+  - IDENTIFY returns **0** when it added the entry, **4** when the "entry name and address already exist", **8** when the name duplicates a module already in storage, and **X'14'** when the same name was identified with a different address. In the last three cases nothing is added (p. 152 [170]).
+- **So the binding is only as good as the job pack area at ATTACH time** (review R203-1). If a CDE named `CTHREAD` existed before the shell's `IDENTIFY`, for example a module of that name LOADed earlier in the TSO session, `@@CRT0` got RC 8 and said nothing, and `ATTACH EP=CTHREAD` would run that copy. **Pre-ATTACH binding check** (new; run on the shell's task before every `cthread_create_ex`; any failure refuses the spawn with `EACCES`, "thread driver not bound", and nothing is attached):
+  1. `IDENTIFY EP=CTHREAD,ENTRY=` the shell's own `V(CTHREAD)` (`maclib370 maclib/IDENTIFY.macro:3-18`, SVC 41) must return **4**, meaning this name with this address is already identified. 0 means the earlier identify had failed but this one succeeded: accepted, with a warning in `_status`. 8 or X'14' means another copy owns the name: refused.
+  2. Walk the shell's and the job step task's job pack queues, as `ext_jpa_find` does (`omvsexec.c:98-135`), with the CDE fields of `libc370 include/ibm/mvs/ihacde.h:16-55`. There must be **exactly one** CDE named `CTHREAD`. It must be **minor** (`CDMIN`); its `CDENTPT` must equal `V(CTHREAD)`; and its major CDE (`CDXLMJP`) must be the shell's own module (name OMVS or OMVST, `CDJPA`).
+- **Why a later change cannot slip in** (hypothesis H-C3): once the shell's minor CDE exists, a later `LOAD`, `LINK` or `ATTACH` of `CTHREAD` by any task of the job step finds it first in the job pack area. A later `IDENTIFY` of the name with another address returns X'14' and adds nothing (documented above). What remains is a task deleting or changing the CDE between the check and the ATTACH. Children can write the shell's storage anyway (EXP-003 H-3b), so in this lab that is not a boundary. **Phase 2 gate tests:**
+  - **collision:** a test-only module named `CTHREAD` is put into the session's job pack area before OMVS starts (LOADed by a CALLed test program that stays loaded, or by the test build's `_preload`); every spawn must then be refused;
+  - **positive:** the check passes, and the child's PPA/GRT show it ran the shell's driver;
+  - **address:** a test hook that makes the expected address differ must refuse.
+- **Second line, the thread function itself:** the verified module's entry point (`epa`) is stored only in the slot the shell gives to *its own* thread function. A foreign driver would not call that function with that slot, so it could not run the verified copy under the command's name. Before calling `epa`, the thread function also compares the entry address its driver received from MVS, word +16 of the driver's caller save area (`@@cthrd.asm:24-35`: `SAVE (14,12)`, then the chain through `CTHDSTK`), with `V(CTHREAD)`. On a mismatch it does not call the module and records "driver mismatch" (status 126). That the chain reads this way at run time is **hypothesis H-C4**; the phase 2 test is the address hook above.
 - **The driver** (`src/mvs/thread/@@cthrd.asm:22-72`) builds a C runtime area for the new task (`@@CRTSET`), calls the thread function (`BALR`, line 64) and ends the task with its return code (`@@CTEXIT`, `RETURN`, line 107).
-- **The thread function** (new OSE code, unauthorized) does what OSE-103 step 5 does today, on the new task: `try(__call(epa, plist))`, where `epa` is the entry point from step 3. Its return value is the module's return code, or the completion code `try()` caught.
+- **The thread function** (new OSE code, unauthorized) does what OSE-103 step 5 does today, on the new task, with M1's request-object pattern (`omvsexec.c:235-239, 278-283`). **`try()`'s own result is not the exit code** (review R203-2): pinned `@@@try.c:129-139` sets R15 to zero after a normal call, so `try()` returns 0 for every normal completion. It returns the encoded completion code only on its recovery path, and a negative value if it could not set its ESTAE, in which case the function is not called (`:120-127`). The slot's request object therefore carries every result:
+  - `do_call(req)` sets `req->rc = __call(epa, plist)` and returns 0;
+  - the thread function sets `req->try_rc = try(do_call, req)`, then `req->done = 1`, and returns 0;
+  - the shell reads the result when termecb is posted (table in §5).
 - **Order:** steps 1–4 run on the shell's task, **before** the ATTACH. The child's first instruction of module code is the verified entry point.
 - **Hypothesis H-C1:** a libc370 module called with `__call` from a libc370 thread builds its own PPA/CRT/GRT and returns its exit code, as it does from the shell's main task (OSE-103) and under LINK (`docs/startup.md:29-33`). **Phase 2 test:** spawn HELLO and ENVT and compare their PPA/GRT with the shell's, as EXP-003 H-3c did.
 - **Hypothesis H-C2:** a module loaded by the shell's task can be executed by its subtask. Both tasks are in the same address space, and the copy is on the shell's job pack queue, so its use count does not involve the child. **Phase 2 test:** the first spawn.
@@ -85,8 +111,14 @@ Shell-internal C API in `src/process/` (phase 2). Only the shell spawns in the p
 - **argv** (documented): the child receives an EXEC-style PARM, which libc370 `@@START` splits on blanks and on a double-quoted word (`src/mvs/crt/@@start.c:212-234`, at most `MAXPARMS` 50, `:44`).
   - `ose_spawn` joins `argv[1..]` with single blanks and double-quotes any word that contains a blank or is empty.
   - A word containing a double quote cannot be encoded (`EINVAL`). The total is at most 100 characters, the M1 limit (`EXT_PARM_MAX`).
+  - **Word count** (review R203-3): the tokenizer stops at `x == MAXPARMS` (50) with `argv[0]` already set (`@@start.c:44, 215-235`), so at most **49** words after `argv[0]` arrive. More would be dropped silently. `ose_spawn` refuses more than 49 words with `E2BIG`, even when the PARM fits in 100 characters. Host tests: 49 words accepted, 50 refused, and a 100-character PARM of 50 one-letter words refused.
   - `argv[0]` is not passed: libc370 sets it to the program name (`@@start.c:206-211`).
 - **envp:** the OSE-104 environment block as PARM word 2 (`omvsexec.c:55-60`, `src/cmds/oseenv.h`).
+- **Per-child storage** (review R203-5). M1 keeps one static PARM, one parameter list (`omvsexec.c:83-84`) and one environment block (`omvs.c:100`, `OSE_ENVBLK_MAX` 8192 bytes, `oseenv.h:27`). With a background child, the next command or `export` would overwrite them while the child's `@@START` or `getenv` still reads them.
+  - Each slot therefore owns its own PARM (2 + 100 bytes), its two-word parameter list, its environment block (built by `sh_env_block` into the slot's own 8192-byte buffer, `omvsenv.c:117-124`, which validates the size) and its request object.
+  - All of it is allocated at spawn, in the shell's subpool 0 (shared with the child, `SZERO=YES`), filled **before** the ATTACH, and never written by the shell again until the slot is **REAPED**, that is after the DETACH that follows the child's end. Only then is it freed.
+  - About 8.4 KiB per slot, about 67 KiB for 8 slots.
+  - **Guest test:** two concurrent children with different argv and environments, and an `export` and another command between their spawn and their reads. This needs a test-only module that waits (STIMER) before printing its argv and `getenv` values. Each child must print its own values.
 - **cwd:** passed as `PWD` in the environment. A child has no file access (§5), so the working directory is information only.
 - **fds:** 0, 1 and 2 are the TSO terminal, as for M1 external commands. Anything else is `ENOTSUP` until pipes (OSE-204) or child file access (M-5) exist.
   - **Terminal rule:** a foreground child (spawn and wait) owns the terminal. A background child must not read it. The shell cannot enforce that (TGET is open to any task).
@@ -94,7 +126,10 @@ Shell-internal C API in `src/process/` (phase 2). Only the shell spawns in the p
 - **Status encoding:** POSIX macros as far as they fit. A normal end is `WIFEXITED`, with `WEXITSTATUS` = return code & 255. An ABEND is reported as terminated by signal `SIGABRT` (`WIFSIGNALED`). The completion code (for example S0C4, U0042, SA03, S13E) comes from `ose_wait_info`. The shell keeps its M1 exit statuses: 134 for an ABEND, 126 and 127 for refusals.
 - **Shell syntax (prototype):**
   - `cmd args &` spawns in the background and prints `[pid]`; `$!` is the last background pid.
-  - `wait [pid]` reaps one child, or all of them.
+  - `wait [pid]` reaps one child, or all of them. It blocks on the children's termecbs (`WAIT 1,ECBLIST=`, `maclib370 maclib/WAIT.macro:3`).
+  - **No attention wake-up** (review R203-4). The shell's STAX exit is the do-nothing `CVTBRET`, and the shell learns of attention only from a TGET that ends with RC 8. Attention while it is not in TGET is absorbed (`omvsterm.c:16-29, 88-139`). So `wait`, like an M1 foreground command running on the shell's task, **blocks until a child ends**, and attention during it is absorbed. A child that never ends keeps the shell waiting until the TSO session is cancelled or logged off, as in M1.
+  - An exit routine that posts an ECB would put shell code into the attention exit, the path review R101-2 reduced to `CVTBRET`. It is not proposed for the prototype; any later proposal would change `omvsterm.c` and need its own review.
+  - **Guest test:** attention during `wait` is absorbed; `wait` returns when the child ends; the shell then prompts normally.
   - A command without `&` is spawn plus wait: the M1 behaviour, now on a subtask.
   - No job control, no signals (non-goals).
 
@@ -102,15 +137,16 @@ Shell-internal C API in `src/process/` (phase 2). Only the shell spawns in the p
 
 - **Slots:** 8 (a compile-time constant), in the shell's storage.
 - **pid:** a 32-bit counter starting at 2 (1 names the shell, the parent of every child), incremented per successful or failed spawn. It is **never reused within a shell session**. At the counter's limit spawn returns `EAGAIN`. Generation = the shell session.
-- **Fields:** pid, ppid (1), owner (the TSO user id, from the ACEE, as EXP-005 located it; information only), state, module name, PARM, CTHDTASK pointer, child TCB, termecb, exit code, completion code, start time (STCK), DELETE result.
+- **Fields:** pid, ppid (1), owner (the TSO user id, from the ACEE, as EXP-005 located it; information only), state, module name, the slot's own PARM, parameter list and environment block (§3), the request object (`epa`, `rc`, `try_rc`, `done`), CTHDTASK pointer, child TCB, termecb, start time (STCK), DELETE result.
 - **States and transitions:**
 
 | From | Event | To | Shell action |
 |---|---|---|---|
 | — | spawn accepted; steps 1–4 pass | NEW | slot taken, pid assigned |
 | NEW | `cthread_create_ex` returns a task | RUNNING | — |
+| NEW | binding check fails (§1) | REAPED | DELETE the module, free the slot; spawn returns `EACCES` |
 | NEW | create fails (NULL; EXP-001 saw it when storage ran out) | REAPED | DELETE the module, free the slot; spawn returns `EAGAIN` |
-| RUNNING | termecb posted (X'40000000', `@@ctdet.c:18`) | EXITED | record the code from the ECB (low 24 bits = completion code, EXP-004 calibration) |
+| RUNNING | termecb posted (X'40000000', `@@ctdet.c:18`) | EXITED | record the ECB's code if nonzero, else the request object's result (§5) |
 | EXITED | `waitpid` | REAPED | reap (§5), free the slot |
 | RUNNING | shell ends it (exit or recovery) | EXITED | DETACH, then reap |
 
@@ -118,7 +154,7 @@ Shell-internal C API in `src/process/` (phase 2). Only the shell spawns in the p
 - **Orphan policy (spec §3.1):** a subtask cannot outlive the shell's task. Each subtask "must be removed from the system before the originating task terminates", or the originating task and all its subtasks end abnormally (GC28-0683-3 p. 111 [123]). The shell's own return with a live subtask gives S A03 (EXP-004 end 1, observed).
   - **`exit`** with children alive is refused once: `omvs: N processes are running; wait for them, or exit again to end them`. A second `exit` ends them: DETACH without `STAE=YES` gives S13E (EXP-004 end 4, observed), then each is reaped. Only then do `fs_close` and `finish()` run.
   - **Shell recovery** (`try(shell)` caught an ABEND) and the fatal JSCBAUTH path: every live child is ended and reaped the same way before `fs_close`/`finish`.
-  - **Attention** during `wait` returns to the prompt. Children keep running.
+  - **Attention** during `wait` is absorbed; `wait` keeps waiting (§3).
   - EXITED, unreaped children are reaped silently at exit.
 
 ## 5. Runtime and cleanup
@@ -131,13 +167,22 @@ Shell-internal C API in `src/process/` (phase 2). Only the shell spawns in the p
 - **Pinned-code exposure (ADR 0012 item 5):** under rule 1 no child exists during a window, so neither libc370's thread code nor any module code runs authorized because of the shell. The code inside the SVC 244 window is unchanged from M1.
 
 ### Cleanup on each end (EXP-004, observed at the parent's inspection point, before the parent ended)
-| End | What the shell sees | Shell action |
-|---|---|---|
-| return / `exit(n)` | termecb posted, code n | reap |
-| ABEND caught by the thread's `try()` | thread returns the completion code; task ends normally | reap; status ABEND |
-| ABEND not caught (the recovery itself fails) | termecb posted with the completion code | reap |
-| module returns with its own subtasks still attached | S A03 (EXP-004 end 1) | reap; status ABEND SA03 |
-| ended by the shell | S13E (EXP-004 end 4) | reap |
+The thread function always returns 0, so a task that ended normally posts a zero code in termecb. **A nonzero code in the low 24 bits means the task itself ended abnormally** (EXP-004 calibration), and that code is the status. Only when the ECB shows a normal end does the shell take the result from the slot's request object (review R203-2):
+
+| End | Request object | termecb | Status |
+|---|---|---|---|
+| return / `exit(n)` | `done` 1, `try_rc` 0, `rc` n | normal end, 0 | `WIFEXITED`, `WEXITSTATUS` n & 255 |
+| ABEND in the module, caught by `try()` | `done` 1, `try_rc` > 0 (encoded completion code) | normal end, 0 | `WIFSIGNALED` (`SIGABRT`); code from `try_rc` |
+| `try()` could not set its ESTAE | `done` 1, `try_rc` < 0, module not called | normal end | not run: shell status 126 |
+| driver mismatch (§1) | `done` 1, module not called | normal end | not run: shell status 126 |
+| task ended abnormally outside `try()` (recovery failed, or ended by the shell: S13E, EXP-004 end 4) | `done` 0 | completion code in the low 24 bits (EXP-004 calibration) | `WIFSIGNALED`; code from the ECB |
+| module returned with its own subtasks still attached | `done` 1, `rc` n: the module returned normally | S A03 when the child task ends with those subtasks attached (EXP-004 end 1) | `WIFSIGNALED`; SA03 (the ECB wins) |
+
+**Guest tests** separate every row:
+- a module returning 0, and one returning 7 (a nonzero normal exit must not read as an ABEND or as 0);
+- U0042 and S0C4, both caught;
+- a test hook that makes `try()` fail, and one that ABENDs outside `try()`;
+- a child ended by `exit` (S13E).
 
 **Reap**, always on the shell's task:
 1. `DETACH` the ended task (libc370 `cthread_detach`, which never DETACHes a live task: `@@ctdet.c:36-51`).
@@ -153,7 +198,7 @@ Shell-internal C API in `src/process/` (phase 2). Only the shell spawns in the p
 
 ## 6. Reuse check (ADR 0012)
 - **R0, OSE:** the OMVS external-command path (`omvsexec.c`, `omvs.c`) is kept and extended. Steps 1–4 and 6 are unchanged, and only step 5 moves to a subtask.
-- **R0, pinned platform:** libc370 `fcde4e88` `cthread_create_ex`, `CTHREAD`, `cthread_detach`, `cthread_delete`. Licence BSD-style (`LICENSE` at the pin; already a pinned dependency). **Selected.** It is measured (EXP-001, 977 subtasks), and it binds to the shell's own module without a library fetch.
+- **R0, pinned platform:** libc370 `fcde4e88` `cthread_create_ex`, `CTHREAD`, `cthread_detach`, `cthread_delete`. Licence BSD-style (`LICENSE` at the pin; already a pinned dependency). **Selected, on condition.** It is measured (EXP-001, 977 subtasks). Its binding to the shell's own driver holds only with OSE's pre-ATTACH check (§1), because `@@CRT0` ignores the IDENTIFY return code.
 - **R0, MVP packages in the lock** (NJE38, ISPF, ISPTHEME, OPNTERSE, REVIEW, DFSPC, DALCDS, DUCBD, CCOMPR, FINDSRCH, ISPOPT5, ULXL01, WRLDWTCH, MACLIB): none provides process management (by name and description). Not selected.
 - **Public process libraries for MVS 3.8j:** none is among the pins, and none was searched for outside them. Recorded as *deferred*, to revisit if phase 2 hits a gap that a library would fill.
 - **Authorized audit surface (ADR 0012 item 5):** no new authorized code, SVC or APF change. The SVC 244 window's contents are unchanged, and rule 1 keeps child code out of it.
@@ -164,16 +209,22 @@ Shell-internal C API in `src/process/` (phase 2). Only the shell spawns in the p
   - acceptance 4–6;
   - H-A1 (child sees TESTAUTH during a window: test build only);
   - H-C1 and H-C2 (runtime and execution of the shell-loaded copy);
+  - H-C3 and H-C4: the binding gates of §1 (collision, positive, address hook);
+  - the end-status rows of §5;
+  - the 49/50 argv boundary;
+  - two concurrent children with distinct argv and environments (R203-5);
+  - attention during `wait`;
   - H-I1 (concurrent TGET);
   - H-R1 (`SZERO` residue comparison);
   - refusal of a file built-in while a child runs;
   - `exit` with children alive;
   - a second spawn of a running module refused;
   - pid not reused across 20 spawns.
-- **Host tests:** argv encoding (quoting, `EINVAL`, `E2BIG`); status encoding; table transitions.
+- **Host tests:** argv encoding (quoting, `EINVAL`, `E2BIG` by length and by word count); status decoding from the request object and the ECB; table transitions.
 
 ## Not settled here
-- H-C1, H-C2, H-A1, H-I1 and H-R1 (above): hypotheses with their phase 2 tests.
+- H-C1, H-C2, H-C3, H-C4, H-A1, H-I1 and H-R1 (above): hypotheses with their phase 2 tests. **H-C3 and its collision test are a gate.** If phase 2 cannot show that a pre-existing `CTHREAD` makes every spawn refuse, the card's escalation trigger applies (no way to ATTACH only the shell's own driver), and spawn stays closed.
+- An attention wake-up for `wait` (not proposed; §3).
 - Whether the prototype should switch to `SZERO=NO` (after H-R1).
 - The free-storage threshold for refusing spawn (proposed 512 KiB; to confirm from the phase 2 probe).
 - Concurrent spawns of one module (refused in this design).

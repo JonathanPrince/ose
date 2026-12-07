@@ -65,6 +65,17 @@ Phase 2 (defined in detail by the reviewed design; at least):
 - Two failed reviews on the same phase: escalate to the human.
 
 ## Handoff
+- **Rework r1 (2026-12-07, coordinator; review request r2).** Range `31914c4..` this commit: documents only.
+  - **R203-1 (CTHREAD binding):**
+    - New pre-ATTACH check (§1): the shell's own `IDENTIFY EP=CTHREAD,ENTRY=V(CTHREAD)` must return 4, and the job pack queues must hold exactly one `CTHREAD` CDE, minor, with `CDENTPT` = `V(CTHREAD)` and its major CDE being the shell's module. Otherwise spawn is refused with `EACCES` and nothing is attached.
+    - Sources: GC28-0683-3 p. 24 [36] (JPA searched first for `EP=` without a DCB, available to every task of the job step); pp. 151-152 [168, 170] (IDENTIFY makes the entry reentrant; RC 4, 8 and X'14'); `@@crt0.asm:171-186` (RC ignored).
+    - The thread function also compares its driver's entry address with `V(CTHREAD)` (H-C4), and `epa` lives only in the shell's slot.
+    - H-C3 and H-C4 are hypotheses, and **the collision test is a phase 2 gate**: failure applies the escalation trigger. The overclaims ("binding is not in question", "fetches nothing") are removed; the register row is now "selected, on condition".
+  - **R203-2 (status channel):** a per-slot request object (`rc` from `__call`, `try_rc`, `done`), as M1's `CALLREQ`. The thread function always returns 0, so a nonzero ECB code means the task itself ended abnormally (it wins, e.g. SA03 after a normal return with grandchildren). Otherwise the result comes from the request object. Guest tests for exit 0 and 7, U0042, S0C4, `try()` failure, an ABEND outside `try()`, and S13E.
+  - **R203-3 (argv count):** at most 49 words (`@@start.c:44, 215-235`), `E2BIG` beyond; host tests 49/50 and 50 one-letter words in 100 characters.
+  - **R203-4 (attention):** `wait` blocks on `WAIT 1,ECBLIST=` until a child ends. Attention is absorbed (`omvsterm.c:16-29`), as for an M1 foreground command. No attention exit is proposed (R101-2). Guest test added.
+  - **R203-5 (per-child storage):** each slot owns its PARM, plist, 8192-byte environment block (`sh_env_block`) and request object. All are filled before the ATTACH, untouched until REAPED, then freed; about 67 KiB for 8 slots. Guest test: two concurrent children with distinct argv and environments, across an `export` (test-only waiting module).
+  - ADR 0013 updated to match. Checks: `python scripts/check_repo.py` RC 0, `git diff --check` RC 0. No code; host suite not rerun (documents only; r1 ran 383 OK).
 - **Phase 1 handoff (2026-12-07, coordinator; review request r1).** Range `72907bd..` this commit: documents only, no code, no guest.
 - Changed files / commits: new `docs/research/2026-12-07-process-prototype-design.md` (design note) and `docs/adr/0013-process-prototype-spawn-wait-exit.md` (Proposed); rows in `docs/research/README.md`, `docs/adr/README.md` and `docs/research/reuse-candidates.md`; this card; `docs/status.md`; `tasks/usage.jsonl`.
 - **Design in brief:**
