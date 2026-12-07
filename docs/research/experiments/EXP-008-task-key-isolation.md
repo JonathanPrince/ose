@@ -1,5 +1,7 @@
 # EXP-008 — Can storage keys 9–15 isolate tasks of one address space? (conditional)
 
+Run: OSE-206, `docs/research/2026-12-07-exp008-task-key-isolation.md`: Phase A only. **P8-1 not met** (no supported mechanism found in the sources examined), so Phase B was not run; PM-A stays single-user.
+
 Resolves: execution-model audit U-8 (PM-A for more than one user; reviews R08-5, R08-7, R08-8, R08-9). Platform: MVS/CE guest, disposable image, lease held.
 
 **Gate.** Phase B needs a test-only authorized program in an APF-authorized library on the disposable image. Spec §3.2 forbids new authorized code until reviewed, so **the human approves before that program is written, and again before it runs**. The experiment is worth running only if the human wants PM-A or PM-C to separate more than one trust domain inside one address space. Until then U-8 stays open, and X-4 treats PM-A as single-user. Phase A needs no code and no guest.
