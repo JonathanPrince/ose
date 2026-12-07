@@ -92,7 +92,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | BACKLOG (design after OSE-201 results; code after review and human approval) | high, high review and human | — |
 | OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | BACKLOG (after OSE-203 design) | high, high review and human | — |
 | OSE-205 | M2 architecture ADR, storage budget, gate review | BACKLOG (after OSE-201..204) | high, high review and human (M2 gate) | — |
-| OSE-206 | M2 experiment EXP-008: task key isolation in one address space | READY (2026-12-05; human approved incl. Phase B) | high, high review | — |
+| OSE-206 | M2 experiment EXP-008: task key isolation in one address space | REVIEW (2026-12-07; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
 
 ## Decisions needed from the human
 Resolved for M2 (2026-12-05, human):
@@ -132,7 +132,7 @@ Resolved 2026-11-26:
 - **JSCBAUTH after an ABEND the shell does not catch** (OSE-101 acceptance 2a): it read 0 at READY in every run, but the mechanism that clears it is unidentified. Open lab risk.
 
 ## Next actions
-1. OSE-201 and OSE-202 merged 2026-12-07. OSE-206 (EXP-008) is READY (approved by the human 2026-12-05) and is next on the guest.
+1. OSE-201 and OSE-202 merged 2026-12-07. OSE-206 (EXP-008) Phase A done 2026-12-07: P8-1 not met, so no Phase B and no guest run; awaiting review r1.
 2. With OSE-201's and OSE-202's results: OSE-203 phase 1 design note and Proposed ADR, for independent review and human approval.
 3. Then OSE-204 (bounded pipe) and OSE-205 (ADR, storage budget, M2 gate).
 4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
@@ -1064,3 +1064,7 @@ Reviewed `9aa291e..fa84857` on `review/OSE-202-r8` at the high tier: **changes r
 Reviewed `ad9c086..976300a` on `review/OSE-202-r9` at the high tier: **VERIFIED; R202-10 and R202-11 are closed.** Measurements, inspection points and inferences are now distinct; the CSA conclusion is limited to one allocation/cancel/run and 60 seconds, with longer retention and cleanup mechanisms unmeasured. README, design Run line and acceptance wording agree. cc370/libc370/maclib370 pins match the lock. Focused 19/4/2 tests and repository/range checks pass; no code, evidence, guest, mutation, lease, merge or push.
 - OSE-202 status VERIFIED (coordinator, 2026-12-07, after review r9 at `b7a0c53`); awaiting the human's merge.
 - Board (coordinator, 2026-12-07): OSE-201 merged to main as `30abf48` and OSE-202 as `d268027`, on the human's instruction; main pushed.
+
+## OSE-206 Phase A — 2026-12-07
+
+Coordinator, documents and source only (no guest, no code). EXP-008 P8-1 not met in the sources examined (maclib370 `e85286a7`, Hercules `ee86c4de`, IBM GC28-0628-3, GC28-0683-3, GC28-0984-1, GC28-0692-4): no supported interface gives a V=V task a key 9-15 before first dispatch. Phase B not run; PM-A stays single-user; U-8 recorded as "no supported mechanism found in the sources examined". Note `docs/research/2026-12-07-exp008-task-key-isolation.md`; review r1 requested.
