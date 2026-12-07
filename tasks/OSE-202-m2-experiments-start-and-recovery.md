@@ -289,3 +289,13 @@ Final documentation review of `9aa291e..fa84857` at the high tier. **Changes req
 All six hashes for each of the four cited run directories match the card. Independent replay and focused checks preserve the accepted outcomes: EXP-002 complete/invalid, EXP-004 runs complete/pass, and step 5 complete with the 4096-byte deficit still present after 60 seconds. Both guest password values occur zero times in the 24 cited evidence files. `ose-g202-a`, `ose-g202-b` and `ose-g202-c` are absent, no container mounts them, and `ose-sysgen-1` remains present.
 
 Checks: EXP analyzers 19 OK; step-5 gate 4 OK; OSE-202 JCL 2 OK; `python scripts/check_repo.py` and `git diff --check 9aa291e..fa84857` returned 0. The full host suite was not repeated because the range is documentation/records only and the identical code passed 383 tests in review r6. No guest run, mutation, lease, merge or push.
+
+### Review r9 — 2026-12-07 (`review/OSE-202-r9`)
+
+Focused re-review of `ad9c086..976300a` at the high tier. **VERIFIED: R202-10 and R202-11 are closed. OSE-202's accepted runs and prior G1–G3 approvals remain intact.**
+
+R202-10: the note now states the exact inspection points and measured deficits, separates the proposed C-runtime and MVS cleanup mechanisms as inference, distinguishes end 5's explicit JOIN/runtime path, and limits step 5 to one 4096-byte subpool-241 allocation, one cancellation, one run and the 60-second observation. It explicitly leaves post-job-step disposition, longer retention, other allocations and the responsible cleanup component unmeasured. The README summary, EXP-004 Run line and card acceptance statement carry the same limits. The canonical analyzer outcome phrase “CSA not freed by the cancel” remains only in the context of the named run and its stated measurement; it no longer supports a general or “until IPL” claim.
+
+R202-11: the platform line now lists the lock's distinct pins correctly: cc370 `802dde1c…`, libc370 `fcde4e88…`, maclib370 `e85286a7…`. No other meaning changed in the documents-only range, and no password value was introduced.
+
+Checks: EXP analyzers 19 OK; step-5 gate 4 OK; OSE-202 JCL 2 OK; `python scripts/check_repo.py` and `git diff --check ad9c086..976300a` returned 0. The full host suite and guest runs were not repeated because no code, harness, evidence or design pass rule changed. No mutation, lease, merge or push.
