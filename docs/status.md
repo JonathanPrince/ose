@@ -1089,3 +1089,7 @@ Coordinator, documents only. Design note `docs/research/2026-12-07-process-proto
 - **Abnormal-end residue:** counted, and spawn is refused when free storage is low.
 
 Review r1 requested.
+
+## OSE-203 phase 1 review r1 — 2026-12-07
+
+Reviewed `72907bd..7868dac` on `review/OSE-203-r1` at the high tier: **changes requested; phase 2 remains closed.** R203-1: the CTHREAD binding claim assumes an unchecked IDENTIFY succeeded and EXP-001 does not prove the selected CDE/address or absence of a library search. R203-2: direct `try(__call)` discards every normal return code and needs a separate per-slot RC/ABEND result. R203-3: libc370 silently stops after 49 supplied argv words. R203-4: the existing do-nothing STAX exit cannot wake a child wait. R203-5: concurrent PARM/plist/environment ownership is unspecified despite M1's shared buffers. The authorization-window analysis and ATTACH-DE rejection otherwise check out. Host 383 OK/16 skipped outside the sandbox after an invalid restricted run; repository/range/password checks pass. No guest, lease, authorized execution, mutation, merge or push.
