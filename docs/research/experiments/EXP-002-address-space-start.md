@@ -1,5 +1,7 @@
 # EXP-002 — Address space by START: cost and capacity
 
+Run: OSE-202, `docs/research/2026-12-07-m2-experiments-start-and-recovery.md` (run `20261205T170557Z-556`): **invalid by this design's rule: common storage not returned** (SQA 8192 bytes below the baseline after all 25 instances ended; CSA and ASIDs returned). 25 instances (the ASID limit, ASVTMAXU 32), about 1 KiB CSA and 1.6 KiB SQA each, start and stop below about 0.1 s. Deviation: instances started with identifiers and stopped with `P Xnnn` (see the note). The rule here is unchanged.
+
 Resolves: execution-model audit U-2 (PM-B, PM-C with a launcher). Platform: MVS/CE guest, disposable image, lease held. Authorized action: operator START from the Hercules console (an operator action, not new code); **human approval needed** because it changes `SYS2.PROCLIB` on the disposable image.
 
 ## Setup

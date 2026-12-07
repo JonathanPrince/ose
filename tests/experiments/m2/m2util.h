@@ -34,6 +34,15 @@ long m2_largest_free_k(void);
 ** are not counted; -1 when a FREEMAIN failed */
 long m2_total_free_k(void);
 
+/* OSE-202: the same two probes for any subpool (the functions above are
+** these with subpool 0; the names differ in their first 8 characters, the
+** MVS external name), and a conditional GETMAIN / FREEMAIN of one block
+** (GETMAIN: the address or 0; FREEMAIN: its return code) */
+long m2_splarge_k(unsigned sp);
+long m2_sptotal_k(unsigned sp);
+void *m2_getmain(unsigned sp, unsigned len);
+int m2_freemain(unsigned sp, void *addr, unsigned len);
+
 /* one result line: to stdout (SYSPRINT in batch), flushed; or, when
 ** m2_wto_mode is set, as one WTO (at most 120 characters). Programs that run
 ** as several tasks of one job step, or under TSO, set m2_wto_mode, so that

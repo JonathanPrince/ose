@@ -9,7 +9,7 @@
 **
 ** The storage probe is the one of src/omvs/osejscb.c (OSE-101, reviewed):
 ** conditional GETMAIN RC / FREEMAIN RC in subpool 0, halving in 4 KiB steps
-** below 16 MiB - 4 KiB. It is re-implemented here, not linked, because
+** below 16 MiB - 4 KiB (OSE-202: any subpool, same method). It is re-implemented here, not linked, because
 ** osejscb.c is a program with its own main() (OSE-201 reuse check, R0).
 */
 #include <stdio.h>
@@ -71,9 +71,8 @@ unsigned long long m2_tod_us(void)
     return (((unsigned long long)tod[0] << 32) | tod[1]) >> 12;
 }
 
-static void *sp0_get(unsigned len)
+static void *sp_get(unsigned sp, unsigned len)
 {
-    unsigned sp = 0;
     int rc = 0;
     void *addr = 0;
 
@@ -86,9 +85,8 @@ static void *sp0_get(unsigned len)
     return rc == 0 ? addr : 0;
 }
 
-static int sp0_free(void *addr, unsigned len)
+static int sp_free(unsigned sp, void *addr, unsigned len)
 {
-    unsigned sp = 0;
     int frc = 0;
 
     __asm__("FREEMAIN RC,A=(%1),LV=(%2),SP=(%3)\n\t"
@@ -99,34 +97,34 @@ static int sp0_free(void *addr, unsigned len)
     return frc;
 }
 
-long m2_largest_free_k(void)
+long m2_splarge_k(unsigned sp)
 {
     unsigned lo = 0, hi = TOP / STEP;
 
     while (lo < hi) {
         unsigned mid = (lo + hi + 1) / 2;
-        void *addr = sp0_get(mid * STEP);
+        void *addr = sp_get(sp, mid * STEP);
 
         if (addr == 0) {
             hi = mid - 1;
             continue;
         }
-        if (sp0_free(addr, mid * STEP) != 0)
+        if (sp_free(sp, addr, mid * STEP) != 0)
             return -1;
         lo = mid;
     }
     return (long)lo * (STEP / 1024);
 }
 
-long m2_total_free_k(void)
+long m2_sptotal_k(unsigned sp)
 {
     void *blk[64];
     unsigned len[64];
     int n = 0, i;
     long total = 0, k = 0;
 
-    while (n < 64 && (k = m2_largest_free_k()) > 0) {
-        blk[n] = sp0_get((unsigned)k * 1024U);
+    while (n < 64 && (k = m2_splarge_k(sp)) > 0) {
+        blk[n] = sp_get(sp, (unsigned)k * 1024U);
         if (blk[n] == 0)
             break;
         len[n++] = (unsigned)k * 1024U;
@@ -135,9 +133,29 @@ long m2_total_free_k(void)
     if (k < 0)
         total = -1;
     for (i = 0; i < n; i++)
-        if (sp0_free(blk[i], len[i]) != 0)
+        if (sp_free(sp, blk[i], len[i]) != 0)
             total = -1;
     return total;
+}
+
+long m2_largest_free_k(void)
+{
+    return m2_splarge_k(0);
+}
+
+long m2_total_free_k(void)
+{
+    return m2_sptotal_k(0);
+}
+
+void *m2_getmain(unsigned sp, unsigned len)
+{
+    return sp_get(sp, len);
+}
+
+int m2_freemain(unsigned sp, void *addr, unsigned len)
+{
+    return sp_free(sp, addr, len);
 }
 
 int m2_wto_mode;
