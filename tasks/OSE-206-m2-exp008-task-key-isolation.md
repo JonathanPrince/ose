@@ -70,3 +70,13 @@ Reviewed `efe46c9..19cadf2` at the high tier. **Changes requested. Phase A's cen
 Independent review of the pinned source and rendered manual pages otherwise supports the reported result: ATTACH offers only PROP/ZERO; SYNCH and MODESET switch a PSW key; CHANGKEY and branch GETMAIN set storage keys; CIRB selects PP/SUPR; Figure 2.3 assigns key 8 to V=V users and 9–15 to V=R users; PGFIX does not guarantee a constant real mapping across an address-space swap; and pinned Hercules makes problem-state IPK/SPKA conditional on the cited control-register bits. The four manual hashes and both source-tree pins match the note. “Not found in the sources examined” and “not established” are preserved rather than absence claims. No ordinary-code key change was found, and no private escalation arose.
 
 Checks: full host suite 383 OK (16 skipped); `python scripts/check_repo.py` and `git diff --check efe46c9..19cadf2` returned 0. The first host-suite run inside the Windows sandbox was invalid because MSYS named-object creation, junctions and local clone/compiler subprocesses were denied; the outside-sandbox repeat is the reported result. No guest, lease, authorized program, mutation, merge or push.
+
+### Review r2 — 2026-12-07 (`review/OSE-206-r2`)
+
+Focused re-review of `c626be3..84f52ef` at the high tier. **VERIFIED: R206-1 and R206-2 are closed. Phase A is accepted; P8-1 remains not met in the sources examined and Phase B remains closed.**
+
+R206-1: the inventory now includes `ESTAE BRANCH=YES,KEY=SAVE|0-15` and accurately describes the pinned expansion: key 0 for the branch-entered service, followed by restoration of the saved key or setting the caller-specified key on return. The rendered manual's printed pp. 152-153/PDF 168-169 agrees. It is explicitly a supervisor-state current-PSW-key path, not a supported task-key assignment or `TCBPKF` change, and the alternative code-region design now lists it in the trusted switching audit surface.
+
+R206-2: visual inspection confirms the corrected pairs: ATTACH syntax printed p. 127/PDF 143, `KEY=` and `DISP=NO` explanations printed p. 128/PDF 144, and MODESET authorization printed p. 173/PDF 189. No other statement changed in meaning and no password value was introduced.
+
+Checks: `python scripts/check_repo.py` and `git diff --check c626be3..84f52ef` returned 0. The full host suite was not repeated because this focused range changes documents only; review r1 passed the identical code with 383 OK (16 skipped). No guest, lease, authorized program, mutation, merge or push.
