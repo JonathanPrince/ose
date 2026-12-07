@@ -1,5 +1,5 @@
 # OSE-206 — M2 experiment EXP-008: can storage keys 9–15 isolate tasks of one address space?
-Status: REVIEW (2026-12-07, coordinator: Phase A done; P8-1 not met, so Phase B is not run; review requested. READY since 2026-12-05: human approved EXP-008 in advance, including Phase B)
+Status: VERIFIED (2026-12-07: review r2 `cdf73b9` closed R206-1 and R206-2; Phase A done; P8-1 not met, so Phase B is not run; awaiting the human's merge. READY since 2026-12-05: human approved EXP-008 in advance, including Phase B)
 Milestone: M2
 Dependencies: OSE-008 (MERGED, design `docs/research/experiments/EXP-008-task-key-isolation.md`, VERIFIED r9)
 Owner: coordinator

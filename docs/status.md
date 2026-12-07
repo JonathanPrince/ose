@@ -92,7 +92,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | BACKLOG (design after OSE-201 results; code after review and human approval) | high, high review and human | — |
 | OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | BACKLOG (after OSE-203 design) | high, high review and human | — |
 | OSE-205 | M2 architecture ADR, storage budget, gate review | BACKLOG (after OSE-201..204) | high, high review and human (M2 gate) | — |
-| OSE-206 | M2 experiment EXP-008: task key isolation in one address space | REVIEW (2026-12-07; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
+| OSE-206 | M2 experiment EXP-008: task key isolation in one address space | VERIFIED (2026-12-07; review r2 `cdf73b9`, awaiting merge; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
 
 ## Decisions needed from the human
 Resolved for M2 (2026-12-05, human):
@@ -132,7 +132,7 @@ Resolved 2026-11-26:
 - **JSCBAUTH after an ABEND the shell does not catch** (OSE-101 acceptance 2a): it read 0 at READY in every run, but the mechanism that clears it is unidentified. Open lab risk.
 
 ## Next actions
-1. OSE-201 and OSE-202 merged 2026-12-07. OSE-206 (EXP-008) Phase A done 2026-12-07: P8-1 not met, so no Phase B and no guest run; awaiting review r1.
+1. OSE-201 and OSE-202 merged 2026-12-07. OSE-206 (EXP-008) Phase A done 2026-12-07: P8-1 not met, so no Phase B and no guest run; VERIFIED (review r2), awaiting the human's merge.
 2. With OSE-201's and OSE-202's results: OSE-203 phase 1 design note and Proposed ADR, for independent review and human approval.
 3. Then OSE-204 (bounded pipe) and OSE-205 (ADR, storage budget, M2 gate).
 4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
@@ -1077,3 +1077,4 @@ Reviewed `efe46c9..19cadf2` on `review/OSE-206-r1` at the high tier: **changes r
 ## OSE-206 Phase A review r2 — 2026-12-07
 
 Reviewed `c626be3..84f52ef` on `review/OSE-206-r2` at the high tier: **VERIFIED; R206-1 and R206-2 are closed.** The ESTAE branch-entry PSW-key path is accurately inventoried and included in the alternative design's audit surface without changing the P8-1 result. Rendered ATTACH, ESTAE and MODESET pages match all corrected printed/PDF locators. Phase A is accepted and Phase B remains closed. Repository/range checks pass; r1's identical-code host result (383 OK/16 skipped) retained. No guest, lease, authorized code, mutation, merge or push.
+- OSE-206 status VERIFIED (coordinator, 2026-12-07, after review r2 at `cdf73b9`); awaiting the human's merge.
