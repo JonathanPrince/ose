@@ -51,7 +51,7 @@ Merged to main after independent review (2026-11-26):
 
 | Spec M2 row part | Tasks | Evidence/state |
 |---|---|---|
-| Compare TCB and address-space experiments | 201, 202, 206, 205 | OSE-201 IMPLEMENTED (EXP-001/003/005/006, `docs/research/2026-12-05-m2-experiments-unprivileged.md`); designs EXP-001..008 in `docs/research/experiments/` (OSE-008); EXP-007 run (UD-5) |
+| Compare TCB and address-space experiments | 201, 202, 206, 205 | OSE-201 MERGED (EXP-001/003/005/006, `docs/research/2026-12-05-m2-experiments-unprivileged.md`); OSE-202 MERGED (EXP-002, EXP-004, `docs/research/2026-12-07-m2-experiments-start-and-recovery.md`); designs EXP-001..008 in `docs/research/experiments/` (OSE-008); EXP-007 run (UD-5) |
 | spawn/wait/exit | 203 | not started |
 | Two concurrent compiled programs transfer data through a bounded pipe | 204 | not started |
 | EOF/backpressure/ABEND cleanup | 202 (EXP-004), 204 | not started |
@@ -87,8 +87,8 @@ Merged to main after independent review (2026-11-26):
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | MERGED (2026-12-03, `6df521c`; r2 VERIFIED; human review done) | standard → independent review and human | coordinator |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | MERGED (`96c4ff3` 2026-12-04; VERIFIED r3 `c4c5052`; run `20261204T171447Z-930`) | standard → high and human (M1 gate) | coordinator |
-| OSE-201 | M2 experiments without authorized code: EXP-001, 003, 005, 006 | VERIFIED (2026-12-05; review r4 `e6fe6f4`, awaiting merge; rework r3 for review r3; run `20261205T135938Z-332`; EXP-001 invalid by its storage rule) | standard → high, high independent review | coordinator |
-| OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | REVIEW (2026-12-07; runs of record accepted; findings note `docs/research/2026-12-07-m2-experiments-start-and-recovery.md`; final review requested) | high, high review and human | coordinator |
+| OSE-201 | M2 experiments without authorized code: EXP-001, 003, 005, 006 | MERGED (2026-12-07 as `30abf48`; review r4 `e6fe6f4`; rework r3 for review r3; run `20261205T135938Z-332`; EXP-001 invalid by its storage rule) | standard → high, high independent review | coordinator |
+| OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | MERGED (2026-12-07 as `d268027`; review r9 `b7a0c53`; EXP-002 invalid by its rule, EXP-004 pass as calibrated, step 5 CSA finding; findings note `docs/research/2026-12-07-m2-experiments-start-and-recovery.md`) | high, high review and human | coordinator |
 | OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | BACKLOG (design after OSE-201 results; code after review and human approval) | high, high review and human | — |
 | OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | BACKLOG (after OSE-203 design) | high, high review and human | — |
 | OSE-205 | M2 architecture ADR, storage budget, gate review | BACKLOG (after OSE-201..204) | high, high review and human (M2 gate) | — |
@@ -132,11 +132,10 @@ Resolved 2026-11-26:
 - **JSCBAUTH after an ABEND the shell does not catch** (OSE-101 acceptance 2a): it read 0 at READY in every run, but the mechanism that clears it is unidentified. Open lab risk.
 
 ## Next actions
-1. M2: claim OSE-201 (READY) and run EXP-001, 003, 005 and 006 on leased disposable guests.
-2. OSE-202 and OSE-206 are READY (approved by the human 2026-12-05); they follow OSE-201 on the guest.
-3. After OSE-201's EXP-001/003 results: OSE-203 phase 1 design note and Proposed ADR, for independent review and human approval.
-4. Then OSE-204 (bounded pipe) and OSE-205 (ADR, storage budget, M2 gate).
-5. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
+1. OSE-201 and OSE-202 merged 2026-12-07. OSE-206 (EXP-008) is READY (approved by the human 2026-12-05) and is next on the guest.
+2. With OSE-201's and OSE-202's results: OSE-203 phase 1 design note and Proposed ADR, for independent review and human approval.
+3. Then OSE-204 (bounded pipe) and OSE-205 (ADR, storage budget, M2 gate).
+4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
 
 ## Review log
 Entries written by the independent reviewer, kept verbatim. The round-2 OSE-013 entry ("not VERIFIED; awaiting check") was superseded by the round-3 entry below.
@@ -1064,3 +1063,4 @@ Reviewed `9aa291e..fa84857` on `review/OSE-202-r8` at the high tier: **changes r
 
 Reviewed `ad9c086..976300a` on `review/OSE-202-r9` at the high tier: **VERIFIED; R202-10 and R202-11 are closed.** Measurements, inspection points and inferences are now distinct; the CSA conclusion is limited to one allocation/cancel/run and 60 seconds, with longer retention and cleanup mechanisms unmeasured. README, design Run line and acceptance wording agree. cc370/libc370/maclib370 pins match the lock. Focused 19/4/2 tests and repository/range checks pass; no code, evidence, guest, mutation, lease, merge or push.
 - OSE-202 status VERIFIED (coordinator, 2026-12-07, after review r9 at `b7a0c53`); awaiting the human's merge.
+- Board (coordinator, 2026-12-07): OSE-201 merged to main as `30abf48` and OSE-202 as `d268027`, on the human's instruction; main pushed.

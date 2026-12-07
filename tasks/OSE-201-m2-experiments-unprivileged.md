@@ -1,5 +1,5 @@
 # OSE-201 — M2 experiments without authorized code or system changes: EXP-001, EXP-003, EXP-005, EXP-006
-Status: VERIFIED (2026-12-05: review r4 `e6fe6f4` on `review/OSE-201-r4`, R201-5 closed, no new findings; awaiting the human's merge. Rework r3 for review r3 `911355e`, after reworks r2 and r1 for review r1 `496473b`; run of record `20261205T135938Z-332`, unchanged; claimed by the coordinator; opened after M1 closed; first M2 card)
+Status: MERGED (2026-12-07: merged to main as `30abf48` by the human's instruction; review r4 `e6fe6f4` on `review/OSE-201-r4`, R201-5 closed, no new findings. Rework r3 for review r3 `911355e`, after reworks r2 and r1 for review r1 `496473b`; run of record `20261205T135938Z-332`, unchanged; claimed by the coordinator; opened after M1 closed; first M2 card)
 Milestone: M2
 Dependencies: OSE-008 (MERGED, designs), M1 (closed 2026-12-05)
 Owner: coordinator (Claude Opus 5.5)

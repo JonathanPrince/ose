@@ -1,5 +1,5 @@
 # OSE-202 — M2 experiments that change the system or end an address space: EXP-002 and EXP-004
-Status: VERIFIED (2026-12-07; final review r9 at `b7a0c53` closed R202-10 and R202-11; awaiting the human's merge. Runs of record: EXP-002 `20261205T170557Z-556` (G3, review r5), EXP-004 ten cases `20261206T224507Z-1999` (review r7), step 5 `20261206T193429Z-642` (run by the human). Gates: G1 `436ed65` (r6), G2 `3339aaf` (r2), G3 `0854414` (r5). Findings note `docs/research/2026-12-07-m2-experiments-start-and-recovery.md`)
+Status: MERGED (2026-12-07: merged to main as `d268027` by the human's instruction; final review r9 at `b7a0c53` closed R202-10 and R202-11. Runs of record: EXP-002 `20261205T170557Z-556` (G3, review r5), EXP-004 ten cases `20261206T224507Z-1999` (review r7), step 5 `20261206T193429Z-642` (run by the human). Gates: G1 `436ed65` (r6), G2 `3339aaf` (r2), G3 `0854414` (r5). Findings note `docs/research/2026-12-07-m2-experiments-start-and-recovery.md`)
 Milestone: M2
 Dependencies: OSE-008 (MERGED, designs); OSE-201 (shares harness and the storage probe; may run in parallel once its probe is reviewed)
 Owner: coordinator (Claude Opus 5.5)
