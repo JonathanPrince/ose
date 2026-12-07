@@ -55,3 +55,14 @@ Full evaluation (authorized code): R0 OSE and pinned platform (the MODESET/LRA/I
 - Usage/cost if available: not recorded (`tasks/usage.jsonl` attempt 1).
 
 ## Independent review and gate result
+
+### Review r1 — 2026-12-07 (`review/OSE-206-r1`)
+
+Reviewed `efe46c9..19cadf2` at the high tier. **Changes requested. Phase A's central result is supported and Phase B remains correctly closed, but acceptance test 1's source inventory and citations need correction.**
+
+- **R206-1 (P3), `docs/research/2026-12-07-exp008-task-key-isolation.md:25-34`: the table presented as every key-related interface found omits pinned `ESTAE BRANCH=YES,KEY=`.** `maclib370/maclib/ESTAE.macro:332-347` issues `IPK`/`SPKA`: `KEY=SAVE` switches to key 0 for branch entry and restores the saved PSW key, while `KEY=0..15` switches to key 0 for entry and then sets the specified PSW key on return. GC28-0628-3 printed pp. 152-153 documents the same restricted branch-entry interface. It changes the current PSW key, not `TCBPKF`, so it does not overturn P8-1 or open Phase B; add it to the inventory and include it in the PSW-key-per-code-region audit discussion. The source-list claim that every SPKA/IPK member was examined otherwise makes this omission contradictory.
+- **R206-2 (P3), `docs/research/2026-12-07-exp008-task-key-isolation.md:27,29`: two IBM page locators do not pair the printed and PDF pages shown.** ATTACH's syntax is printed p. 127 on PDF page 143 and its `KEY=` explanation continues on printed p. 128/PDF 144, not “p. 127 [144]”. MODESET's inline/SVC authorization text is printed p. 173 on PDF page 189, not “p. 171 [189]” (printed p. 171/PDF 187 is GETMAIN list form). Correct the locators; the cited substance itself is accurate.
+
+Independent review of the pinned source and rendered manual pages otherwise supports the reported result: ATTACH offers only PROP/ZERO; SYNCH and MODESET switch a PSW key; CHANGKEY and branch GETMAIN set storage keys; CIRB selects PP/SUPR; Figure 2.3 assigns key 8 to V=V users and 9–15 to V=R users; PGFIX does not guarantee a constant real mapping across an address-space swap; and pinned Hercules makes problem-state IPK/SPKA conditional on the cited control-register bits. The four manual hashes and both source-tree pins match the note. “Not found in the sources examined” and “not established” are preserved rather than absence claims. No ordinary-code key change was found, and no private escalation arose.
+
+Checks: full host suite 383 OK (16 skipped); `python scripts/check_repo.py` and `git diff --check efe46c9..19cadf2` returned 0. The first host-suite run inside the Windows sandbox was invalid because MSYS named-object creation, junctions and local clone/compiler subprocesses were denied; the outside-sandbox repeat is the reported result. No guest, lease, authorized program, mutation, merge or push.

@@ -1068,3 +1068,7 @@ Reviewed `ad9c086..976300a` on `review/OSE-202-r9` at the high tier: **VERIFIED;
 ## OSE-206 Phase A — 2026-12-07
 
 Coordinator, documents and source only (no guest, no code). EXP-008 P8-1 not met in the sources examined (maclib370 `e85286a7`, Hercules `ee86c4de`, IBM GC28-0628-3, GC28-0683-3, GC28-0984-1, GC28-0692-4): no supported interface gives a V=V task a key 9-15 before first dispatch. Phase B not run; PM-A stays single-user; U-8 recorded as "no supported mechanism found in the sources examined". Note `docs/research/2026-12-07-exp008-task-key-isolation.md`; review r1 requested.
+
+## OSE-206 Phase A review r1 — 2026-12-07
+
+Reviewed `efe46c9..19cadf2` on `review/OSE-206-r1` at the high tier: **changes requested; Phase A's no-go result is supported and Phase B remains closed.** R206-1/P3: the claimed complete key-interface inventory omits `ESTAE BRANCH=YES,KEY=`, another documented PSW-key switch that does not alter `TCBPKF`. R206-2/P3: ATTACH and MODESET printed/PDF page pairs are inaccurate, though their substance is correct. Pins, manual hashes and remaining claims check out; no unauthorized key-change route found. Full host 383 OK/16 skipped outside the sandbox after an invalid restricted run; repository/range checks pass. No guest, lease, authorized code, mutation, merge or push.
