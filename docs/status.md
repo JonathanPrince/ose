@@ -1063,3 +1063,4 @@ Reviewed `9aa291e..fa84857` on `review/OSE-202-r8` at the high tier: **changes r
 ## OSE-202 focused review r9 — 2026-12-07
 
 Reviewed `ad9c086..976300a` on `review/OSE-202-r9` at the high tier: **VERIFIED; R202-10 and R202-11 are closed.** Measurements, inspection points and inferences are now distinct; the CSA conclusion is limited to one allocation/cancel/run and 60 seconds, with longer retention and cleanup mechanisms unmeasured. README, design Run line and acceptance wording agree. cc370/libc370/maclib370 pins match the lock. Focused 19/4/2 tests and repository/range checks pass; no code, evidence, guest, mutation, lease, merge or push.
+- OSE-202 status VERIFIED (coordinator, 2026-12-07, after review r9 at `b7a0c53`); awaiting the human's merge.
