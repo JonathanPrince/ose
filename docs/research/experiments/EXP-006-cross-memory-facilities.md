@@ -1,5 +1,7 @@
 # EXP-006 — What the guest reports about cross-memory facilities
 
+Run: OSE-201, `docs/research/2026-12-05-m2-experiments-unprivileged.md` (run `20261205T135938Z-332`): none found in the inspected structures; the facility table lists the ASN-and-LX-Reuse Facility, not enabled (review R201-2).
+
 Resolves: execution-model audit U-6 (X-1: cross-memory services absent from the macros). Platform: MVS/CE guest, disposable image, lease held. Authorized code: none. **No dual-address-space instruction is issued.**
 
 ## Sketch

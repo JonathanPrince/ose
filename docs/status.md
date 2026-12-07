@@ -51,7 +51,7 @@ Merged to main after independent review (2026-11-26):
 
 | Spec M2 row part | Tasks | Evidence/state |
 |---|---|---|
-| Compare TCB and address-space experiments | 201, 202, 206, 205 | not started; designs EXP-001..008 in `docs/research/experiments/` (OSE-008); EXP-007 run (UD-5) |
+| Compare TCB and address-space experiments | 201, 202, 206, 205 | OSE-201 IMPLEMENTED (EXP-001/003/005/006, `docs/research/2026-12-05-m2-experiments-unprivileged.md`); designs EXP-001..008 in `docs/research/experiments/` (OSE-008); EXP-007 run (UD-5) |
 | spawn/wait/exit | 203 | not started |
 | Two concurrent compiled programs transfer data through a bounded pipe | 204 | not started |
 | EOF/backpressure/ABEND cleanup | 202 (EXP-004), 204 | not started |
@@ -87,7 +87,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-103 | External commands: path-to-module registry and LOAD (single-user lab) | MERGED (2026-12-02, `916fdcf`; r3 VERIFIED; human cleared it to merge) | standard → high and human | coordinator |
 | OSE-104 | Basic commands: echo, pwd, cd, ls, cat, cp, mkdir, rm (single-user lab) | MERGED (2026-12-03, `6df521c`; r2 VERIFIED; human review done) | standard → independent review and human | coordinator |
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | MERGED (`96c4ff3` 2026-12-04; VERIFIED r3 `c4c5052`; run `20261204T171447Z-930`) | standard → high and human (M1 gate) | coordinator |
-| OSE-201 | M2 experiments without authorized code: EXP-001, 003, 005, 006 | READY (2026-12-05) | standard → high, high independent review | — |
+| OSE-201 | M2 experiments without authorized code: EXP-001, 003, 005, 006 | VERIFIED (2026-12-05; review r4 `e6fe6f4`, awaiting merge; rework r3 for review r3; run `20261205T135938Z-332`; EXP-001 invalid by its storage rule) | standard → high, high independent review | coordinator |
 | OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | READY (2026-12-05; A1/A3 approved by the human) | high, high review and human | — |
 | OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | BACKLOG (design after OSE-201 results; code after review and human approval) | high, high review and human | — |
 | OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | BACKLOG (after OSE-203 design) | high, high review and human | — |
@@ -996,3 +996,22 @@ Reviewed `cc43a50..a51ce1c` on `review/OSE-021-r3`: **VERIFIED; R21-3 and R21-4 
 
 On the human's request after M1 closed, M2 (spec §5) was split into five cards: OSE-201 (READY: EXP-001, 003, 005, 006; no authorized code or system change), OSE-202 (EXP-002 and EXP-004; needs approvals A1 and A3), OSE-203 (spawn/wait/exit on PM-C; design first, code after review and human approval), OSE-204 (bounded pipe with EOF, backpressure and ABEND cleanup) and OSE-205 (architecture ADR, measured storage budget, M2 gate). EXP-008 has no card until the human decides it is wanted. An M2 gate table was added, and "Next actions" was replaced; its previous items (OSE-009, OSE-014, M0a/M0b) were all done.
 - Later the same day the human approved OSE-202 A1 and A3 and EXP-008 (including its authorized Phase B helper) in advance, with no second approval needed; OSE-202 is READY and EXP-008 got card OSE-206 (READY). Independent review before any authorized helper runs still applies.
+
+## OSE-201 independent review r1 — 2026-12-05
+
+Reviewed `f1e9035..e623247` on `review/OSE-201-r1` at the high tier: **changes requested**. R201-1/P2: the analysis and driver fail open on incomplete EXP-005/EXP-003 records and nonzero experiment RCs, so a run can succeed without establishing its reported outcomes. R201-2/P2: EXP-006 misses the saved table's disabled `ASN-and-LX-Reuse Facility` entry and would also miss an active one; parse status and terminology, and correct the overstatement that no such facility is named. R201-3/P3: pinned `ASXBUSER` is CL7, not eight bytes. The saved run itself has RC 0000 jobs, complete records, clean shutdown and matching hashes; redaction replay is 0/0 for the two used passwords. Host suite 345 OK (16 skipped), repository and range checks passed. No guest repeat, mutation, lease, merge or push.
+- Rework r1 (coordinator): R201-1 the M2 analysis fails closed (incomplete records and nonzero RCs are never an outcome or a passing run); R201-2 the facility table is parsed by status and cross-memory names, the inactive ASN-and-LX-Reuse row is documented; R201-3 `ASXBUSER` CL7. Replayed on the run of record: outcomes unchanged. Host suite 351 OK (16 skipped). Awaiting focused re-review.
+
+## OSE-201 focused review r2 — 2026-12-05
+
+Reviewed `496473b..8ea0ca8` on `review/OSE-201-r2` at the high tier: **changes requested**. R201-2 and R201-3 are closed. R201-4/P2 keeps R201-1 open: present-but-corrupt EXP-003/005 fields, missing EXP-001 measurement families and a one-row truncated facility table still pass the new completeness/acceptance oracle and can become settled outcomes. The saved complete evidence itself replays unchanged. The unchanged OSE-201 subpool-0 GETMAIN/FREEMAIN probe is accepted for its stated scope against pinned libc370 and the reviewed OSEJSCB implementation; OSE-202's generalized any-subpool extension and EXP-004 consumer are outside this range, and the CSA helper remains unreviewed. Focused 16/16 and full host 351/351 pass (16 full-suite skips); repository/range checks pass. No guest/EXP-004 run, mutation, lease, merge or push.
+- Rework r2 (coordinator): R201-4 every outcome-bearing field validated (form, range, single records), EXP-001's whole series for both stack sizes required, the facility table accepted only when framed by its closing legend (truncation is incomplete); rows deleted inside an intact frame remain undetectable without a pinned facility list. Replayed on the run of record: outcomes unchanged, all four accepted. Focused 22 OK; host 341 passed, 16 skipped. Awaiting focused re-review.
+
+## OSE-201 focused review r3 — 2026-12-05
+
+Reviewed `cfdfcf7..6075b33` on `review/OSE-201-r3` at the high tier: **changes requested**. The cited R201-4 corrupt/missing/truncated cases are closed and the complete saved evidence replays unchanged. R201-5/P2 remains in H-3b: the oracle does not require B to perform the read/write, A1 to perform readback, equal read/write addresses, zero A markers after overwrite, or END `cc` consistency with `sys`/`user`; independent altered evidence still returns complete, accepted and confirmed. The previously accepted OSE-201 subpool-0 probe remains accepted; OSE-202's extension/consumer and the CSA helper remain outside scope. Focused 22/22 and full host 357/357 pass (16 full-suite skips); repository/range checks pass. No guest/EXP-004 run, mutation, lease, merge or push.
+- Rework r3 (coordinator): R201-5 EXP-003 H-3b bound to its actors (BLOCK/READBACK A1, CROSSREAD/CROSSWRITE B), one block address, a decisive readback; END `cc` must agree with `sys`/`user`. Replay unchanged, all four accepted. Focused 23 OK; host 358 OK (16 skipped). Awaiting focused re-review.
+
+## OSE-201 focused review r4 — 2026-12-05
+
+Reviewed `911355e..1c09db0` on `review/OSE-201-r4` at the high tier: **VERIFIED; R201-5 closed.** The analyzer now binds H-3b to the exact A1/B actors, one reported block, a decisive marker transition, and internally consistent END completion fields. All six independent altered-evidence cases fail closed; the saved run replays unchanged with all four experiments accepted. The previously accepted OSE-201 subpool-0 probe remains accepted; OSE-202's generalized extension/consumer and the authorized CSA helper remain outside scope. Focused 23/23 and full host 358/358 pass (16 full-suite skips); repository/range checks pass. No guest/EXP-004 run, mutation, lease, merge or push.

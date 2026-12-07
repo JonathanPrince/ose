@@ -1,5 +1,7 @@
 # EXP-005 — ACEE location and key; ASXBPSWD
 
+Run: OSE-201, `docs/research/2026-12-05-m2-experiments-unprivileged.md` (run `20261205T135938Z-332`): ACEE hypothesis confirmed in batch and TSO; `ASXBPSWD` readable, count 0 (no exposure).
+
 Resolves: execution-model audit U-5, X-7; repeats OSE-007 E-1 with one addition. Platform: MVS/CE guest, disposable image, lease held. Identity: ordinary user MVSCE02, in TSO (CALL) and in batch (`USER=` on the job card). Authorized code: none.
 
 ## Sketch
