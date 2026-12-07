@@ -89,7 +89,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | MERGED (`96c4ff3` 2026-12-04; VERIFIED r3 `c4c5052`; run `20261204T171447Z-930`) | standard → high and human (M1 gate) | coordinator |
 | OSE-201 | M2 experiments without authorized code: EXP-001, 003, 005, 006 | MERGED (2026-12-07 as `30abf48`; review r4 `e6fe6f4`; rework r3 for review r3; run `20261205T135938Z-332`; EXP-001 invalid by its storage rule) | standard → high, high independent review | coordinator |
 | OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | MERGED (2026-12-07 as `d268027`; review r9 `b7a0c53`; EXP-002 invalid by its rule, EXP-004 pass as calibrated, step 5 CSA finding; findings note `docs/research/2026-12-07-m2-experiments-start-and-recovery.md`) | high, high review and human | coordinator |
-| OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | BACKLOG (design after OSE-201 results; code after review and human approval) | high, high review and human | — |
+| OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | REVIEW (2026-12-07; phase 1: design note `docs/research/2026-12-07-process-prototype-design.md`, ADR 0013 Proposed; review r1 requested, then the human's phase 2 decision) | high, high review and human | coordinator |
 | OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | BACKLOG (after OSE-203 design) | high, high review and human | — |
 | OSE-205 | M2 architecture ADR, storage budget, gate review | BACKLOG (after OSE-201..204) | high, high review and human (M2 gate) | — |
 | OSE-206 | M2 experiment EXP-008: task key isolation in one address space | MERGED (2026-12-07 as `ab462ad`; review r2 `cdf73b9`; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
@@ -133,7 +133,7 @@ Resolved 2026-11-26:
 
 ## Next actions
 1. OSE-201 and OSE-202 merged 2026-12-07. OSE-206 (EXP-008) Phase A done 2026-12-07: P8-1 not met, so no Phase B and no guest run; merged as `ab462ad`. OSE-203 claimed next.
-2. With OSE-201's and OSE-202's results: OSE-203 phase 1 design note and Proposed ADR, for independent review and human approval.
+2. OSE-203 phase 1 (design note and Proposed ADR 0013) written 2026-12-07: independent review r1, then the human decides the authorization rule and phase 2.
 3. Then OSE-204 (bounded pipe) and OSE-205 (ADR, storage budget, M2 gate).
 4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
 
@@ -1079,3 +1079,13 @@ Reviewed `efe46c9..19cadf2` on `review/OSE-206-r1` at the high tier: **changes r
 Reviewed `c626be3..84f52ef` on `review/OSE-206-r2` at the high tier: **VERIFIED; R206-1 and R206-2 are closed.** The ESTAE branch-entry PSW-key path is accurately inventoried and included in the alternative design's audit surface without changing the P8-1 result. Rendered ATTACH, ESTAE and MODESET pages match all corrected printed/PDF locators. Phase A is accepted and Phase B remains closed. Repository/range checks pass; r1's identical-code host result (383 OK/16 skipped) retained. No guest, lease, authorized code, mutation, merge or push.
 - OSE-206 status VERIFIED (coordinator, 2026-12-07, after review r2 at `cdf73b9`); awaiting the human's merge.
 - Board (coordinator, 2026-12-07): OSE-206 merged to main as `ab462ad` on the human's instruction; main pushed. OSE-203 next.
+
+## OSE-203 phase 1 — 2026-12-07
+
+Coordinator, documents only. Design note `docs/research/2026-12-07-process-prototype-design.md` and ADR 0013 (Proposed).
+- **Processes:** subtasks that run the OSE-103-verified copy through libc370's in-storage `CTHREAD` driver; ATTACH `DE=` rejected, because the copy is chosen under the child, after the ATTACH returns.
+- **Authorization rule for the human:** no SVC 244 window while any child is unreaped, because APF is per job step.
+- **Orphans:** ended (S13E) and reaped before the shell leaves.
+- **Abnormal-end residue:** counted, and spawn is refused when free storage is low.
+
+Review r1 requested.
