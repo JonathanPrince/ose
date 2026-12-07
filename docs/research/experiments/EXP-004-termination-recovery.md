@@ -1,6 +1,6 @@
 # EXP-004 — Resource recovery on exit, ABEND, DETACH and memory termination
 
-Run: OSE-202, `docs/research/2026-12-07-m2-experiments-start-and-recovery.md` (ten-case run `20261206T224507Z-1999`): **pass** as calibrated below: subpool 1, ENQ, DCB and grandchild released in ends 1–5; codes A03, user 1, 0C4, 13E, 000. Findings: the child's subpool 0 block stays with the driver; the C runtime's subpool 0 storage is left after an abnormal end (24–280 KiB); step 5 (run `20261206T193429Z-642`): CSA not freed by the cancel.
+Run: OSE-202, `docs/research/2026-12-07-m2-experiments-start-and-recovery.md` (ten-case run `20261206T224507Z-1999`): **pass** as calibrated below: subpool 1, ENQ, DCB and grandchild released in ends 1–5; codes A03, user 1, 0C4, 13E, 000. Findings: the child's subpool 0 block stays with the driver; after an abnormal end 24–280 KiB more of subpool 0 is short when the driver inspects (C runtime storage by inference, not measured); step 5 (run `20261206T193429Z-642`): the helper's 4096 bytes of CSA still missing after the cancel and 60 s later.
 
 Resolves: execution-model audit U-4 (all process models; spec §3.1 "reclaim resources on normal exit, ABEND, disconnect and restart"). Platform: MVS/CE guest, disposable image, lease held. Identity: one ordinary user, except step 5.
 
