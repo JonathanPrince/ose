@@ -1,5 +1,5 @@
 # OSE-203 — M2 process prototype: spawn, wait and exit in the single-user lab (PM-C)
-Status: REVIEW (2026-12-07, coordinator: phase 1 design note and Proposed ADR 0013 written; independent review r1 requested, then the human's phase 2 decision. Was BACKLOG 2026-12-05)
+Status: REVIEW (2026-12-07, coordinator: phase 1 design note and Proposed ADR 0013 written; review r2 changes requested and escalated; the human chose rework r2 on 2026-12-08; review r3 requested, then the human's phase 2 decision. Was BACKLOG 2026-12-05)
 Milestone: M2
 Dependencies: OSE-201 (EXP-001, EXP-003 results); OSE-202 (EXP-004 results, before the cleanup part of phase 2); OSE-101..105 (MERGED: OMVS, libose, registry, external commands)
 Owner: coordinator
@@ -65,10 +65,16 @@ Phase 2 (defined in detail by the reviewed design; at least):
 - Two failed reviews on the same phase: escalate to the human.
 
 ## Handoff
+- **Rework r2 (2026-12-08, coordinator; review request r3).** After review r2's escalation the human chose, on 2026-12-08, to continue with rework r2 under the coordinator's proposed rules (RC 4 only; collision check the sole gate; explicit `envp`/`cwd` copied with `cwd` winning). Range `a2d1055..` this commit: documents only.
+  - **R203-6:** IDENTIFY printed p. 151 is cited as PDF [169] in the design note, ADR 0013 and the r1 handoff below.
+  - **R203-7:** only IDENTIFY RC 4 passes. RC 0, 8, X'14' or anything else, or any CDE mismatch, refuses with `EACCES` and latches spawn closed for the shell session. Summary, algorithm (§1 steps 1–4), ADR 0013, `_status` text and the tests (collision, positive, address, latch; host decision table for RC 0/4/8/X'14') now agree.
+  - **R203-8:** the "second line" claim is removed. The note now states why a foreign driver cannot be stopped after the ATTACH (`CTHDTASK` carries the function and arguments, `thread.h:81-94`, `@@ctcrtx.c:46-52, 92-99`). H-C4 is a diagnostic only; the pre-ATTACH check is the sole gate and its tests fail closed.
+  - **R203-9:** `ose_spawn` serializes the caller's `envp` and `cwd` with a new pure-C `ose_envblk_build` (same OSE-104 layout). Rules: split at the first `=`; names as `sh_env_valid`; values ≤ 200; missing `=` or duplicate name `EINVAL`; > 64 variables or > 8192 bytes `E2BIG`; `cwd` absolute, ≤ 200, always replaces `PWD` in place or is appended; null `envp` is empty, null `cwd` adds nothing. All inputs are validated before any side effect. The shell builds `envp` from its table; `sh_env_block` is not used for children. Host tests listed; the guest test passes literal `envp`/`cwd` arrays through `ose_spawn` for two concurrent children.
+  - Checks: `python scripts/check_repo.py` and `git diff --check` (results in the commit's status entry). No code; host suite not rerun (documents only).
 - **Rework r1 (2026-12-07, coordinator; review request r2).** Range `31914c4..` this commit: documents only.
   - **R203-1 (CTHREAD binding):**
     - New pre-ATTACH check (§1): the shell's own `IDENTIFY EP=CTHREAD,ENTRY=V(CTHREAD)` must return 4, and the job pack queues must hold exactly one `CTHREAD` CDE, minor, with `CDENTPT` = `V(CTHREAD)` and its major CDE being the shell's module. Otherwise spawn is refused with `EACCES` and nothing is attached.
-    - Sources: GC28-0683-3 p. 24 [36] (JPA searched first for `EP=` without a DCB, available to every task of the job step); pp. 151-152 [168, 170] (IDENTIFY makes the entry reentrant; RC 4, 8 and X'14'); `@@crt0.asm:171-186` (RC ignored).
+    - Sources: GC28-0683-3 p. 24 [36] (JPA searched first for `EP=` without a DCB, available to every task of the job step); pp. 151-152 [169-170] (IDENTIFY makes the entry reentrant; RC 4, 8 and X'14'); `@@crt0.asm:171-186` (RC ignored).
     - The thread function also compares its driver's entry address with `V(CTHREAD)` (H-C4), and `epa` lives only in the shell's slot.
     - H-C3 and H-C4 are hypotheses, and **the collision test is a phase 2 gate**: failure applies the escalation trigger. The overclaims ("binding is not in question", "fetches nothing") are removed; the register row is now "selected, on condition".
   - **R203-2 (status channel):** a per-slot request object (`rc` from `__call`, `try_rc`, `done`), as M1's `CALLREQ`. The thread function always returns 0, so a nonzero ECB code means the task itself ended abnormally (it wins, e.g. SA03 after a normal return with grandchildren). Otherwise the result comes from the request object. Guest tests for exit 0 and 7, U0042, S0C4, `try()` failure, an ABEND outside `try()`, and S13E.

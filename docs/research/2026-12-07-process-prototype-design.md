@@ -11,8 +11,8 @@
 1. **Creation** (documented, with hypotheses gated in phase 2):
    - The shell verifies and loads the module exactly as OSE-103 does today, with `LOAD DE=,DCB=` and the CDE check.
    - It then runs that verified entry point on a **new subtask**, through libc370's thread driver: `cthread_create_ex` attaches `CTHREAD` by name, and the thread function calls the loaded entry point.
-   - **Before every ATTACH** the shell proves that the name `CTHREAD` resolves to its own driver (review R203-1, §1). Its own `IDENTIFY` must return 4 ("entry name and address already exist"), and the job pack queue must hold exactly one `CTHREAD` CDE: a minor entry of the shell's module at the driver's address. Otherwise spawn is refused.
-   - The module's entry point is known only to the shell's thread function, so no other driver can call the verified copy.
+   - **Before every ATTACH** the shell proves that the name `CTHREAD` resolves to its own driver (review R203-1, §1). Its own `IDENTIFY` must return 4 ("entry name and address already exist"), and the job pack queue must hold exactly one `CTHREAD` CDE: a minor entry of the shell's module at the driver's address. Any other result, **RC 0 included**, refuses the spawn and closes spawn for the rest of the shell session (R203-7).
+   - This check is the **only** binding gate (R203-8). A foreign driver would receive the thread function's address and arguments from `cthread_create_ex`, so nothing after the ATTACH can stop it.
 2. **Authorization** (documented; **the decision for the human**): APF authorization belongs to the job step. While JSCBAUTH is set, **every** task of the TSO session is authorized, including a child running at the same time. The prototype's rule: **the shell opens no SVC 244 window while any child has not been reaped**. File built-ins are refused while a child is alive, and `exit` ends or waits for children before the UFSD session is closed. A child can still set JSCBAUTH itself, because the lab user holds the SVC 244 grant (ADR 0009 decision 2). The shell detects that at its existing checkpoints and ends fatally, as M1 does.
 3. **Interface:**
    - `spawn(path, argv, envp, cwd, fds)` returns a pid, and `waitpid(pid, &status, WNOHANG)` reaps it. The child ends by its own `exit`, `_exit` or return from `main`.
@@ -49,16 +49,24 @@ The guest test `_swap` showed that LOAD DE= fetches what the entry points at (OS
 - **How ATTACH `EP=` resolves the name** (documented):
   - Without a DCB, "the job pack area is searched for an available copy" first, then the task libraries, the step or job library, the LPA and the link library (GC28-0683-3 p. 24 [36], Figure 17).
   - Modules in the job pack area "are available to any task in your job step" (p. 24 [36]).
-  - IDENTIFY "assigns the identified entry point as reentrant", so an identified entry is always a usable copy (p. 151 [168]).
+  - IDENTIFY "assigns the identified entry point as reentrant", so an identified entry is always a usable copy (p. 151 [169]).
   - IDENTIFY returns **0** when it added the entry, **4** when the "entry name and address already exist", **8** when the name duplicates a module already in storage, and **X'14'** when the same name was identified with a different address. In the last three cases nothing is added (p. 152 [170]).
 - **So the binding is only as good as the job pack area at ATTACH time** (review R203-1). If a CDE named `CTHREAD` existed before the shell's `IDENTIFY`, for example a module of that name LOADed earlier in the TSO session, `@@CRT0` got RC 8 and said nothing, and `ATTACH EP=CTHREAD` would run that copy. **Pre-ATTACH binding check** (new; run on the shell's task before every `cthread_create_ex`; any failure refuses the spawn with `EACCES`, "thread driver not bound", and nothing is attached):
-  1. `IDENTIFY EP=CTHREAD,ENTRY=` the shell's own `V(CTHREAD)` (`maclib370 maclib/IDENTIFY.macro:3-18`, SVC 41) must return **4**, meaning this name with this address is already identified. 0 means the earlier identify had failed but this one succeeded: accepted, with a warning in `_status`. 8 or X'14' means another copy owns the name: refused.
+  1. `IDENTIFY EP=CTHREAD,ENTRY=` the shell's own `V(CTHREAD)` (`maclib370 maclib/IDENTIFY.macro:3-18`, SVC 41) must return **4**, meaning this name with this address is already identified. **Every other code refuses** (R203-7):
+     - 8 or X'14': another copy owns the name.
+     - **0**: the name was not in the job pack area, so `@@CRT0`'s own IDENTIFY did not hold, and the job pack area changed in a way the design does not explain. This IDENTIFY did add the shell's entry, so a later check would return 4 and pass. RC 0 is therefore refused like the others, and the CDE walk (step 2) is not used to rescue it.
+     - Anything else (an ABEND of SVC 41 is caught by the shell's recovery as today): refused.
   2. Walk the shell's and the job step task's job pack queues, as `ext_jpa_find` does (`omvsexec.c:98-135`), with the CDE fields of `libc370 include/ibm/mvs/ihacde.h:16-55`. There must be **exactly one** CDE named `CTHREAD`. It must be **minor** (`CDMIN`); its `CDENTPT` must equal `V(CTHREAD)`; and its major CDE (`CDXLMJP`) must be the shell's own module (name OMVS or OMVST, `CDJPA`).
+  3. **Latch.** The first failure of step 1 or 2 sets a session flag. Every later spawn is refused with the same `EACCES` without repeating the check, until OMVS ends. `_status` shows "thread driver not bound" with the IDENTIFY code, or "CDE check" and the failing field. A refused spawn has already done nothing: steps 1–2 run before OSE-103 steps 1–4 and before any slot storage is taken.
+  4. The decision (IDENTIFY code and the parsed CDE fields in, pass or refuse out) is a pure C function, host-tested for RC 0, 4, 8, X'14' and each CDE condition.
 - **Why a later change cannot slip in** (hypothesis H-C3): once the shell's minor CDE exists, a later `LOAD`, `LINK` or `ATTACH` of `CTHREAD` by any task of the job step finds it first in the job pack area. A later `IDENTIFY` of the name with another address returns X'14' and adds nothing (documented above). What remains is a task deleting or changing the CDE between the check and the ATTACH. Children can write the shell's storage anyway (EXP-003 H-3b), so in this lab that is not a boundary. **Phase 2 gate tests:**
   - **collision:** a test-only module named `CTHREAD` is put into the session's job pack area before OMVS starts (LOADed by a CALLed test program that stays loaded, or by the test build's `_preload`); every spawn must then be refused;
   - **positive:** the check passes, and the child's PPA/GRT show it ran the shell's driver;
   - **address:** a test hook that makes the expected address differ must refuse.
-- **Second line, the thread function itself:** the verified module's entry point (`epa`) is stored only in the slot the shell gives to *its own* thread function. A foreign driver would not call that function with that slot, so it could not run the verified copy under the command's name. Before calling `epa`, the thread function also compares the entry address its driver received from MVS, word +16 of the driver's caller save area (`@@cthrd.asm:24-35`: `SAVE (14,12)`, then the chain through `CTHDSTK`), with `V(CTHREAD)`. On a mismatch it does not call the module and records "driver mismatch" (status 126). That the chain reads this way at run time is **hypothesis H-C4**; the phase 2 test is the address hook above.
+  - **latch:** after a refused spawn, a later spawn is refused without a new IDENTIFY (test build counter).
+  - All four must **fail closed**: if the collision test does not refuse, spawn stays closed (see "Not settled here").
+- **No second binding line** (review R203-8). The first rework claimed the thread function as a second guard. It is not one. `cthread_create_ex` stores the thread function's address and its arguments in the `CTHDTASK` it passes in R1 to whatever entry MVS selects (`thread.h:81-94`, `@@ctcrtx.c:46-52, 92-99`). A foreign driver therefore receives everything it needs to call the verified copy, or to do anything else, and in this single address space it can read all slot storage too (H-3b).
+- **Diagnostic only, hypothesis H-C4:** before calling `epa`, the thread function compares the entry address its driver received from MVS, word +16 of the driver's caller save area (`@@cthrd.asm:24-35`: `SAVE (14,12)`, then the chain through `CTHDSTK`), with `V(CTHREAD)`. On a mismatch it does not call the module and records "driver mismatch" (status 126). This helps only when the expected driver called it, so it catches a check or chain bug, not a foreign driver. It is not a gate. Phase 2 test: the address hook above, run past the pre-ATTACH check in the test build.
 - **The driver** (`src/mvs/thread/@@cthrd.asm:22-72`) builds a C runtime area for the new task (`@@CRTSET`), calls the thread function (`BALR`, line 64) and ends the task with its return code (`@@CTEXIT`, `RETURN`, line 107).
 - **The thread function** (new OSE code, unauthorized) does what OSE-103 step 5 does today, on the new task, with M1's request-object pattern (`omvsexec.c:235-239, 278-283`). **`try()`'s own result is not the exit code** (review R203-2): pinned `@@@try.c:129-139` sets R15 to zero after a normal call, so `try()` returns 0 for every normal completion. It returns the encoded completion code only on its recovery path, and a negative value if it could not set its ESTAE, in which case the function is not called (`:120-127`). The slot's request object therefore carries every result:
   - `do_call(req)` sets `req->rc = __call(epa, plist)` and returns 0;
@@ -103,7 +111,7 @@ Shell-internal C API in `src/process/` (phase 2). Only the shell spawns in the p
 
 | Call | Meaning |
 |---|---|
-| `int ose_spawn(pid_t *pid, const char *path, char *const argv[], char *const envp[], const char *cwd, const int fds[3])` | `path` must resolve through the registry (`omvsreg.c`, as M1). Returns 0 or an errno value: `ENOENT` not registered; `EAGAIN` table full or the same module already running; `E2BIG` PARM too long; `EINVAL` an argv word that cannot be encoded; `ENOTSUP` a descriptor other than the terminal; `EACCES` refused by OSE-103 steps 1–4; `EPERM` JSCBAUTH set. |
+| `int ose_spawn(pid_t *pid, const char *path, char *const argv[], char *const envp[], const char *cwd, const int fds[3])` | `path` must resolve through the registry (`omvsreg.c`, as M1). Returns 0 or an errno value: `ENOENT` not registered; `EAGAIN` table full or the same module already running; `E2BIG` PARM, environment block or `cwd` too long, or too many words or variables; `EINVAL` an argv word that cannot be encoded, or an invalid `envp` entry or `cwd` (below); `ENOTSUP` a descriptor other than the terminal; `EACCES` refused by OSE-103 steps 1–4 or by the binding check (§1); `EPERM` JSCBAUTH set. |
 | `pid_t ose_waitpid(pid_t pid, int *status, int options)` | `pid` > 0, or −1 for any child; `options` 0 or `WNOHANG`. Reaps one child. |
 | `int ose_wait_info(pid_t pid, struct ose_exit *e)` | OSE extension, valid until reaped: return code, system and user completion code, raw ECB. |
 | child `exit(n)` / `_exit(n)` / return from `main` | libc370 ends the module and returns to the caller with `n` (`docs/startup.md:29-33`), so the thread function returns `n` and the task ends with it. |
@@ -113,13 +121,19 @@ Shell-internal C API in `src/process/` (phase 2). Only the shell spawns in the p
   - A word containing a double quote cannot be encoded (`EINVAL`). The total is at most 100 characters, the M1 limit (`EXT_PARM_MAX`).
   - **Word count** (review R203-3): the tokenizer stops at `x == MAXPARMS` (50) with `argv[0]` already set (`@@start.c:44, 215-235`), so at most **49** words after `argv[0]` arrive. More would be dropped silently. `ose_spawn` refuses more than 49 words with `E2BIG`, even when the PARM fits in 100 characters. Host tests: 49 words accepted, 50 refused, and a 100-character PARM of 50 one-letter words refused.
   - `argv[0]` is not passed: libc370 sets it to the program name (`@@start.c:206-211`).
-- **envp:** the OSE-104 environment block as PARM word 2 (`omvsexec.c:55-60`, `src/cmds/oseenv.h`).
+- **envp and cwd** (review R203-9). `ose_spawn` serializes the **caller's** `envp` and `cwd`, not the shell's table. The result is the OSE-104 environment block, passed as PARM word 2 (`omvsexec.c:55-60`, `src/cmds/oseenv.h`).
+  - **The shell as caller** builds `envp` from its own table (`sh_env_count`, `sh_env_entry`, `omvsenv.c:98-111`) and passes its working directory as `cwd`. `sh_env_block` is not used for children.
+  - **envp** is a null-terminated array of `NAME=value` strings, or a null pointer for an empty environment. Each entry is split at its **first** `=`. The name must pass the shell's own rule (`sh_env_valid`, `omvsenv.c:36-46`: a letter or `_`, then letters, digits or `_`, at most `OSE_ENV_NAME_MAX` 32). The value is at most `SH_ENV_VALUE_MAX` (200, `omvs.h:81`) characters and may contain `=`. An entry without `=`, with an invalid name, or with a name that appears twice is `EINVAL`. A value over 200 is `E2BIG`.
+  - **cwd** is a null pointer (no `PWD` is added) or an absolute path: it starts with `/`, is at most 200 characters (`E2BIG` beyond) and contains no X'00' inside its length (`EINVAL` otherwise, also for a relative path). A non-null `cwd` **always wins**: it replaces a `PWD` entry of `envp` at that entry's position, or is added after the last entry.
+  - **Limits:** at most `OSE_ENVBLK_COUNT` (64) variables after the `PWD` rule, and at most `OSE_ENVBLK_MAX` (8192) bytes in the block. Beyond either: `E2BIG`.
+  - **Order of checks:** argv, envp, cwd and fds are all validated **before** the registry lookup, the binding check, OSE-103 steps 1–4 and any allocation, so a refused spawn has no side effect. The block is written once, into the slot's own buffer, and checked with `ose_envwalk` before the ATTACH. After `ose_spawn` returns, the caller's arrays are not referenced again.
+  - **Code:** a new pure-C builder `ose_envblk_build(buf, size, envp, cwd)` in `src/process/`, beside `sh_env_block` and with the same layout. Host tests: each `EINVAL` and `E2BIG` case, 64 and 65 variables, 8192 and 8193 bytes, a value containing `=`, `PWD` replaced in place, `PWD` added at the end, a null `cwd` keeping `envp`'s `PWD`, a null `envp`, and a round trip through `ose_envwalk`.
 - **Per-child storage** (review R203-5). M1 keeps one static PARM, one parameter list (`omvsexec.c:83-84`) and one environment block (`omvs.c:100`, `OSE_ENVBLK_MAX` 8192 bytes, `oseenv.h:27`). With a background child, the next command or `export` would overwrite them while the child's `@@START` or `getenv` still reads them.
-  - Each slot therefore owns its own PARM (2 + 100 bytes), its two-word parameter list, its environment block (built by `sh_env_block` into the slot's own 8192-byte buffer, `omvsenv.c:117-124`, which validates the size) and its request object.
+  - Each slot therefore owns its own PARM (2 + 100 bytes), its two-word parameter list, its environment block (built by `ose_envblk_build` from the call's `envp` and `cwd` into the slot's own 8192-byte buffer, above) and its request object.
   - All of it is allocated at spawn, in the shell's subpool 0 (shared with the child, `SZERO=YES`), filled **before** the ATTACH, and never written by the shell again until the slot is **REAPED**, that is after the DETACH that follows the child's end. Only then is it freed.
   - About 8.4 KiB per slot, about 67 KiB for 8 slots.
-  - **Guest test:** two concurrent children with different argv and environments, and an `export` and another command between their spawn and their reads. This needs a test-only module that waits (STIMER) before printing its argv and `getenv` values. Each child must print its own values.
-- **cwd:** passed as `PWD` in the environment. A child has no file access (§5), so the working directory is information only.
+  - **Guest test:** two concurrent children spawned with **different explicit `envp` and `cwd` arguments** (a test-build built-in that calls `ose_spawn` with literal arrays, one of them containing its own `PWD` that `cwd` must replace), and with an `export`, another command and a reuse of the caller's arrays between their spawn and their reads. This needs a test-only module that waits (STIMER) before printing its argv and its `getenv` values, `PWD` included. Each child must print exactly the values passed to its own `ose_spawn`.
+- **cwd:** information only, as `PWD` (rules above). A child has no file access (§5).
 - **fds:** 0, 1 and 2 are the TSO terminal, as for M1 external commands. Anything else is `ENOTSUP` until pipes (OSE-204) or child file access (M-5) exist.
   - **Terminal rule:** a foreground child (spawn and wait) owns the terminal. A background child must not read it. The shell cannot enforce that (TGET is open to any task).
   - **Hypothesis H-I1:** two tasks issuing TGET at once do not corrupt the session. **Phase 2 test:** a background child that reads while the shell prompts, test build only.
@@ -209,10 +223,10 @@ The thread function always returns 0, so a task that ended normally posts a zero
   - acceptance 4–6;
   - H-A1 (child sees TESTAUTH during a window: test build only);
   - H-C1 and H-C2 (runtime and execution of the shell-loaded copy);
-  - H-C3 and H-C4: the binding gates of §1 (collision, positive, address hook);
+  - H-C3: the binding gate of §1 (collision, positive, address hook, latch), all fail-closed; H-C4: the diagnostic driver-address check;
   - the end-status rows of §5;
   - the 49/50 argv boundary;
-  - two concurrent children with distinct argv and environments (R203-5);
+  - two concurrent children with distinct argv and explicit `envp`/`cwd` arguments (R203-5, R203-9);
   - attention during `wait`;
   - H-I1 (concurrent TGET);
   - H-R1 (`SZERO` residue comparison);
@@ -220,10 +234,10 @@ The thread function always returns 0, so a task that ended normally posts a zero
   - `exit` with children alive;
   - a second spawn of a running module refused;
   - pid not reused across 20 spawns.
-- **Host tests:** argv encoding (quoting, `EINVAL`, `E2BIG` by length and by word count); status decoding from the request object and the ECB; table transitions.
+- **Host tests:** argv encoding (quoting, `EINVAL`, `E2BIG` by length and by word count); the environment builder (§3); the binding decision for IDENTIFY RC 0, 4, 8, X'14' and each CDE condition (§1); status decoding from the request object and the ECB; table transitions.
 
 ## Not settled here
-- H-C1, H-C2, H-C3, H-C4, H-A1, H-I1 and H-R1 (above): hypotheses with their phase 2 tests. **H-C3 and its collision test are a gate.** If phase 2 cannot show that a pre-existing `CTHREAD` makes every spawn refuse, the card's escalation trigger applies (no way to ATTACH only the shell's own driver), and spawn stays closed.
+- H-C1, H-C2, H-C3, H-C4, H-A1, H-I1 and H-R1 (above): hypotheses with their phase 2 tests. **H-C3 and its collision test are the only binding gate; H-C4 is diagnostic.** If phase 2 cannot show that a pre-existing `CTHREAD` makes every spawn refuse, the card's escalation trigger applies (no way to ATTACH only the shell's own driver), and spawn stays closed.
 - An attention wake-up for `wait` (not proposed; §3).
 - Whether the prototype should switch to `SZERO=NO` (after H-R1).
 - The free-storage threshold for refusing spawn (proposed 512 KiB; to confirm from the phase 2 probe).
