@@ -114,6 +114,7 @@ typedef struct {
 static int      g_runs;             /* modules called since the shell started */
 static int      g_last_refused;     /* EXT_* of the last command, 0 if it ran */
 static int      g_last_rc;          /* module return code, -1 if it did not run */
+static int      g_after_wait;       /* OSE-203: last command was a blocking wait */
 static int      g_last_abend;       /* try() code of the module, 0 if none */
 static unsigned g_last_load_code;   /* LOAD's completion code (0x806 ...) */
 static int      g_status;           /* exit status of the last command (OSE-104) */
@@ -440,8 +441,14 @@ static void report_end(int pid, const PR_EXIT *e)
         fatal_end(1, attn_off());
 }
 
-/* `wait`, `wait pid`, `wait $!`. Blocks; attention is absorbed (the STAX
-** exit does nothing outside TGET, design §3). */
+/* `wait`, `wait pid`, `wait $!`. Blocks; attention is absorbed. The STAX
+** exit does nothing outside TGET (design §3), but TSO keeps the attention
+** pending and the next TGET returns RC 8 at once (guest runs
+** 20261209T224140Z-131 and 20261209T225632Z-987; a TGET NOWAIT right after
+** the wait did not report it). So g_after_wait makes shell() take RC 8 from
+** the first TGET after a wait as that attention: it is absorbed and the
+** prompt shown again. Cost: PA1 at exactly that prompt needs a second
+** press. */
 static void run_wait(char *args)
 {
     char msg[120];
@@ -479,6 +486,7 @@ static void run_wait(char *args)
         say(msg);
         g_status = 127;
     }
+    g_after_wait = 1;
 }
 
 /* `cmd args &`: start a registered module as a process (OSE-203). The
@@ -666,6 +674,13 @@ static int shell(SHELLCTX *ctx)
         say(PROMPT);
         memset(line, 0, sizeof line);
         rc = term_get(line, OMVS_LINE_MAX, &len);
+        if (g_after_wait) {             /* see run_wait() */
+            g_after_wait = 0;
+            if (attn_seen()) {
+                say("omvs: attention during wait ignored");
+                continue;
+            }
+        }
         if (attn_seen()) {
             sayn("omvs: attention (TGET rc=%d) - leaving the shell", rc, 0, 0);
             ctx->exit_code = EXIT_ATTN;
