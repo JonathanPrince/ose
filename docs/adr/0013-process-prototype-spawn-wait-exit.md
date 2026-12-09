@@ -1,5 +1,5 @@
 # 0013 — Process prototype: spawn, wait and exit as subtasks of the lab shell (PM-C)
-Status: Proposed
+Status: Accepted (2026-12-09, the human maintainer, after independent high review r4 VERIFIED at `c379235`)
 Date: 2026-12-07
 Deciders: the human maintainer (phase 2 approval, OSE-203); independent high review first
 Supersedes / superseded by: —
@@ -19,7 +19,7 @@ Supersedes / superseded by: —
 - **EXP-003** (observed, OSE-201): no storage isolation between tasks (H-3b); a separate module copy and C runtime per program (H-3a, H-3c).
 - **EXP-008 Phase A** (documented, OSE-206): no supported per-task key, so PM-A stays single-user.
 
-## Decision (proposed)
+## Decision
 1. **Creation.** A process is a subtask that runs the verified OSE-library copy.
    - The shell performs OSE-103 steps 1–4 on its own task: refuse an existing copy, BLDL, `LOAD DE=,DCB=`, CDE check.
    - **Before every ATTACH** it proves that `CTHREAD` resolves to its own driver: its own `IDENTIFY` must return 4, and the job pack queues must hold exactly one `CTHREAD` CDE, a minor entry of the shell's module at `V(CTHREAD)`. Any other IDENTIFY code, **RC 0 included**, or any CDE mismatch refuses the spawn with `EACCES` and closes spawn for the rest of the shell session. A refusal does no LOAD, slot allocation or ATTACH. Only with RC 0 does it change state: the shell's IDENTIFY has added its own minor `CTHREAD` CDE, which stays until OMVS ends and which no later OSE spawn uses (latched).

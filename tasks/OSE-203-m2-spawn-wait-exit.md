@@ -1,5 +1,5 @@
 # OSE-203 — M2 process prototype: spawn, wait and exit in the single-user lab (PM-C)
-Status: REVIEW (2026-12-07, coordinator: phase 1 design note and Proposed ADR 0013 written; review r2 changes requested and escalated; the human chose rework r2 on 2026-12-08; review r3 changes requested; rework r3 done, review r4 requested, then the human's phase 2 decision. Was BACKLOG 2026-12-05)
+Status: CLAIMED (2026-12-09, coordinator: phase 1 VERIFIED in review r4 at `c379235`; the human approved phase 2, ADR 0013 and the authorization rule on 2026-12-09, and phase 1 is merged to main. Phase 2 (code and guest tests) next. Was REVIEW 2026-12-07, BACKLOG 2026-12-05)
 Milestone: M2
 Dependencies: OSE-201 (EXP-001, EXP-003 results); OSE-202 (EXP-004 results, before the cleanup part of phase 2); OSE-101..105 (MERGED: OMVS, libose, registry, external commands)
 Owner: coordinator
@@ -63,6 +63,11 @@ Phase 2 (defined in detail by the reviewed design; at least):
 - A concurrent child can run during the shell's authorized window and no supported rule prevents it: stop; the human decides.
 - Any new authorized code, SVC or APF change: human approval first.
 - Two failed reviews on the same phase: escalate to the human.
+
+## Human decision (acceptance 3)
+- **2026-12-09, the human maintainer, in writing:** "Approve phase 2, merge and push". Recorded by the coordinator after independent high review r4 VERIFIED phase 1 (`ce3613a..e414c99`, `review/OSE-203-r4` at `c379235`).
+  - Approved: phase 2 of this card; ADR 0013 as reviewed (now Accepted); the authorization rule of acceptance 2 as written in the design note §2 and ADR 0013 decision 2 (no SVC 244 window while any child is unreaped; file built-ins refused while children exist; UFSD closed only after every child is reaped; JSCBAUTH checked before spawn, after reap, at every prompt and before READY, with a fatal end if set).
+  - Not changed by this approval: spawn opens only if the phase 2 binding gate (H-C3 collision test with the H-C5 oracle and its calibration) passes; otherwise the escalation trigger applies. Guest runs need a lease. Any new authorized code, SVC or APF change still needs separate human approval.
 
 ## Handoff
 - **Rework r3 (2026-12-09, coordinator; review request r4).** Range `ce3613a..` this commit: documents only. The human's 2026-12-08 decision to continue rework stands; this is the third phase-1 review round, so the human again decides after r4.

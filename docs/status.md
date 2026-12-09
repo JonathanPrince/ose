@@ -89,7 +89,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | MERGED (`96c4ff3` 2026-12-04; VERIFIED r3 `c4c5052`; run `20261204T171447Z-930`) | standard → high and human (M1 gate) | coordinator |
 | OSE-201 | M2 experiments without authorized code: EXP-001, 003, 005, 006 | MERGED (2026-12-07 as `30abf48`; review r4 `e6fe6f4`; rework r3 for review r3; run `20261205T135938Z-332`; EXP-001 invalid by its storage rule) | standard → high, high independent review | coordinator |
 | OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | MERGED (2026-12-07 as `d268027`; review r9 `b7a0c53`; EXP-002 invalid by its rule, EXP-004 pass as calibrated, step 5 CSA finding; findings note `docs/research/2026-12-07-m2-experiments-start-and-recovery.md`) | high, high review and human | coordinator |
-| OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | REVIEW (2026-12-07; phase 1: design note `docs/research/2026-12-07-process-prototype-design.md`, ADR 0013 Proposed; review r1 requested, then the human's phase 2 decision) | high, high review and human | coordinator |
+| OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | CLAIMED (2026-12-09; phase 1 VERIFIED r4 and merged: design note `docs/research/2026-12-07-process-prototype-design.md`, ADR 0013 Accepted; the human approved phase 2 and the authorization rule; phase 2 code next) | high, high review and human | coordinator |
 | OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | BACKLOG (after OSE-203 design) | high, high review and human | — |
 | OSE-205 | M2 architecture ADR, storage budget, gate review | BACKLOG (after OSE-201..204) | high, high review and human (M2 gate) | — |
 | OSE-206 | M2 experiment EXP-008: task key isolation in one address space | MERGED (2026-12-07 as `ab462ad`; review r2 `cdf73b9`; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
@@ -133,7 +133,7 @@ Resolved 2026-11-26:
 
 ## Next actions
 1. OSE-201 and OSE-202 merged 2026-12-07. OSE-206 (EXP-008) Phase A done 2026-12-07: P8-1 not met, so no Phase B and no guest run; merged as `ab462ad`. OSE-203 claimed next.
-2. OSE-203 phase 1 (design note and Proposed ADR 0013) written 2026-12-07: independent review r1, then the human decides the authorization rule and phase 2.
+2. OSE-203 phase 2 (2026-12-09): the human approved phase 2, ADR 0013 (Accepted) and the authorization rule after review r4 VERIFIED phase 1. Next: `src/process/`, host tests, then guest tests under a lease; the H-C3 collision gate with the H-C5 oracle decides whether spawn opens.
 3. Then OSE-204 (bounded pipe) and OSE-205 (ADR, storage budget, M2 gate).
 4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
 
@@ -1108,3 +1108,7 @@ Focused review `a2d1055..f8c7ceb` on `review/OSE-203-r3` at the high tier: **cha
 ## OSE-203 phase 1 review r4 — 2026-12-09
 
 Focused review `ce3613a..e414c99` on `review/OSE-203-r4` at the high tier: **VERIFIED; R203-10 and R203-11 are closed, and phase 1 has independent high review. Phase 2 remains closed pending the human's explicit approval.** The RC 0 mutation and latch tests are exact. The positive oracle now reads the supervisor-built PRB's `RBCDE1`, supported by pinned TCB/RB layouts and libc370's own startup use, while H-C5 correctly leaves the ATTACH/minor-entry result to a discriminating normal/foreign calibration and fails closed if it is ambiguous. Repository, range and password-value checks pass; r1's identical-code host result (383 OK/16 skipped) retained. No guest, lease, authorized execution, mutation, merge or push.
+
+## OSE-203 phase 2 approval — 2026-12-09
+
+Review r4 VERIFIED phase 1 (`ce3613a..e414c99`, `c379235`). The human approved phase 2, ADR 0013 (now Accepted) and the authorization rule in writing ("Approve phase 2, merge and push"), recorded on the card. Phase 1 documents merged to main and pushed by the human's instruction. Phase 2 (code, host tests, then guest tests under a lease) starts on `task/OSE-203-m2-spawn-wait-exit`.
