@@ -1,15 +1,15 @@
 # OSE-203 — M2 process prototype: spawn, wait and exit in the single-user lab (PM-C)
-Status: BACKLOG (2026-12-05: design phase may start after OSE-201's EXP-001 and EXP-003 results; code after the design is reviewed and the human approves)
+Status: CLAIMED (2026-12-09, coordinator: phase 1 VERIFIED in review r4 at `c379235`; the human approved phase 2, ADR 0013 and the authorization rule on 2026-12-09, and phase 1 is merged to main. Phase 2 (code and guest tests) next. Was REVIEW 2026-12-07, BACKLOG 2026-12-05)
 Milestone: M2
 Dependencies: OSE-201 (EXP-001, EXP-003 results); OSE-202 (EXP-004 results, before the cleanup part of phase 2); OSE-101..105 (MERGED: OMVS, libose, registry, external commands)
-Owner:
+Owner: coordinator
 Risk: high (task management inside an APF-authorized shell; changes how external commands run)
 Model tier: high
 Reviewer tier: high (independent) and human
 Budget: local-only
 Branch: task/OSE-203-m2-spawn-wait-exit
 Guest resources: lease required; disposable volumes restored from `h009-base-20261127t165549z-1614`
-Baseline commit:
+Baseline commit: `72907bd` (main)
 
 ## Goal and non-goals
 Goal: the spec §5 M2 items "spawn/wait/exit", on PM-C as ADR 0009 directs (one user's TSO address space, a subtask per process), labelled **single-user lab only**. Two phases, each reviewed:
@@ -38,6 +38,14 @@ Phase 1: the design note, the Proposed ADR under `docs/adr/`, `docs/research/REA
 ## Reuse check
 Full evaluation at phase 1 (process management is security-sensitive and runs in an authorized shell): R0 OSE and pinned platform (OMVS external-command path, libc370 `cthread_*`, MVP packages in the lock), public process libraries for MVS 3.8j if any; authorized audit surface per ADR 0012 item 5. Register rows in `docs/research/reuse-candidates.md`.
 
+**Done 2026-12-07 (phase 1, design note §6):**
+- R0 OSE: the OMVS external-command path is kept (OSE-103 steps 1-4 and 6), and only the call moves to a subtask.
+- R0 pinned: libc370 `fcde4e88` `cthread_create_ex`/`CTHREAD`/`cthread_detach`/`cthread_delete`, licence BSD-style at the pin; **selected**.
+- MVP packages in the lock: none provides process management.
+- Public process libraries for MVS 3.8j: none among the pins and none searched outside them; **deferred**.
+- Authorized audit surface: no new authorized code; the SVC 244 window is unchanged, and rule 1 keeps child code out of it.
+- Register rows added.
+
 ## Acceptance tests (commands and expected outcomes)
 Phase 1:
 1. Every mechanism claim cites a pinned source file and line, or is labelled a hypothesis with the experiment that would settle it.
@@ -56,13 +64,94 @@ Phase 2 (defined in detail by the reviewed design; at least):
 - Any new authorized code, SVC or APF change: human approval first.
 - Two failed reviews on the same phase: escalate to the human.
 
+## Human decision (acceptance 3)
+- **2026-12-09, the human maintainer, in writing:** "Approve phase 2, merge and push". Recorded by the coordinator after independent high review r4 VERIFIED phase 1 (`ce3613a..e414c99`, `review/OSE-203-r4` at `c379235`).
+  - Approved: phase 2 of this card; ADR 0013 as reviewed (now Accepted); the authorization rule of acceptance 2 as written in the design note §2 and ADR 0013 decision 2 (no SVC 244 window while any child is unreaped; file built-ins refused while children exist; UFSD closed only after every child is reaped; JSCBAUTH checked before spawn, after reap, at every prompt and before READY, with a fatal end if set).
+  - Not changed by this approval: spawn opens only if the phase 2 binding gate (H-C3 collision test with the H-C5 oracle and its calibration) passes; otherwise the escalation trigger applies. Guest runs need a lease. Any new authorized code, SVC or APF change still needs separate human approval.
+
 ## Handoff
-- Changed files / commits:
-- Commands run, RC, evidence paths:
-- Tests not run and why:
-- Decisions / ADRs:
-- Known defects / blockers:
-- Next action:
-- Usage/cost if available:
+- **Rework r3 (2026-12-09, coordinator; review request r4).** Range `ce3613a..` this commit: documents only. The human's 2026-12-08 decision to continue rework stands; this is the third phase-1 review round, so the human again decides after r4.
+  - **R203-10:** §1 step 4 now states the refusal's exact side effects: no LOAD, slot allocation or ATTACH ever; with IDENTIFY RC 0 the shell's own minor `CTHREAD` CDE has been added and stays until OMVS ends, unused by OSE because of the latch. The "has already done nothing" and "no side effect" wording is narrowed in the note (§1, §3) and ADR 0013. Host tests (step 5) assert each transition through stubs: latch, `_status`, zero LOAD/allocation/ATTACH calls, the added CDE for RC 0, and no second IDENTIFY.
+  - **R203-11:** the positive H-C3 test's oracle is now the child's PRB `RBCDE1`, read by the test build's thread function from `TCBRBP` (`IKJRB.macro:154-155, 302-317`, `IKJTCB.macro:88`). The supervisor builds the PRB, so the value identifies the CDE ATTACH selected regardless of which driver code ran. Which CDE (minor or major) it holds is hypothesis H-C5. A calibration run in the collision setup, with the gate bypassed once by a test hook, must show the foreign CDE; if both runs match, there is no oracle and spawn stays closed. PPA/GRT are no longer the oracle. The H-C4 saved-R15 value is recorded but kept separate, and neither is a gate.
+  - Checks: `python scripts/check_repo.py` and `git diff --check` (results in the commit's status entry). No code; host suite not rerun (documents only).
+- **Rework r2 (2026-12-08, coordinator; review request r3).** After review r2's escalation the human chose, on 2026-12-08, to continue with rework r2 under the coordinator's proposed rules (RC 4 only; collision check the sole gate; explicit `envp`/`cwd` copied with `cwd` winning). Range `a2d1055..` this commit: documents only.
+  - **R203-6:** IDENTIFY printed p. 151 is cited as PDF [169] in the design note, ADR 0013 and the r1 handoff below.
+  - **R203-7:** only IDENTIFY RC 4 passes. RC 0, 8, X'14' or anything else, or any CDE mismatch, refuses with `EACCES` and latches spawn closed for the shell session. Summary, algorithm (§1 steps 1–4), ADR 0013, `_status` text and the tests (collision, positive, address, latch; host decision table for RC 0/4/8/X'14') now agree.
+  - **R203-8:** the "second line" claim is removed. The note now states why a foreign driver cannot be stopped after the ATTACH (`CTHDTASK` carries the function and arguments, `thread.h:81-94`, `@@ctcrtx.c:46-52, 92-99`). H-C4 is a diagnostic only; the pre-ATTACH check is the sole gate and its tests fail closed.
+  - **R203-9:** `ose_spawn` serializes the caller's `envp` and `cwd` with a new pure-C `ose_envblk_build` (same OSE-104 layout). Rules: split at the first `=`; names as `sh_env_valid`; values ≤ 200; missing `=` or duplicate name `EINVAL`; > 64 variables or > 8192 bytes `E2BIG`; `cwd` absolute, ≤ 200, always replaces `PWD` in place or is appended; null `envp` is empty, null `cwd` adds nothing. All inputs are validated before any side effect. The shell builds `envp` from its table; `sh_env_block` is not used for children. Host tests listed; the guest test passes literal `envp`/`cwd` arrays through `ose_spawn` for two concurrent children.
+  - Checks: `python scripts/check_repo.py` and `git diff --check` (results in the commit's status entry). No code; host suite not rerun (documents only).
+- **Rework r1 (2026-12-07, coordinator; review request r2).** Range `31914c4..` this commit: documents only.
+  - **R203-1 (CTHREAD binding):**
+    - New pre-ATTACH check (§1): the shell's own `IDENTIFY EP=CTHREAD,ENTRY=V(CTHREAD)` must return 4, and the job pack queues must hold exactly one `CTHREAD` CDE, minor, with `CDENTPT` = `V(CTHREAD)` and its major CDE being the shell's module. Otherwise spawn is refused with `EACCES` and nothing is attached.
+    - Sources: GC28-0683-3 p. 24 [36] (JPA searched first for `EP=` without a DCB, available to every task of the job step); pp. 151-152 [169-170] (IDENTIFY makes the entry reentrant; RC 4, 8 and X'14'); `@@crt0.asm:171-186` (RC ignored).
+    - The thread function also compares its driver's entry address with `V(CTHREAD)` (H-C4), and `epa` lives only in the shell's slot.
+    - H-C3 and H-C4 are hypotheses, and **the collision test is a phase 2 gate**: failure applies the escalation trigger. The overclaims ("binding is not in question", "fetches nothing") are removed; the register row is now "selected, on condition".
+  - **R203-2 (status channel):** a per-slot request object (`rc` from `__call`, `try_rc`, `done`), as M1's `CALLREQ`. The thread function always returns 0, so a nonzero ECB code means the task itself ended abnormally (it wins, e.g. SA03 after a normal return with grandchildren). Otherwise the result comes from the request object. Guest tests for exit 0 and 7, U0042, S0C4, `try()` failure, an ABEND outside `try()`, and S13E.
+  - **R203-3 (argv count):** at most 49 words (`@@start.c:44, 215-235`), `E2BIG` beyond; host tests 49/50 and 50 one-letter words in 100 characters.
+  - **R203-4 (attention):** `wait` blocks on `WAIT 1,ECBLIST=` until a child ends. Attention is absorbed (`omvsterm.c:16-29`), as for an M1 foreground command. No attention exit is proposed (R101-2). Guest test added.
+  - **R203-5 (per-child storage):** each slot owns its PARM, plist, 8192-byte environment block (`sh_env_block`) and request object. All are filled before the ATTACH, untouched until REAPED, then freed; about 67 KiB for 8 slots. Guest test: two concurrent children with distinct argv and environments, across an `export` (test-only waiting module).
+  - ADR 0013 updated to match. Checks: `python scripts/check_repo.py` RC 0, `git diff --check` RC 0. No code; host suite not rerun (documents only; r1 ran 383 OK).
+- **Phase 1 handoff (2026-12-07, coordinator; review request r1).** Range `72907bd..` this commit: documents only, no code, no guest.
+- Changed files / commits: new `docs/research/2026-12-07-process-prototype-design.md` (design note) and `docs/adr/0013-process-prototype-spawn-wait-exit.md` (Proposed); rows in `docs/research/README.md`, `docs/adr/README.md` and `docs/research/reuse-candidates.md`; this card; `docs/status.md`; `tasks/usage.jsonl`.
+- **Design in brief:**
+  - **Creation:** OSE-103 steps 1-4 on the shell's task, then libc370 `cthread_create_ex` (ATTACH of the in-storage IDENTIFYed `CTHREAD`), whose thread function calls the verified entry point in `try()`. ATTACH `DE=` was rejected: GC28-0683-3 pp. 91, 95 show the program manager chooses and fetches the copy under the new subtask, after ATTACH returns, so it cannot be checked first.
+  - **Authorization (acceptance 2; for the human):** APF is per job step (GC28-0628-3 p. 23), so a concurrent child is authorized during any SVC 244 window, and its fetches risk S306. Rule: no window while any child is unreaped. File built-ins are refused while children exist, UFSD is closed only after all are reaped, and JSCBAUTH is checked before spawn, after reap, at prompt and before READY. A child setting JSCBAUTH with the user's own grant remains ADR 0009's accepted exposure.
+  - **Interface:** spawn/waitpid/wait_info. argv as an EXEC PARM through libc370's tokenizer; terminal descriptors only.
+  - **Table:** 8 slots, pids never reused, NEW/RUNNING/EXITED/REAPED, one instance per module.
+  - **Orphans:** `exit` refused once, then children are ended (S13E) and reaped.
+  - **Cleanup:** from EXP-004, with the 24-280 KiB abnormal-end residue counted and spawn refused below a free-storage threshold; `SZERO=NO` (H-R1) to be measured.
+- Commands run, RC, evidence paths: `python scripts/check_repo.py` RC 0; `git diff --check` RC 0. Sources read: `src/omvs/`, `src/libose/`, libc370 `fcde4e88` (thread, crt), maclib370 `ATTACH`, GC28-0628-3 and GC28-0683-3 (the copies hashed in the OSE-206 note).
+- Tests not run and why: no code changed. The host suite passed 383 on main at `efe46c9` today. Guest hypotheses H-C1, H-C2, H-A1, H-I1, H-R1 belong to phase 2.
+- Decisions / ADRs: ADR 0013 Proposed. The human decides the authorization rule (acceptance 2) and approves phase 2 in writing on this card (acceptance 3).
+- Known defects / blockers: none. Limits by design: one instance per module name, no child file access, PARM ≤ 100 characters, no argv[0].
+- Next action: independent high review r1. For the reviewer: does every mechanism claim cite a pinned source or carry a hypothesis label with its test (acceptance 1)? Is the ATTACH `DE=` rejection right, and does the cthread route really fetch nothing from a library? Is the authorization analysis complete (anything a child can reach during a window that the rule misses)?
+- Usage/cost if available: not recorded (`tasks/usage.jsonl`).
 
 ## Independent review and gate result
+
+### Review r1 — 2026-12-07 (`review/OSE-203-r1`)
+
+Reviewed `72907bd..7868dac` at the high tier. **Changes requested. Phase 2 must remain closed: the authorization-window rule is a reasonable lab restriction for the human to decide, but the creation binding, completion-status path and concurrent interface are not yet specified strongly enough to implement.**
+
+- **R203-1 (P1/high), `docs/research/2026-12-07-process-prototype-design.md:11,37-43`: the design has not established that `ATTACH EP=CTHREAD` can run only the shell's own driver.** Pinned libc370 `@@crt0.asm:171-184` deliberately ignores `IDENTIFY`'s return code; its own comment names RC 4 (the name already exists) and RC 20 (another module in the task identified its copy). The IBM ATTACH page says an entry name may come from IDENTIFY, but also that a load module is brought in when no usable copy is available, and ATTACH's program-manager work occurs under the child. EXP-001's 977 successful attaches does not prove which CDE/address was selected or that no library search occurred. Therefore “binding is not in question”, “fetches nothing from a library” and ADR 0013's unconditional OSE-103 guarantee are too strong. Define and source a pre-ATTACH check that the CTHREAD CDE resolves to the expected linked entry (including collision/failure behavior), or label the binding as a hypothesis and make the negative collision/library test a phase-2 gate. If no pre-run binding can be demonstrated, the card's escalation trigger applies.
+- **R203-2 (P1/high), `docs/research/2026-12-07-process-prototype-design.md:39-40,82-94,133-140`: direct `try(__call(epa, plist))` cannot produce the promised separate exit and ABEND statuses.** Pinned libc370 `@@@try.c:129-139` explicitly zeros R15 after a normal call, so `try()` returns 0 on every normal completion and an encoded completion code only on its recovery path. Current `omvsexec.c:235-283` preserves the module RC in a request object and uses a wrapper that returns 0 to `try()`. The proposed direct call loses a nonzero normal exit code, and the termecb then records only the thread function's normal end after a caught ABEND. Specify the equivalent per-slot side channel (normal RC, ABEND code and recovery failure) and tests that distinguish a nonzero normal return from S/U completion codes.
+- **R203-3 (P2), `docs/research/2026-12-07-process-prototype-design.md:85-88,173`: argv can be silently truncated even when its encoded PARM is within 100 characters.** Pinned `@@start.c:215-235` stops when `x == MAXPARMS` (50), which permits only 49 supplied words after libc370 creates `argv[0]`; a 100-character PARM can contain more. Add an argument-count check and boundary tests (49 accepted, 50 rejected) instead of relying only on the byte limit.
+- **R203-4 (P2), `docs/research/2026-12-07-process-prototype-design.md:81,97,121`: “attention during wait returns to the prompt” has no mechanism in the reviewed design.** Current `omvsterm.c:16-29,88-139` installs a do-nothing STAX exit and learns of attention only when a blocking TGET returns RC 8; attention while the shell is not in TGET is explicitly absorbed. A wait on child ECBs therefore cannot observe it. Specify a pinned/observed wait-any and attention-wakeup design, name any additional OMVS file it changes, and gate it with a guest test; otherwise document that `wait` remains blocked until a child ends.
+- **R203-5 (P2), `docs/research/2026-12-07-process-prototype-design.md:78-91,101-117`: the lifetime and ownership of concurrent arguments are incomplete.** M1 uses shared `g_parm`, `g_plist` and `g_envblk`; the proposed table lists a PARM but no per-slot parameter list or environment block. After a background spawn returns, the next command/export can overwrite shared storage before or while the child startup reads it. Define immutable per-slot PARM/plist/environment storage, its size/validation and the point at which it may be freed, and test two concurrent children with distinct argv/environment values.
+
+The authorization analysis itself checks out against the rendered IBM pages: JSCBAUTH is a job-step authorization bit, the default attached task uses the present JSCB, and MODESET is available to APF-authorized callers. The “no SVC 244 window while any child is unreaped” rule prevents the shell's deliberate window from overlapping a child, while correctly preserving ADR 0009's separate accepted exposure that the lab user can set JSCBAUTH. ATTACH `DE=` is also correctly rejected as a way to perform the OSE-103 check before child execution. The remaining process-table, cleanup, `SZERO` and single-user limitations are appropriately labelled observed, proposed or hypothetical.
+
+Checks: `git diff --check 72907bd..7868dac`, `python scripts/check_repo.py` and the full host suite returned 0; the suite ran 383 tests, all OK (16 skipped). The first restricted-sandbox suite attempt was invalid because Windows denied MSYS named-object creation and is not counted; the outside-sandbox repeat is the reported result. The changed-file password-value scan found no value (one diff-context line names `ASXBPSWD`). No guest, lease, authorized execution, merge or push.
+
+### Review r2 — 2026-12-07 (`review/OSE-203-r2`)
+
+Focused re-review of `31914c4..c098d8d` at the high tier. **Changes requested. R203-2, R203-3 and R203-4 are closed; R203-1 and R203-5 remain open, so phase 2 remains closed. This is the second failed phase-1 review and is escalated to the human under the card's explicit rule.**
+
+- **R203-6 (P3), `docs/research/2026-12-07-process-prototype-design.md:52` and this card's rework handoff: the IDENTIFY page locator is wrong.** Printed p. 151 is PDF page 169, not 168; PDF page 168 is printed p. 150 (the end of GETMAIN). Printed p. 152/PDF 170 is correct. Correct both occurrences.
+- **R203-7 (P2), `docs/research/2026-12-07-process-prototype-design.md:14,54-56`, ADR 0013:25 and this card:70: the binding gate gives contradictory treatment to IDENTIFY RC 0.** The summary, Proposed ADR and handoff say the explicit IDENTIFY “must return 4” and otherwise spawn is refused. The detailed algorithm says RC 0 is accepted with a warning after adding the missing entry. The rendered manual supports both RC meanings, but the design must choose one rule and make the ADR, summary, algorithm, status/error result and collision tests agree. If RC 0 is accepted, the CDE validation must be stated as applying after that successful add as well.
+- **R203-8 (P2), `docs/research/2026-12-07-process-prototype-design.md:15,61`: the claimed second binding line is not valid.** A foreign CTHREAD driver is not prevented from finding or calling the shell's thread function: pinned `cthread_create_ex` stores `func`, `arg1` and `arg2` in `CTHDTASK` (`thread.h:81-94`, `@@ctcrtx.c:46-52`), then ATTACH passes that task address in R1 (`@@ctcrtx.c:92-99`); the foreign entry selected by MVS receives it. In this single-address-space lab it can also read all slot storage, as the note itself acknowledges. H-C4 can diagnose the expected driver's saved R15 when the expected driver cooperates, but it is not a fallback guarantee against a foreign driver, which controls whether/how the thread function is called. Remove that guarantee and describe H-C4 as diagnostic defense only; the pre-ATTACH collision check must remain the sole gate and its negative test must fail closed.
+- **R203-9 (P2), `docs/research/2026-12-07-process-prototype-design.md:102-122` and ADR 0013:29-34: the explicit `envp` and `cwd` inputs still have no defined serialization semantics.** The API accepts both, but the storage design says the slot is filled by `sh_env_block`, which serializes the shell's global environment and ignores the supplied `envp`; “cwd is passed as PWD” does not say whether it inserts or overrides PWD, or what happens if `envp` already contains it. Define validation, limits, duplicate/PWD precedence and error results for copying the supplied inputs into the immutable slot, or change the API to an explicit shell-environment snapshot. The phase-2 test must pass values through these API inputs, not prove only that two snapshots of shell globals differ.
+
+R203-2 now correctly preserves normal RC, caught ABEND and recovery failure in a per-slot request object and lets a nonzero task-end ECB override it. R203-3 rejects more than 49 transmitted words and names boundary tests. R203-4 accurately adopts the existing M1 limitation: the do-nothing STAX exit absorbs attention outside TGET, so wait remains blocked. R203-5's allocation lifetime is now safe in outline, but its input contract remains open as R203-9. The IBM JPA search order and IDENTIFY RC meanings otherwise match the rendered pages, and the conditional collision gate is the right direction for R203-1.
+
+Checks: `python scripts/check_repo.py`, `git diff --check 31914c4..c098d8d` and the changed-file password-value scan returned 0. The host suite was not repeated because this focused range changes documents only; r1 ran the identical code with 383 OK (16 skipped). No guest, lease, authorized execution, mutation, merge or push.
+
+### Review r3 — 2026-12-09 (`review/OSE-203-r3`)
+
+Focused re-review of `a2d1055..f8c7ceb` at the high tier. **Changes requested. R203-6 through R203-9 are corrected in the normative design, and R203-5 is closed, but the sole CTHREAD binding gate still has an inaccurate side-effect contract and an invalid positive-test oracle. Phase 2 remains closed pending the human's decision after rework.**
+
+- **R203-10 (P2), `docs/research/2026-12-07-process-prototype-design.md:55-60,129` and ADR 0013:35: an IDENTIFY RC 0 refusal is not side-effect free.** The design correctly states at line 57 that RC 0 means this explicit IDENTIFY added the shell's minor CDE. It then says at line 60 that a refused spawn "has already done nothing", while line 129 and the ADR broadly say validation/refusal occurs before any side effect. The latch makes the added CDE harmless to later OSE spawns, but the binding state has changed and remains until the shell module is removed. State that RC 0 may add the CDE while still doing no LOAD, slot allocation or ATTACH; make the host/latch test assert that exact transition instead of relying on a no-mutation refusal contract.
+- **R203-11 (P2), `docs/research/2026-12-07-process-prototype-design.md:62-69,226`: the positive H-C3 oracle does not establish which CTHREAD driver ATTACH selected.** The proposed child's PPA/GRT establishes the target module's runtime, not the identity of the driver that invoked the thread function. As R203-8 now correctly explains, a foreign driver receives the same `CTHDTASK` function and arguments and can produce the same child result. Bind the positive test directly to entry into the expected driver—for example, a test-build marker/counter in that driver—or require and record the saved-R15 H-C4 observation on the normal path. Keep that diagnostic distinct from the fail-closed pre-ATTACH gate. The collision, address and latch cases do not replace a valid positive oracle.
+
+R203-6's printed/PDF page pair is now correct. R203-7 consistently requires RC 4 and latches every other result closed. R203-8 removes the false second guarantee and accurately limits H-C4 to diagnosis. R203-9 defines the caller-owned `envp`/`cwd` format, limits, precedence, lifetime and direct API tests sufficiently to close R203-5. The authorization rule, status channel, argv limit and attention behavior remain unchanged from the accepted portions of r2.
+
+Checks: `python scripts/check_repo.py`, `git diff --check a2d1055..f8c7ceb` and the changed-file password-value scan returned 0. The host suite was not repeated because the focused range changes documents only; r1's identical-code result remains 383 OK (16 skipped). No guest, lease, authorized execution, mutation, merge or push.
+
+### Review r4 — 2026-12-09 (`review/OSE-203-r4`)
+
+Focused re-review of `ce3613a..e414c99` at the high tier. **VERIFIED. R203-10 and R203-11 are closed; phase 1 has the required independent high review. Phase 2 remains closed until the human explicitly approves the proposed ADR and authorization rule.**
+
+- **R203-10 closed.** The design now distinguishes input-validation side effects from the binding operation and states the exact RC 0 mutation: IDENTIFY adds the shell's minor `CTHREAD` CDE, but no LOAD, slot allocation or ATTACH occurs, and the session latch prevents an OSE retry from using it. The proposed stubbed decision tests assert the latch, diagnostic, zero downstream calls, the RC 0 CDE addition and the no-second-IDENTIFY retry.
+- **R203-11 closed.** The child's PPA/GRT is no longer treated as driver evidence. The test-only oracle reads the current PRB's `RBCDE1` through `TCBRBP`; pinned `IKJTCB.macro:88` names that pointer, `IKJRB.macro:154-155,302-317` defines the PRB type and CDE field, and pinned libc370 `@@crt0.asm:131-140` independently uses the same path to obtain the executing program name. The design does not overclaim the unresolved ATTACH/minor-entry case: H-C5 requires the normal and deliberately bypassed collision runs to produce discriminating shell/foreign CDE values, permits whichever minor-or-major form phase 2 observes, and leaves spawn closed if the oracle is zero, ambiguous or equal. H-C4 remains separately diagnostic, not a gate.
+
+Checks: `python scripts/check_repo.py`, `git diff --check ce3613a..e414c99` and the changed-file password-value scan returned 0. The host suite was not repeated because this focused range changes documents only; r1's identical-code result remains 383 OK (16 skipped). No guest, lease, authorized execution, mutation, merge or push.

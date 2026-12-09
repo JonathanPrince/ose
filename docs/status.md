@@ -89,7 +89,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | MERGED (`96c4ff3` 2026-12-04; VERIFIED r3 `c4c5052`; run `20261204T171447Z-930`) | standard → high and human (M1 gate) | coordinator |
 | OSE-201 | M2 experiments without authorized code: EXP-001, 003, 005, 006 | MERGED (2026-12-07 as `30abf48`; review r4 `e6fe6f4`; rework r3 for review r3; run `20261205T135938Z-332`; EXP-001 invalid by its storage rule) | standard → high, high independent review | coordinator |
 | OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | MERGED (2026-12-07 as `d268027`; review r9 `b7a0c53`; EXP-002 invalid by its rule, EXP-004 pass as calibrated, step 5 CSA finding; findings note `docs/research/2026-12-07-m2-experiments-start-and-recovery.md`) | high, high review and human | coordinator |
-| OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | BACKLOG (design after OSE-201 results; code after review and human approval) | high, high review and human | — |
+| OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | CLAIMED (2026-12-09; phase 1 VERIFIED r4 and merged: design note `docs/research/2026-12-07-process-prototype-design.md`, ADR 0013 Accepted; the human approved phase 2 and the authorization rule; phase 2 code next) | high, high review and human | coordinator |
 | OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | BACKLOG (after OSE-203 design) | high, high review and human | — |
 | OSE-205 | M2 architecture ADR, storage budget, gate review | BACKLOG (after OSE-201..204) | high, high review and human (M2 gate) | — |
 | OSE-206 | M2 experiment EXP-008: task key isolation in one address space | MERGED (2026-12-07 as `ab462ad`; review r2 `cdf73b9`; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
@@ -133,7 +133,7 @@ Resolved 2026-11-26:
 
 ## Next actions
 1. OSE-201 and OSE-202 merged 2026-12-07. OSE-206 (EXP-008) Phase A done 2026-12-07: P8-1 not met, so no Phase B and no guest run; merged as `ab462ad`. OSE-203 claimed next.
-2. With OSE-201's and OSE-202's results: OSE-203 phase 1 design note and Proposed ADR, for independent review and human approval.
+2. OSE-203 phase 2 (2026-12-09): the human approved phase 2, ADR 0013 (Accepted) and the authorization rule after review r4 VERIFIED phase 1. Next: `src/process/`, host tests, then guest tests under a lease; the H-C3 collision gate with the H-C5 oracle decides whether spawn opens.
 3. Then OSE-204 (bounded pipe) and OSE-205 (ADR, storage budget, M2 gate).
 4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
 
@@ -1079,3 +1079,36 @@ Reviewed `efe46c9..19cadf2` on `review/OSE-206-r1` at the high tier: **changes r
 Reviewed `c626be3..84f52ef` on `review/OSE-206-r2` at the high tier: **VERIFIED; R206-1 and R206-2 are closed.** The ESTAE branch-entry PSW-key path is accurately inventoried and included in the alternative design's audit surface without changing the P8-1 result. Rendered ATTACH, ESTAE and MODESET pages match all corrected printed/PDF locators. Phase A is accepted and Phase B remains closed. Repository/range checks pass; r1's identical-code host result (383 OK/16 skipped) retained. No guest, lease, authorized code, mutation, merge or push.
 - OSE-206 status VERIFIED (coordinator, 2026-12-07, after review r2 at `cdf73b9`); awaiting the human's merge.
 - Board (coordinator, 2026-12-07): OSE-206 merged to main as `ab462ad` on the human's instruction; main pushed. OSE-203 next.
+
+## OSE-203 phase 1 — 2026-12-07
+
+Coordinator, documents only. Design note `docs/research/2026-12-07-process-prototype-design.md` and ADR 0013 (Proposed).
+- **Processes:** subtasks that run the OSE-103-verified copy through libc370's in-storage `CTHREAD` driver; ATTACH `DE=` rejected, because the copy is chosen under the child, after the ATTACH returns.
+- **Authorization rule for the human:** no SVC 244 window while any child is unreaped, because APF is per job step.
+- **Orphans:** ended (S13E) and reaped before the shell leaves.
+- **Abnormal-end residue:** counted, and spawn is refused when free storage is low.
+
+Review r1 requested.
+
+## OSE-203 phase 1 review r1 — 2026-12-07
+
+Reviewed `72907bd..7868dac` on `review/OSE-203-r1` at the high tier: **changes requested; phase 2 remains closed.** R203-1: the CTHREAD binding claim assumes an unchecked IDENTIFY succeeded and EXP-001 does not prove the selected CDE/address or absence of a library search. R203-2: direct `try(__call)` discards every normal return code and needs a separate per-slot RC/ABEND result. R203-3: libc370 silently stops after 49 supplied argv words. R203-4: the existing do-nothing STAX exit cannot wake a child wait. R203-5: concurrent PARM/plist/environment ownership is unspecified despite M1's shared buffers. The authorization-window analysis and ATTACH-DE rejection otherwise check out. Host 383 OK/16 skipped outside the sandbox after an invalid restricted run; repository/range/password checks pass. No guest, lease, authorized execution, mutation, merge or push.
+- Rework r1 (coordinator, 2026-12-07): R203-1 pre-ATTACH CTHREAD binding check (IDENTIFY RC 4 plus a unique minor CDE at `V(CTHREAD)`; collision test gates spawn); R203-2 per-slot request object, ECB wins on abnormal task end; R203-3 at most 49 argv words; R203-4 `wait` blocks, attention absorbed; R203-5 per-slot PARM, plist and environment until reaped. Documents only; review request r2.
+
+## OSE-203 phase 1 review r2 — 2026-12-07
+
+Focused review `31914c4..c098d8d` on `review/OSE-203-r2` at the high tier: **changes requested; phase 2 remains closed and the second failed phase review is escalated to the human.** R203-2/3/4 are closed. R203-6: IDENTIFY printed p. 151 is PDF 169, not 168. R203-7: summary/ADR/handoff refuse IDENTIFY RC 0 while the detailed algorithm accepts it. R203-8: a foreign CTHREAD receives the CTHDTASK pointer containing the function and arguments, so H-C4 is not a fallback binding guarantee; the collision check must be the sole gate. R203-9: the API's explicit `envp`/`cwd` are not serialized by the proposed `sh_env_block` snapshot or given precedence/error rules. Repo/range/password checks pass; r1's identical-code host 383 OK/16 skipped retained. No guest, lease, authorized execution, mutation, merge or push.
+- Escalation (2026-12-08): the human chose rework r2 with the coordinator's proposed rules. Rework r2 (coordinator): R203-6 IDENTIFY p. 151 cited as [169]; R203-7 only IDENTIFY RC 4 passes, any other code or CDE mismatch refuses with `EACCES` and latches spawn closed; R203-8 the thread-function "second line" removed, H-C4 diagnostic only, the pre-ATTACH check is the sole fail-closed gate; R203-9 `ose_spawn` serializes the caller's `envp`/`cwd` (`ose_envblk_build`; names as `sh_env_valid`, values <= 200, duplicates `EINVAL`, > 64 variables or > 8192 bytes `E2BIG`, absolute `cwd` replaces `PWD`), validated before any side effect. Documents only; review request r3.
+
+## OSE-203 phase 1 review r3 — 2026-12-09
+
+Focused review `a2d1055..f8c7ceb` on `review/OSE-203-r3` at the high tier: **changes requested; phase 2 remains closed.** R203-6 through R203-9 are corrected and R203-5 is closed. R203-10/P2: IDENTIFY RC 0 adds the shell's minor CDE, contradicting the design's general no-side-effect refusal claim; specify and test that mutation while retaining the latch. R203-11/P2: child PPA/GRT identifies the target runtime, not the selected CTHREAD driver, so it is not a valid positive H-C3 oracle; observe entry into the expected driver directly or record the normal-path saved-R15 diagnostic. Repository, range and password-value checks pass; r1's identical-code host result (383 OK/16 skipped) retained. No guest, lease, authorized execution, mutation, merge or push.
+- Rework r3 (coordinator, 2026-12-09): R203-10 the binding refusal's side effects stated exactly (never LOAD, allocation or ATTACH; IDENTIFY RC 0 leaves the shell's own minor `CTHREAD` CDE until OMVS ends, unused because of the latch), with stubbed host tests asserting each transition; R203-11 positive H-C3 oracle is the child's PRB `RBCDE1` (H-C5), calibrated by a one-time gate bypass in the collision setup, PPA/GRT dropped as oracle, H-C4 kept separate. Documents only; review request r4.
+
+## OSE-203 phase 1 review r4 — 2026-12-09
+
+Focused review `ce3613a..e414c99` on `review/OSE-203-r4` at the high tier: **VERIFIED; R203-10 and R203-11 are closed, and phase 1 has independent high review. Phase 2 remains closed pending the human's explicit approval.** The RC 0 mutation and latch tests are exact. The positive oracle now reads the supervisor-built PRB's `RBCDE1`, supported by pinned TCB/RB layouts and libc370's own startup use, while H-C5 correctly leaves the ATTACH/minor-entry result to a discriminating normal/foreign calibration and fails closed if it is ambiguous. Repository, range and password-value checks pass; r1's identical-code host result (383 OK/16 skipped) retained. No guest, lease, authorized execution, mutation, merge or push.
+
+## OSE-203 phase 2 approval — 2026-12-09
+
+Review r4 VERIFIED phase 1 (`ce3613a..e414c99`, `c379235`). The human approved phase 2, ADR 0013 (now Accepted) and the authorization rule in writing ("Approve phase 2, merge and push"), recorded on the card. Phase 1 documents merged to main and pushed by the human's instruction. Phase 2 (code, host tests, then guest tests under a lease) starts on `task/OSE-203-m2-spawn-wait-exit`.

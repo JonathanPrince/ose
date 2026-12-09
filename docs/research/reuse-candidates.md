@@ -45,3 +45,11 @@ Three copies exist in test code: `src/utils/ufstest/ufstest.c`, `tests/guest/pos
 | dash lexer | R2/R3 | 2026-12-02 (OSE-018), confirmed 2026-12-03 (OSE-105) | Not verified (BSD-style) | rejected for word splitting. The lexer is bound into its parser and expands variables, globs and here-docs. R4 (46 lines) was kept. | `tasks/OSE-018-reuse-strategy.md`; `tasks/OSE-105-m1-guest-acceptance.md` | Planning a full shell grammar (pipes, redirection, `$`): that needs a full evaluation first (M2) |
 | mksh lexer | R2/R3 | same | Not verified (MirOS) | rejected for word splitting, same reason | same | same |
 | A full POSIX shell (bash, dash, mksh, a Thompson/V6 shell) | R2/R3 | 2026-12-02 (OSE-018) | Not verified (bash is GPL-3.0, copyleft, so the human decides) | rejected for now. These shells need fork and job control, which ADR 0009 and spec §63 rule out before the process model allows them. | `tasks/OSE-018-reuse-strategy.md`; ADR 0009 | The process-manager milestone, or a process-model change |
+
+## Process creation in the lab shell (OSE-203 phase 1)
+
+| Candidate / version | Class | Evaluated | Licence evidence | Outcome | Evidence | Reconsider when |
+|---|---|---|---|---|---|---|
+| libc370 `cthread_create_ex` / `CTHREAD` driver / `cthread_detach` / `cthread_delete`, `fcde4e88` | R0 | 2026-12-07 (OSE-203) | BSD-style, `LICENSE` at the pin | selected, on condition (corrected in OSE-203 rework r1, R203-1): ATTACHes `CTHREAD` by name, which resolves to the shell's own driver only if no other `CTHREAD` was in the job pack area first; `@@CRT0` ignores the IDENTIFY return code, so OSE adds a pre-ATTACH binding check (the only gate, RC 4 required, OSE-203 rework r2); measured in EXP-001 | `docs/research/2026-12-07-process-prototype-design.md` §1, §6 | `SZERO=NO` is adopted (H-R1), which needs OSE's own ATTACH of `CTHREAD`; or libc370 changes the driver |
+| MVP packages in the lock (NJE38, ISPF, ISPTHEME, OPNTERSE, REVIEW, DFSPC, DALCDS, DUCBD, CCOMPR, FINDSRCH, ISPOPT5, ULXL01, WRLDWTCH, MACLIB), `4c004a59` | R0 | 2026-12-07 (OSE-203) | — | rejected: none provides process management (by name and description) | same, §6 | a package adds task management |
+| Public process libraries for MVS 3.8j | R1-R3 | 2026-12-07 (OSE-203) | — | deferred: none among the pins, none searched outside them | same, §6 | phase 2 hits a gap a library would fill |
