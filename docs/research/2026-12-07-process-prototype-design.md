@@ -247,3 +247,33 @@ The thread function always returns 0, so a task that ended normally posts a zero
 - Whether the prototype should switch to `SZERO=NO` (after H-R1).
 - The free-storage threshold for refusing spawn (proposed 512 KiB; to confirm from the phase 2 probe).
 - Concurrent spawns of one module (refused in this design).
+
+## Phase 2 findings (2026-12-09, guest)
+Measured in the guest on disposable volume `ose-g203-a` under a lease. Evidence: `artifacts/evidence/ose-203/guest/runs/<run>/run/` (`result.json`, screens, `mvslog.txt`). The passing run is `20261209T231227Z-141`: 58 required checks, hercules rc 0. This section records results; the sections above are the reviewed design and are not rewritten.
+
+- **H-C3 (binding gate): holds.**
+  - Positive (session P): IDENTIFY RC 4, not latched, one IDENTIFY.
+  - Collision (session Q, LDRCT LOADs a foreign `CTHREAD` first): IDENTIFY RC 8, spawn refused with "thread driver not bound", latched; the next spawn was refused as "spawn closed", with no second IDENTIFY.
+  - Address hook (session R): refused and latched (why 4).
+- **H-C5 (`RBCDE1` oracle): holds.**
+  - Positive: `RBCDE1` equals the CDE the walk found, the shell's minor `CTHREAD` CDE (9CB868 in run -141).
+  - Calibration (gate bypassed once in session Q): `RBCDE1` named the foreign CDE, the only `CTHREAD` CDE in that session (9D3498 in run -141). Its driver address was LDRCT's EPA of the foreign module (0E7248). The two values differ, so the oracle separates the cases.
+  - Run `20261209T225632Z-987` gave the same address (9D56A0) in sessions P and Q. They are separate TSO address spaces with the same layout. The calibration is therefore checked within session Q, never against another session.
+- **H-C4 (diagnostic):** the driver address equals `V(CTHREAD)` for the shell's driver and differs for the foreign one (0E7248).
+- **H-C1, H-C2:** shown in use. Children ran the shell-loaded copy, returned their codes (0, 7, 0–19), saw their argv, environment and `PWD`, and were reaped.
+- **End-status rows (§5):** return, U0042, S0C4, `try()` failure (not run, 126) and S13E by the shell each gave the designed status.
+- **Deviation: an ABEND in the child outside `try()`** (test hook 2).
+  - Designed: status from the ECB, the shell continues.
+  - Observed in runs `20261209T224140Z-131`, `20261209T225632Z-987` and `-141`: the shell kept its prompt, but its next terminal input of any kind (even `_echo`) ended it with "OMVST ENDED DUE TO ERROR+". The TSO session then did not answer a `CALL` for 90 s. The shell's own `try()` recovery reported "cleanup-only, retry suppressed" (`mvslog.txt`), apparently only at LOGOFF.
+  - Probable mechanism (hypothesis, not verified): an ESTAI request extends to all subtasks of the task it was made for (GC28-0683-3, ESTAI section, `GC28-0683-3_*.txt:3018-3021`). The TMP's recovery for the command would then see the child's ABEND when no ESTAE of the child catches it. TSO's "?" gave no second-level message, so the completion code was not captured.
+  - The window outside `try()` is libc370's driver (`@@cthrd.asm`: `@@CRTSET`, which ABENDs 801 when out of storage, and `@@CTEXIT`/`@@CRTRES`) and a few loads in the thread function. Closing it needs OSE's own ATTACH with an ESTAI, not libc370's `cthread_create_ex`. That is a design change: **human decision**.
+  - JSCBAUTH is clear while any child exists (rule 1; checked at every prompt), so this end does not leave the step authorized. The JSCBAUTH probe after this end could not run (the CALL got no answer).
+- **Attention during `wait` (R203-4): changed.**
+  - TSO keeps a PA1 pressed during `wait` pending, and the next TGET returns RC 8 at once (runs -131, -987). A TGET NOWAIT right after the wait did not report it (run -987).
+  - The shell now takes RC 8 from the first TGET after a blocking `wait` as that attention: it is absorbed, with "omvs: attention during wait ignored". Cost: PA1 at exactly that prompt needs a second press. Run -141: absorbed, and the shell answered the next command.
+- **Acceptance 5:** two children ran at once with distinct environments and were both reaped; 20 spawns gave 20 distinct, increasing pids.
+- **Not tested in phase 2 so far:**
+  - H-A1: by rule 1, no window opens while a child exists, and the test of that refusal passes. A child seeing TESTAUTH during a window would need a hook that breaks rule 1.
+  - H-I1: concurrent TGET.
+  - H-R1: `SZERO=NO`; needs OSE's own ATTACH.
+  - The SA03 row: a module returning with its own subtasks still attached.

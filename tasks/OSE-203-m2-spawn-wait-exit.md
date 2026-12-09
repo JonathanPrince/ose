@@ -70,6 +70,34 @@ Phase 2 (defined in detail by the reviewed design; at least):
   - Not changed by this approval: spawn opens only if the phase 2 binding gate (H-C3 collision test with the H-C5 oracle and its calibration) passes; otherwise the escalation trigger applies. Guest runs need a lease. Any new authorized code, SVC or APF change still needs separate human approval.
 
 ## Handoff
+- **Phase 2 (2026-12-09, coordinator; stopped for a human decision before review).** Range `806a20f..` this commit, on `task/OSE-203-m2-spawn-wait-exit`.
+  - **Code:**
+    - `src/process/`: the pure parts `prargv.c`, `prenv.c`, `prbind.c`, `prstat.c` and `prtab.c`, and the MVS part `prspawn.c`.
+    - `src/omvs/`: `&`, `wait`, `$!`, the window rule, `exit` with children, and the absorbed attention after `wait`. `omvsexec.c` is split into `ext_prepare`/`ext_unload`; the test registry adds `proct`/`procu`.
+    - Test modules `tests/guest/process/`: PROCT/PROCU, LDRCT, and the foreign CTHREAD.
+    - No new authorized code, SVC or APF change.
+  - **Guest:** run `20261209T231227Z-141` (`sh tests/guest/process/run.sh`), RC 0, `ok=True`, 58 required checks, hercules rc 0. Evidence: `artifacts/evidence/ose-203/guest/runs/20261209T231227Z-141/run/`.
+    - **H-C3 gate (collision, positive, address hook, latch): holds, so spawn is open.**
+    - H-C5 oracle and its calibration: hold. H-C4 diagnostic: as designed.
+    - Acceptance 4 and 5, the end-status rows (0/7, U0042, S0C4, `try()` failure, S13E), 49/50 argv, the literal `envp`/`cwd` test, a file built-in refused, the same module refused, `exit` refused once then ending the child, JSCBAUTH clear at READY, 20 distinct pids.
+    - Results in the design note, "Phase 2 findings".
+  - **Acceptance 6:** M1 suite `sh tests/guest/omvs/run.sh`, run `20261209T232421Z-854`, RC 0, `ok=True`.
+  - **Acceptance 7:** `python -m unittest discover -s tests/host -p "test_*.py"`: RC 0, 387 tests OK (before the last `omvs.c` change). After it, `python -m unittest tests.host.test_omvscmd tests.host.test_omvsreg tests.host.test_process tests.host.test_omvs_guest`: 45 OK. `python scripts/check_repo.py` RC 0; `git diff --check` RC 0.
+  - **Deviation (human decision): an ABEND in the child outside `try()` ends the shell.** Design §5 expected status from the ECB and the shell continuing. In three runs (`20261209T224140Z-131`, `-987`, `-141`, test hook 2), the shell's next terminal input ended it with "ENDED DUE TO ERROR+", and the TSO session did not answer a `CALL` until LOGOFF.
+    - Probable mechanism (hypothesis): the TMP's ESTAI extends to the child (GC28-0683-3).
+    - The window is libc370's driver code around the call: `@@CRTSET` (ABEND 801 when out of storage) and `@@CTEXIT`/`@@CRTRES`.
+    - JSCBAUTH is clear whenever a child exists, so the step is not left authorized.
+    - Options:
+      - (a) accept it as a known limit of the prototype and record it in ADR 0013;
+      - (b) a design change: OSE's own ATTACH of `CTHREAD` with an ESTAI. This needs a phase 1-style review, and it would also enable H-R1.
+    - The guest driver reports this under DEVIATIONS, outside `ok`.
+  - **Changed behaviour (R203-4):** an attention during `wait` stays pending in TSO, and the next TGET returns RC 8 at once. The shell now absorbs RC 8 from the first TGET after a `wait`. Cost: a PA1 at exactly that prompt needs a second press.
+  - **Not yet tested:**
+    - H-I1: concurrent TGET.
+    - The SA03 row: a module returning with subtasks attached.
+    - H-R1: needs OSE's own ATTACH.
+    - H-A1: rule 1 opens no window while a child exists, and the refusal is tested; a test would need a hook that breaks rule 1.
+  - **Next action: the human decides the deviation (a or b) and whether H-I1 and SA03 must be tested before review.** Then independent high review of phase 2 (privileged context: the shell is APF-authorized).
 - **Rework r3 (2026-12-09, coordinator; review request r4).** Range `ce3613a..` this commit: documents only. The human's 2026-12-08 decision to continue rework stands; this is the third phase-1 review round, so the human again decides after r4.
   - **R203-10:** §1 step 4 now states the refusal's exact side effects: no LOAD, slot allocation or ATTACH ever; with IDENTIFY RC 0 the shell's own minor `CTHREAD` CDE has been added and stays until OMVS ends, unused by OSE because of the latch. The "has already done nothing" and "no side effect" wording is narrowed in the note (§1, §3) and ADR 0013. Host tests (step 5) assert each transition through stubs: latch, `_status`, zero LOAD/allocation/ATTACH calls, the added CDE for RC 0, and no second IDENTIFY.
   - **R203-11:** the positive H-C3 test's oracle is now the child's PRB `RBCDE1`, read by the test build's thread function from `TCBRBP` (`IKJRB.macro:154-155, 302-317`, `IKJTCB.macro:88`). The supervisor builds the PRB, so the value identifies the CDE ATTACH selected regardless of which driver code ran. Which CDE (minor or major) it holds is hypothesis H-C5. A calibration run in the collision setup, with the gate bypassed once by a test hook, must show the foreign CDE; if both runs match, there is no oracle and spawn stays closed. PPA/GRT are no longer the oracle. The H-C4 saved-R15 value is recorded but kept separate, and neither is a gate.
