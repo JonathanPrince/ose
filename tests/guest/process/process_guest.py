@@ -193,7 +193,7 @@ def session_p(s, dsn):
     # acceptance 4 and the positive binding case
     cmd(s, "export V=one", "p-export-one", r"\$")
     mark(s, "p-mark-1")
-    pid = spawn(s, 'proct 3 7 A x "b c"', "p_spawn_a")
+    pid = spawn(s, "proct 3 7 A x 'b c'", "p_spawn_a")
     DATA["p_pid_a"] = pid
     scr = wait_for(s, "$!", "p-wait-a", rf"\[{pid}\] exit status 7") if pid else ""
     CHECKS["p_spawn_wait_rc"] = bool(pid) and f"[{pid}] exit status 7" in scr
