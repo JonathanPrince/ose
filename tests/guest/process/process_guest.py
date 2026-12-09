@@ -105,16 +105,19 @@ def norm(scr):
 
 
 def nwait(s, pattern, label, timeout=60, fail=True):
-    """Tso.wait on the normalized screen; returns the normalized text."""
+    """Tso.wait on the normalized screen; returns the normalized text of
+    every page shown while waiting (a full page ends in "***" and is kept
+    before the Enter that clears it), so output split over pages is read."""
     end = time.time() + timeout
+    pages = []
     while time.time() < end:
         time.sleep(2)
         s.t.do("Wait(3,Output)")
         scr = s.t.screen()
-        if re.search(pattern, norm(scr), re.M):
-            return norm(s.snap(label))
+        if re.search(pattern, "\n".join(pages + [norm(scr)]), re.M):
+            return "\n".join(pages + [norm(s.snap(label))])
         if re.search(MORE, scr, re.M):
-            s.snap(label + "-more")     # keep the screen the Enter clears
+            pages.append(norm(s.snap(label + "-more")))     # keep the screen the Enter clears
             s.t.do("Enter()")
     s.snap(label + "-timeout")
     if fail:
@@ -256,12 +259,16 @@ def session_p(s, dsn):
                         and st["last_comp"] == "13E000")
 
     # R203-3: 49 words accepted, 50 refused (proct's own 3 words count)
-    words = " ".join(chr(ord("a") + i % 26) for i in range(46))
+    # "0 0" are two words: with 47 more the child gets 49 after argv[0]; the
+    # first of the 47 is PROCT's tag, so it prints W1..W46 (the last is "u")
+    words = " ".join(chr(ord("a") + i % 26) for i in range(47))
     pid = spawn(s, f"proct 0 0 {words}", "p_spawn_49")
     scr = wait_for(s, "$!", "p-wait-49", rf"\[{pid}\] exit status 0") if pid else ""
-    CHECKS["p_argv49"] = bool(scr) and "W46=[t]" in scr and "W47=" not in scr
-    pid = spawn(s, f"proct 0 0 {words} u", "p_spawn_50")
+    CHECKS["p_argv49"] = bool(scr) and "W46=[u]" in scr and "W47=" not in scr
+    pid = spawn(s, f"proct 0 0 {words} v", "p_spawn_50")
     CHECKS["p_argv50"] = pid is None and "49 words" in str(DATA.get("p_spawn_50"))
+    if pid:                             # accepted by mistake: reap it
+        wait_for(s, "$!", "p-wait-50", rf"\[{pid}\] ")
 
     # R203-4: attention during wait
     pid = spawn(s, "proct 10 0 Q", "p_spawn_attn")
@@ -341,9 +348,16 @@ def session_d(s, dsn):
     DATA["d_screen_lines"] = [l for l in scr.split("\n") if l.strip()][-12:]
     alive = None
     if pid and re.search(READY, scr, re.M) is None:   # the shell is still there
+        # poll only (pr_status), then reap: which of the two ends the shell
+        DATA["d_pstatus"] = pstatus(s, "d_pstatus")
         s.send(f"wait {pid}")
         alive = nwait(s, rf"\[{pid}\] [^\n]+|{READY}", "d-wait-outside", 60, fail=False)
     DATA["d_wait"] = (alive or "").split("\n")[-8:]
+    scr = norm(s.t.screen())
+    if "ENDED DUE TO ERROR" in scr:     # TSO's second-level message: the code
+        s.send("?")
+        why = nwait(s, READY, "d-why", 30, fail=False) or ""
+        DATA["d_why"] = [l for l in why.split("\n") if l.strip()][-6:]
     CHECKS["p_abend_outside"] = bool(pid) and alive is not None and f"[{pid}] ended by ABEND U0043" in alive
 
 
