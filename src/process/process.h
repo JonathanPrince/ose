@@ -150,6 +150,7 @@ typedef struct {
     unsigned driver;                    /* V(CTHREAD)                       */
     unsigned last_drv;                  /* H-C4 value of the last child     */
     unsigned last_rbcde, last_rbstab;   /* H-C5 oracle (test build)         */
+    unsigned last_comp;                 /* completion code of the last end  */
 } PR_PSTAT;
 int  ose_spawn(int *pid, const char *path, char *const argv[], char *const envp[],
                const char *cwd, const int fds[3]);

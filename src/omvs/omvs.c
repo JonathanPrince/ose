@@ -76,6 +76,13 @@
 **              not return to READY normally (U3905)
 **   _termabend at the end of the shell, the session close ABENDs U3906
 **              before it reaches UFSD (review R104-1); the same end, U3905
+**   _pstatus   OSE-203: children, abnormal ends, the binding latch and
+**              IDENTIFY count, and the H-C4/H-C5 values of the last child
+**   _childhook N  OSE-203, one-shot for the next spawn: 1 try() "fails",
+**              2 ABEND outside try(), 3 bypass the binding gate (H-C5
+**              calibration), 4 the gate expects another driver address
+**   _spawnlit  OSE-203 R203-9: two spawns with literal envp/cwd arrays
+**   _endall    OSE-203: end (S13E) and reap every child now
 ** The OMVS build treats `_` lines as unknown commands.
 */
 #include <stdio.h>
@@ -201,12 +208,32 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
         PR_PSTAT p;
         ose_proc_status(&p);
         sprintf(msg, "OMVST PSTATUS CHILDREN=%d RUNNING=%d ABNORMAL=%d LASTPID=%d LATCHED=%d WHY=%d IDRC=%X"
-                " IDENTIFIES=%d", p.children, p.running, p.abnormal, p.last_pid, p.latched, p.bind_why,
-                (unsigned)p.bind_idrc, p.identifies);
+                " IDENTIFIES=%d LASTCOMP=%06X", p.children, p.running, p.abnormal, p.last_pid, p.latched,
+                p.bind_why, (unsigned)p.bind_idrc, p.identifies, p.last_comp);
         term_put(msg);
         sprintf(msg, "OMVST PORACLE DRIVER=%06X BINDCDE=%06X LASTDRV=%06X RBSTAB=%02X RBCDE=%06X",
                 p.driver, p.bind_cde, p.last_drv, p.last_rbstab & 0xFFU, p.last_rbcde);
         term_put(msg);
+    } else if (strcmp(arg, "_spawnlit") == 0) {
+        /* R203-9: explicit envp and cwd through ose_spawn, not the shell's
+        ** table; the arrays are changed after the first spawn */
+        char e1[] = "V=lit1", e2[] = "PWD=/wrong", c1[] = "/lit/one";
+        char *envp[] = {e1, e2, 0};
+        char *a1[] = {"proct", "6", "0", "L1", "x y", 0};
+        char *a2[] = {"procu", "2", "0", "L2", 0};
+        int p1 = 0, p2 = 0, r1, r2;
+
+        r1 = ose_spawn(&p1, "proct", a1, envp, c1, 0);
+        strcpy(e1, "V=bad1");
+        strcpy(c1, "/bad/1");
+        envp[1] = 0;
+        strcpy(e1, "V=lit2");
+        r2 = ose_spawn(&p2, "procu", a2, envp, "/lit/two", 0);
+        e1[2] = 'X';
+        sprintf(msg, "OMVST SPAWNLIT RC1=%d PID1=%d RC2=%d PID2=%d", r1, p1, r2, p2);
+        term_put(msg);
+    } else if (strcmp(arg, "_endall") == 0) {
+        sayn("OMVST ENDALL %d", ose_end_all(), 0, 0);
     } else if (strncmp(arg, "_childhook ", 11) == 0) {
         ose_test_hook(arg[11] - '0');
         sayn("OMVST CHILDHOOK %d", arg[11] - '0', 0, 0);

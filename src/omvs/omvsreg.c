@@ -38,6 +38,8 @@ static const REGENT registry[] = {
     {"/bin/abendt", "ABENDT"},      /* ABENDs U0042 (acceptance 3) */
     {"/bin/br14", "IEFBR14"},       /* a system module, not in the OSE library: refused, no LINK */
     {"/bin/envt", "ENVT"},          /* prints getenv() results; OSE-104 acceptance 4 */
+    {"/bin/proct", "PROCT"},        /* OSE-203: waits, prints argv/env, ends by mode */
+    {"/bin/procu", "PROCU"},        /* OSE-203: the same, a second module name */
 #endif
     {0, 0}
 };

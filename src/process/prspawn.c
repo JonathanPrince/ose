@@ -66,6 +66,7 @@ static int      g_last_pid;
 static char     g_why[120];             /* detail of the last refusal      */
 static unsigned g_bind_cde;             /* the CTHREAD CDE the walk found  */
 static unsigned g_last_rbcde, g_last_rbstab, g_last_drv; /* last child's  */
+static unsigned g_last_comp;
 static unsigned char g_scratch[OSE_ENVBLK_MAX];
 
 extern int cthread_driver(void) asm("CTHREAD");    /* V(CTHREAD) */
@@ -379,6 +380,7 @@ static void poll_ended(void)
         s->status = pr_status(m->task->termecb, &m->req, &s->end);
         if (s->end.how == PR_END_ABEND)
             g_abnormal++;
+        g_last_comp = s->end.comp;
         g_last_rbcde = m->rbcde;
         g_last_rbstab = m->rbstab;
         g_last_drv = m->drv_entry;
@@ -510,6 +512,7 @@ void ose_proc_status(PR_PSTAT *p)
     p->last_drv = g_last_drv;
     p->last_rbcde = g_last_rbcde;
     p->last_rbstab = g_last_rbstab;
+    p->last_comp = g_last_comp;
 }
 
 #ifdef OMVS_TEST_HOOKS
