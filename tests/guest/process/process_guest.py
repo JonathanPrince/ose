@@ -77,6 +77,7 @@ REQUIRED = {
     "p_tryfail": "design §5: try() failed: not run",
     "p_abend_outside": "design §5: ABEND outside try(): from the ECB",
     "p_s13e": "design §5: ended by the shell: S13E",
+    # p_abend_outside runs last, in session D
     "p_argv49": "R203-3: 49 words accepted",
     "p_argv50": "R203-3: 50 words refused",
     "p_attention": "R203-4: attention during wait is absorbed",
@@ -113,6 +114,7 @@ def nwait(s, pattern, label, timeout=60, fail=True):
         if re.search(pattern, norm(scr), re.M):
             return norm(s.snap(label))
         if re.search(MORE, scr, re.M):
+            s.snap(label + "-more")     # keep the screen the Enter clears
             s.t.do("Enter()")
     s.snap(label + "-timeout")
     if fail:
@@ -247,10 +249,6 @@ def session_p(s, dsn):
     pid = spawn(s, "proct 0 0 T", "p_spawn_tryfail")
     scr = wait_for(s, "$!", "p-wait-tryfail", rf"\[{pid}\] not run") if pid else ""
     CHECKS["p_tryfail"] = bool(scr) and "PROCT T " not in scr
-    cmd(s, "_childhook 2", "p-hook2", r"OMVST CHILDHOOK 2")
-    pid = spawn(s, "proct 0 0 O", "p_spawn_outside")
-    scr = wait_for(s, "$!", "p-wait-outside", rf"\[{pid}\] ended by ABEND U0043") if pid else ""
-    CHECKS["p_abend_outside"] = bool(scr)
     pid = spawn(s, "proct 60 0 K", "p_spawn_kill")
     scr = cmd(s, "_endall", "p-endall", r"OMVST ENDALL \d+")
     st = pstatus(s, "p_pstatus_endall")
@@ -332,6 +330,23 @@ def session_q(s, dsn):
     DATA["q_ldrct_leave"] = re.findall(r"LDRCT LEAVE [^\n]*", scr)
 
 
+def session_d(s, dsn):
+    """Last: an ABEND in the child outside try() (run 20261209T222109Z-1602
+    ended the shell). Every screen is kept; the shell's end is recorded."""
+    og.call(s, dsn, "OMVST", "d-start", PROMPT)
+    cmd(s, "_childhook 2", "d-hook2", r"OMVST CHILDHOOK 2")
+    pid = spawn(s, "proct 0 0 O", "d_spawn_outside")
+    time.sleep(10)
+    scr = norm(s.snap("d-after-10s"))
+    DATA["d_screen_lines"] = [l for l in scr.split("\n") if l.strip()][-12:]
+    alive = None
+    if pid and re.search(READY, scr, re.M) is None:   # the shell is still there
+        s.send(f"wait {pid}")
+        alive = nwait(s, rf"\[{pid}\] [^\n]+|{READY}", "d-wait-outside", 60, fail=False)
+    DATA["d_wait"] = (alive or "").split("\n")[-8:]
+    CHECKS["p_abend_outside"] = bool(pid) and alive is not None and f"[{pid}] ended by ABEND U0043" in alive
+
+
 def session_r(s, dsn):
     og.call(s, dsn, "OMVST", "r-start", PROMPT)
     cmd(s, "_childhook 4", "r-hook4", r"OMVST CHILDHOOK 4")
@@ -382,7 +397,7 @@ def main():
         print(f"deploy: members {members}")
         if CHECKS["deploy"]:
             mark0 = len(h.console)
-            for tag, fn in (("p", session_p), ("q", session_q), ("r", session_r)):
+            for tag, fn in (("p", session_p), ("q", session_q), ("r", session_r), ("d", session_d)):
                 s = og.Tso(tso, ev, tag, secrets)
                 s.herc = h
                 try:
