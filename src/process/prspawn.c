@@ -499,6 +499,7 @@ const char *ose_why_spawn(void)
 void ose_proc_status(PR_PSTAT *p)
 {
     init();
+    poll_ended();
     p->children = prt_count(&g_tab, -1);
     p->running = prt_count(&g_tab, PR_RUNNING);
     p->abnormal = g_abnormal;

@@ -207,12 +207,15 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
     } else if (strcmp(arg, "_pstatus") == 0) {
         PR_PSTAT p;
         ose_proc_status(&p);
-        sprintf(msg, "OMVST PSTATUS CHILDREN=%d RUNNING=%d ABNORMAL=%d LASTPID=%d LATCHED=%d WHY=%d IDRC=%X"
-                " IDENTIFIES=%d LASTCOMP=%06X", p.children, p.running, p.abnormal, p.last_pid, p.latched,
-                p.bind_why, (unsigned)p.bind_idrc, p.identifies, p.last_comp);
+        /* short lines: the guest driver reads them from an 80-column screen */
+        sprintf(msg, "OMVST PS1 CH=%d RUN=%d ABN=%d PID=%d", p.children, p.running, p.abnormal, p.last_pid);
         term_put(msg);
-        sprintf(msg, "OMVST PORACLE DRIVER=%06X BINDCDE=%06X LASTDRV=%06X RBSTAB=%02X RBCDE=%06X",
-                p.driver, p.bind_cde, p.last_drv, p.last_rbstab & 0xFFU, p.last_rbcde);
+        sprintf(msg, "OMVST PS2 LATCH=%d WHY=%d IDRC=%X IDS=%d COMP=%06X", p.latched, p.bind_why,
+                (unsigned)p.bind_idrc, p.identifies, p.last_comp);
+        term_put(msg);
+        sprintf(msg, "OMVST PS3 DRV=%06X BCDE=%06X LDRV=%06X", p.driver, p.bind_cde, p.last_drv);
+        term_put(msg);
+        sprintf(msg, "OMVST PS4 RBSTAB=%02X RBCDE=%06X END", p.last_rbstab & 0xFFU, p.last_rbcde);
         term_put(msg);
     } else if (strcmp(arg, "_spawnlit") == 0) {
         /* R203-9: explicit envp and cwd through ose_spawn, not the shell's

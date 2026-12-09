@@ -95,8 +95,41 @@ REQUIRED = {
 CHECKS, DATA = {}, {}
 
 
+def norm(scr):
+    """The screen as text, with the 3270 code page's Y-acute and diaeresis
+    read as [ and ]. Rows are not joined: every row is padded to 80 columns,
+    so a wrapped line cannot be told from a full one; the hooks this driver
+    parses print lines shorter than 80 columns."""
+    return "\n".join(r.rstrip() for r in scr.split("\n")).replace("Ý", "[").replace("¨", "]")
+
+
+def nwait(s, pattern, label, timeout=60, fail=True):
+    """Tso.wait on the normalized screen; returns the normalized text."""
+    end = time.time() + timeout
+    while time.time() < end:
+        time.sleep(2)
+        s.t.do("Wait(3,Output)")
+        scr = s.t.screen()
+        if re.search(pattern, norm(scr), re.M):
+            return norm(s.snap(label))
+        if re.search(MORE, scr, re.M):
+            s.t.do("Enter()")
+    s.snap(label + "-timeout")
+    if fail:
+        raise TimeoutError(f"{s.tag} {label}: no {pattern!r} within {timeout}s")
+    return None
+
+
 def cmd(s, text, label, until, timeout=45):
-    return og.shell_cmd(s, text, label, until, timeout)
+    for _ in range(3):              # a full screen ends in "***": clear it first
+        if not re.search(MORE, s.t.screen(), re.M):
+            break
+        s.t.do("Enter()")
+        time.sleep(2)
+    s.send(text)
+    scr = nwait(s, until, label, timeout)
+    time.sleep(1)
+    return scr
 
 
 _marks = [0]
@@ -110,17 +143,19 @@ def mark(s, label):
 
 
 def pstatus(s, label):
-    scr = cmd(s, "_pstatus", label, r"OMVST PORACLE DRIVER=\w+ BINDCDE=\w+ LASTDRV=\w+ RBSTAB=\w+ RBCDE=\w+")
-    p = re.findall(r"OMVST PSTATUS CHILDREN=(\d+) RUNNING=(\d+) ABNORMAL=(\d+) LASTPID=(\d+) LATCHED=(\d+) "
-                   r"WHY=(\d+) IDRC=(\w+) IDENTIFIES=(\d+) LASTCOMP=(\w+)", scr)
-    o = re.findall(r"OMVST PORACLE DRIVER=(\w+) BINDCDE=(\w+) LASTDRV=(\w+) RBSTAB=(\w+) RBCDE=(\w+)", scr)
-    if not p or not o:
+    scr = cmd(s, "_pstatus", label, r"OMVST PS4 RBSTAB=\w+ RBCDE=\w+ END")
+    p1 = re.findall(r"OMVST PS1 CH=(\d+) RUN=(\d+) ABN=(\d+) PID=(\d+)", scr)
+    p2 = re.findall(r"OMVST PS2 LATCH=(\d+) WHY=(\d+) IDRC=(\w+) IDS=(\d+) COMP=(\w+)", scr)
+    p3 = re.findall(r"OMVST PS3 DRV=(\w+) BCDE=(\w+) LDRV=(\w+)", scr)
+    p4 = re.findall(r"OMVST PS4 RBSTAB=(\w+) RBCDE=(\w+) END", scr)
+    if not (p1 and p2 and p3 and p4):
         return None
-    k = ("children", "running", "abnormal", "last_pid", "latched", "why", "idrc", "identifies", "last_comp")
-    d = dict(zip(k, p[-1]))
-    for f in ("children", "running", "abnormal", "last_pid", "latched", "why", "identifies"):
+    d = dict(zip(("children", "running", "abnormal", "last_pid"), map(int, p1[-1])))
+    d.update(zip(("latched", "why", "idrc", "identifies", "last_comp"), p2[-1]))
+    for f in ("latched", "why", "identifies"):
         d[f] = int(d[f])
-    d.update(zip(("driver", "bind_cde", "last_drv", "rbstab", "rbcde"), o[-1]))
+    d.update(zip(("driver", "bind_cde", "last_drv"), p3[-1]))
+    d.update(zip(("rbstab", "rbcde"), p4[-1]))
     DATA[label] = d
     return d
 
@@ -236,7 +271,7 @@ def session_p(s, dsn):
         s.send("wait $!")
         time.sleep(4)
         s.t.do("PA(1)")
-        DATA["p_attn_screen"] = s.wait(rf"\[{pid}\] exit status 0", "p-wait-attn", 60, fail=False) is not None
+        DATA["p_attn_screen"] = nwait(s, rf"\[{pid}\] exit status 0", "p-wait-attn", 60, fail=False) is not None
         alive = mark(s, "p-mark-attn")
         CHECKS["p_attention"] = DATA["p_attn_screen"] and bool(alive)
     else:
@@ -258,7 +293,7 @@ def session_p(s, dsn):
     scr = cmd(s, "exit", "p-exit-1", r"processes are running; wait for them, or exit again to end them")
     CHECKS["p_exit_refused_once"] = bool(pid) and "1 processes are running" in scr
     s.send("exit")
-    scr = s.wait(READY, "p-exit-2", 60, fail=False) or ""
+    scr = nwait(s, READY, "p-exit-2", 60, fail=False) or ""
     CHECKS["p_exit_ends"] = "omvs: ended 1 processes" in scr and "omvs: exit 0" in scr
     pr = og.probe(s, dsn, "p-ready", fail=False)
     DATA["p_probe_ready"] = pr
@@ -267,7 +302,7 @@ def session_p(s, dsn):
 
 def session_q(s, dsn):
     og.call(s, dsn, "LDRCT", "q-start", PROMPT)
-    scr = s.snap("q-entered")
+    scr = norm(s.snap("q-entered"))
     DATA["q_ldrct"] = re.findall(r"LDRCT ENTER [^\n]*", scr)
     pid = spawn(s, "proct 0 0 C", "q_spawn_c")
     p = pstatus(s, "q_pstatus_1")
@@ -290,7 +325,10 @@ def session_q(s, dsn):
                                and p3["rbcde"] == foreign[1] and p3["rbcde"] != pos.get("rbcde"))
     CHECKS["q_hc4_differs"] = p3 is not None and p3["last_drv"] not in ("000000", p3["driver"])
     s.send("exit")
-    scr = s.wait(READY, "q-exit", 60, fail=False) or ""
+    scr = nwait(s, READY + "|exit again to end them", "q-exit", 60, fail=False) or ""
+    if "exit again" in scr:             # a child still runs: the second exit ends it
+        s.send("exit")
+        scr = nwait(s, READY, "q-exit-2", 60, fail=False) or ""
     DATA["q_ldrct_leave"] = re.findall(r"LDRCT LEAVE [^\n]*", scr)
 
 
