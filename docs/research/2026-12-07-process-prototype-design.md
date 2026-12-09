@@ -162,9 +162,8 @@ Shell-internal C API in `src/process/` (phase 2). Only the shell spawns in the p
 
 | From | Event | To | Shell action |
 |---|---|---|---|
-| — | spawn accepted; steps 1–4 pass | NEW | slot taken, pid assigned |
+| — | inputs valid, binding check (§1) passes, steps 1–4 pass | NEW | slot taken, pid assigned (a binding refusal never reaches this row: §1 step 4) |
 | NEW | `cthread_create_ex` returns a task | RUNNING | — |
-| NEW | binding check fails (§1) | REAPED | DELETE the module, free the slot; spawn returns `EACCES` |
 | NEW | create fails (NULL; EXP-001 saw it when storage ran out) | REAPED | DELETE the module, free the slot; spawn returns `EAGAIN` |
 | RUNNING | termecb posted (X'40000000', `@@ctdet.c:18`) | EXITED | record the ECB's code if nonzero, else the request object's result (§5) |
 | EXITED | `waitpid` | REAPED | reap (§5), free the slot |

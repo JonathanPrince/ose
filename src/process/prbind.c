@@ -1,0 +1,69 @@
+/* prbind.c - the pre-ATTACH CTHREAD binding check. SINGLE-USER LAB ONLY
+** (ADR 0009). OSE-203, design §1 steps 1-5 (reviews R203-1, R203-7,
+** R203-10). No MVS dependency: host-tested through stub probes.
+**
+** libc370's cthread_create_ex ATTACHes EP=CTHREAD without a DCB, and the job
+** pack area is searched first (GC28-0683-3 p. 24 [36]); @@CRT0 IDENTIFYs the
+** shell's own driver but ignores the return code (@@crt0.asm:171-186). So
+** before every ATTACH:
+**   1. the shell's own IDENTIFY of CTHREAD at V(CTHREAD) must return 4 (the
+**      name and address already exist; p. 152 [170]). Any other code refuses,
+**      0 included: then this IDENTIFY has added the shell's minor CDE (the
+**      one side effect of a refusal; it stays until OMVS ends), and the walk
+**      is not used to rescue it;
+**   2. the job pack queues must hold exactly one CTHREAD CDE: minor, at
+**      V(CTHREAD), whose major is the shell's own module;
+**   3. the first failure latches: every later check refuses at once, with
+**      no IDENTIFY, until OMVS ends.
+** This is the only binding gate (review R203-8).
+*/
+#include "process.h"
+
+int pr_bdecide(int idrc, const PR_BINDCDE *c)
+{
+    if (idrc != 4)
+        return PR_BIND_IDRC;
+    if (c->count != 1)
+        return PR_BIND_COUNT;
+    if (!c->minor)
+        return PR_BIND_NOTMINOR;
+    if ((c->entpt & 0x00FFFFFFU) != (c->expect & 0x00FFFFFFU) || c->expect == 0)
+        return PR_BIND_ENTPT;
+    if (!c->major_is_shell)
+        return PR_BIND_MAJOR;
+    return PR_BIND_OK;
+}
+
+int pr_bcheck(PR_BIND *st, const PR_BINDOPS *ops)
+{
+    PR_BINDCDE c = {0, 0, 0, 0, 0};
+    int rc, why;
+
+    if (st->latched)
+        return PR_BIND_LATCHED;
+    st->identifies++;
+    rc = ops->identify(ops->ctx);
+    if (rc == 4)
+        ops->walk(ops->ctx, &c);
+    why = pr_bdecide(rc, &c);
+    if (why != PR_BIND_OK) {
+        st->latched = 1;
+        st->why = why;
+        st->idrc = rc;
+    }
+    return why;
+}
+
+const char *pr_bwhy(int why)
+{
+    switch (why) {
+    case PR_BIND_OK:       return "bound";
+    case PR_BIND_IDRC:     return "thread driver not bound: IDENTIFY rc";
+    case PR_BIND_COUNT:    return "thread driver not bound: CDE check: count";
+    case PR_BIND_NOTMINOR: return "thread driver not bound: CDE check: not minor";
+    case PR_BIND_ENTPT:    return "thread driver not bound: CDE check: entry point";
+    case PR_BIND_MAJOR:    return "thread driver not bound: CDE check: major";
+    case PR_BIND_LATCHED:  return "thread driver not bound: spawn closed for this session";
+    }
+    return "thread driver not bound";
+}
