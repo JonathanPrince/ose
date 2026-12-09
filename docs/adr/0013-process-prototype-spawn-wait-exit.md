@@ -22,17 +22,17 @@ Supersedes / superseded by: —
 ## Decision (proposed)
 1. **Creation.** A process is a subtask that runs the verified OSE-library copy.
    - The shell performs OSE-103 steps 1–4 on its own task: refuse an existing copy, BLDL, `LOAD DE=,DCB=`, CDE check.
-   - **Before every ATTACH** it proves that `CTHREAD` resolves to its own driver: its own `IDENTIFY` must return 4, and the job pack queues must hold exactly one `CTHREAD` CDE, a minor entry of the shell's module at `V(CTHREAD)`. Any other IDENTIFY code, **RC 0 included**, or any CDE mismatch refuses the spawn with `EACCES` and closes spawn for the rest of the shell session.
+   - **Before every ATTACH** it proves that `CTHREAD` resolves to its own driver: its own `IDENTIFY` must return 4, and the job pack queues must hold exactly one `CTHREAD` CDE, a minor entry of the shell's module at `V(CTHREAD)`. Any other IDENTIFY code, **RC 0 included**, or any CDE mismatch refuses the spawn with `EACCES` and closes spawn for the rest of the shell session. A refusal does no LOAD, slot allocation or ATTACH. Only with RC 0 does it change state: the shell's IDENTIFY has added its own minor `CTHREAD` CDE, which stays until OMVS ends and which no later OSE spawn uses (latched).
    - This check is the **only** binding gate. A foreign driver would receive the thread function and its arguments in R1 (`@@ctcrtx.c:46-52, 92-99`), so nothing after the ATTACH can stop it.
    - It then creates the subtask with libc370 `cthread_create_ex`. The thread function calls the loaded entry point through a per-slot request object inside `try()`. Its driver-address comparison (H-C4) is a diagnostic, not a guarantee.
-   - The binding rests on hypothesis H-C3, and **the collision test is a phase 2 gate** that must fail closed. If a pre-existing `CTHREAD` cannot be shown to make every spawn refuse, spawn stays closed (the card's escalation trigger).
+   - The binding rests on hypothesis H-C3, and **the collision test is a phase 2 gate** that must fail closed. The positive test's oracle is the child's PRB `RBCDE1` (the CDE the supervisor ran, hypothesis H-C5), calibrated against the collision module; the child's PPA/GRT are not an oracle. If a pre-existing `CTHREAD` cannot be shown to make every spawn refuse, spawn stays closed (the card's escalation trigger).
 2. **Authorization rule.** The shell opens no SVC 244 window while any child is not reaped. File built-ins are refused while children exist, and the UFSD session is closed only after every child is reaped. JSCBAUTH is checked before every spawn, after every reap, at every prompt and before READY; if it is set, the shell ends its children and ends fatally (M1's `fatal_end`). A child that sets JSCBAUTH itself, with the lab user's own grant, remains the accepted lab exposure of ADR 0009 decision 2.
 3. **Interface.** A shell-internal `ose_spawn(pid, path, argv, envp, cwd, fds)`, `ose_waitpid(pid, status, WNOHANG)` and `ose_wait_info`. The child ends by `exit`, `_exit` or a return from `main`.
    - argv is an EXEC PARM split by libc370's own tokenizer, with double quotes and without escapes: at most 100 characters and at most 49 words.
    - Each slot owns its PARM, parameter list, environment block and request object from spawn until it is reaped.
    - Status comes from the ECB when the child task ended abnormally, and otherwise from the request object (return code, caught ABEND, or not run).
    - `wait` blocks until a child ends. Attention is absorbed, as for an M1 foreground command.
-   - The environment is the OSE-104 block, serialized from the **caller's** `envp` and `cwd`, not from the shell's table. Names follow the shell's rule, values are at most 200 characters, a missing `=` or a duplicate name is `EINVAL`, and more than 64 variables or 8192 bytes is `E2BIG`. A non-null `cwd` must be absolute and always replaces any `PWD` in `envp`. Everything is validated before any side effect.
+   - The environment is the OSE-104 block, serialized from the **caller's** `envp` and `cwd`, not from the shell's table. Names follow the shell's rule, values are at most 200 characters, a missing `=` or a duplicate name is `EINVAL`, and more than 64 variables or 8192 bytes is `E2BIG`. A non-null `cwd` must be absolute and always replaces any `PWD` in `envp`. All inputs are validated before any side effect.
    - Descriptors 0, 1 and 2 are the terminal only.
    - An ABEND appears as `WIFSIGNALED`/`SIGABRT`, with the completion code in `ose_wait_info`.
    - No fork (ADR 0009 decision 4). Only the shell spawns.
@@ -54,7 +54,7 @@ Supersedes / superseded by: —
 - The M1 property "an external command never runs authorized" carries over to concurrent processes, at the cost of file built-ins being unavailable while children run.
 - Single-user lab only: children can read and write the shell's storage and each other's (H-3b), and any child can set JSCBAUTH with the user's grant.
 - Each abnormal child end may leave up to 280 KiB of private storage until LOGOFF, unless H-R1 holds.
-- Phase 2 must settle hypotheses H-C1–H-C4, H-A1, H-I1 and H-R1 (design note) by guest tests before the prototype is accepted. H-C3's collision test is the only binding gate; H-C4 is diagnostic.
+- Phase 2 must settle hypotheses H-C1–H-C5, H-A1, H-I1 and H-R1 (design note) by guest tests before the prototype is accepted. H-C3's collision test is the only binding gate; H-C4 is diagnostic.
 - A runaway child keeps `wait` blocked until the TSO session ends, as in M1.
 - Revisit when:
   - the M-5 trusted entry exists (children could get file access without authorization);

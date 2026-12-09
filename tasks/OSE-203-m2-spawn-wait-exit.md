@@ -1,5 +1,5 @@
 # OSE-203 — M2 process prototype: spawn, wait and exit in the single-user lab (PM-C)
-Status: REVIEW (2026-12-07, coordinator: phase 1 design note and Proposed ADR 0013 written; review r2 changes requested and escalated; the human chose rework r2 on 2026-12-08; review r3 requested, then the human's phase 2 decision. Was BACKLOG 2026-12-05)
+Status: REVIEW (2026-12-07, coordinator: phase 1 design note and Proposed ADR 0013 written; review r2 changes requested and escalated; the human chose rework r2 on 2026-12-08; review r3 changes requested; rework r3 done, review r4 requested, then the human's phase 2 decision. Was BACKLOG 2026-12-05)
 Milestone: M2
 Dependencies: OSE-201 (EXP-001, EXP-003 results); OSE-202 (EXP-004 results, before the cleanup part of phase 2); OSE-101..105 (MERGED: OMVS, libose, registry, external commands)
 Owner: coordinator
@@ -65,6 +65,10 @@ Phase 2 (defined in detail by the reviewed design; at least):
 - Two failed reviews on the same phase: escalate to the human.
 
 ## Handoff
+- **Rework r3 (2026-12-09, coordinator; review request r4).** Range `ce3613a..` this commit: documents only. The human's 2026-12-08 decision to continue rework stands; this is the third phase-1 review round, so the human again decides after r4.
+  - **R203-10:** §1 step 4 now states the refusal's exact side effects: no LOAD, slot allocation or ATTACH ever; with IDENTIFY RC 0 the shell's own minor `CTHREAD` CDE has been added and stays until OMVS ends, unused by OSE because of the latch. The "has already done nothing" and "no side effect" wording is narrowed in the note (§1, §3) and ADR 0013. Host tests (step 5) assert each transition through stubs: latch, `_status`, zero LOAD/allocation/ATTACH calls, the added CDE for RC 0, and no second IDENTIFY.
+  - **R203-11:** the positive H-C3 test's oracle is now the child's PRB `RBCDE1`, read by the test build's thread function from `TCBRBP` (`IKJRB.macro:154-155, 302-317`, `IKJTCB.macro:88`). The supervisor builds the PRB, so the value identifies the CDE ATTACH selected regardless of which driver code ran. Which CDE (minor or major) it holds is hypothesis H-C5. A calibration run in the collision setup, with the gate bypassed once by a test hook, must show the foreign CDE; if both runs match, there is no oracle and spawn stays closed. PPA/GRT are no longer the oracle. The H-C4 saved-R15 value is recorded but kept separate, and neither is a gate.
+  - Checks: `python scripts/check_repo.py` and `git diff --check` (results in the commit's status entry). No code; host suite not rerun (documents only).
 - **Rework r2 (2026-12-08, coordinator; review request r3).** After review r2's escalation the human chose, on 2026-12-08, to continue with rework r2 under the coordinator's proposed rules (RC 4 only; collision check the sole gate; explicit `envp`/`cwd` copied with `cwd` winning). Range `a2d1055..` this commit: documents only.
   - **R203-6:** IDENTIFY printed p. 151 is cited as PDF [169] in the design note, ADR 0013 and the r1 handoff below.
   - **R203-7:** only IDENTIFY RC 4 passes. RC 0, 8, X'14' or anything else, or any CDE mismatch, refuses with `EACCES` and latches spawn closed for the shell session. Summary, algorithm (§1 steps 1–4), ADR 0013, `_status` text and the tests (collision, positive, address, latch; host decision table for RC 0/4/8/X'14') now agree.
