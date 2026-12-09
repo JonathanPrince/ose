@@ -7,7 +7,7 @@
 **     tests/host/c-process/test_process.c): the argv PARM encoder, the
 **     environment block builder, the CTHREAD binding decision, status
 **     decoding and the process table;
-**   - (later) the MVS part, ose_spawn/ose_waitpid/ose_wait_info.
+**   - (later) the MVS part, ose_spawn/ose_waitpid/ose_exit_info.
 */
 #ifndef OSE_PROCESS_H
 #define OSE_PROCESS_H
@@ -136,5 +136,33 @@ int  prt_set(PR_TAB *t, int i, int state);  /* 0, or -1: not allowed      */
 int  prt_find(const PR_TAB *t, int pid);    /* index of a live pid, or -1 */
 int  prt_exited(const PR_TAB *t, int pid);  /* EXITED slot for pid (-1 any), or -1 */
 int  prt_count(const PR_TAB *t, int state); /* slots in state (-1: not free) */
+
+/* ---- prspawn.c: the MVS part (design §1-§5). Shell-internal: only the
+** shell spawns. Errors are errno values (process.h list in design §3). */
+#define PR_WNOHANG 1
+typedef struct {
+    int      children;                  /* slots not free (live or unreaped) */
+    int      running;
+    int      abnormal;                  /* abnormal ends so far             */
+    int      last_pid;
+    int      latched, bind_why, bind_idrc, identifies;
+    unsigned bind_cde;                  /* the CTHREAD CDE the walk found   */
+    unsigned driver;                    /* V(CTHREAD)                       */
+    unsigned last_drv;                  /* H-C4 value of the last child     */
+    unsigned last_rbcde, last_rbstab;   /* H-C5 oracle (test build)         */
+} PR_PSTAT;
+int  ose_spawn(int *pid, const char *path, char *const argv[], char *const envp[],
+               const char *cwd, const int fds[3]);
+/* pid > 0 or -1 for any child; options 0 or PR_WNOHANG. Returns the reaped
+** pid, 0 (WNOHANG, none ended), or -1 with errno ECHILD. */
+int  ose_waitpid(int pid, int *status, int options, PR_EXIT *info);
+int  ose_exit_info(int pid, PR_EXIT *e);   /* EXITED, not yet reaped: 0  */
+int  ose_children(void);
+int  ose_end_all(void);                    /* live ones ended (S13E), all reaped */
+const char *ose_why_spawn(void);           /* detail of the last refusal */
+void ose_proc_status(PR_PSTAT *p);
+#ifdef OMVS_TEST_HOOKS
+void ose_test_hook(int n);
+#endif
 
 #endif

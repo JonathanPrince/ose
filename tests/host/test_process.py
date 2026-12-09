@@ -47,7 +47,7 @@ class ExternalNames(unittest.TestCase):
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         seen = {}
-        for n, f in mod._names(mod.SHELL + mod.FS + PROCESS):
+        for n, f in mod._names(list(dict.fromkeys(mod.SHELL + mod.FS + PROCESS))):
             k = n[:8].upper().replace("_", "@")
             self.assertNotIn(k, seen, f"{n} ({f}) and {seen.get(k)} share the external name {k}")
             seen[k] = (n, f)

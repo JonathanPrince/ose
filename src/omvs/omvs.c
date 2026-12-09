@@ -13,6 +13,15 @@
 ** start the shell checks whether this user can obtain SVC 244 authorization
 ** and says so. It is not a multi-user or a secure system, and says that too.
 **
+** Processes (OSE-203, ADR 0013; src/process/): `cmd args &` starts a
+** registered module as a subtask (ose_spawn) and prints [pid]; `wait`,
+** `wait pid` and `wait $!` reap children and report how each ended. The
+** shell opens no SVC 244 window while any child exists (design §2): file
+** built-ins are refused then, and every way out (exit, attention, shell
+** recovery, the fatal end) ends and reaps the children before the UFSD
+** session is closed. `exit` with running children is refused once; a
+** second `exit` ends them (S13E). JSCBAUTH is also checked at every prompt.
+**
 ** Exit status of the last command (shown by the test build's _rc): a
 ** built-in's own; an external command's return code; 127 command not
 ** found; 126 found but not run (refused, not loaded, arguments too long);
@@ -70,12 +79,16 @@
 ** The OMVS build treats `_` lines as unknown commands.
 */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <mvs/link.h>
 #include <mvs/recovery.h>
 #include <ose/fs.h>
+#include <ose/fsconst.h>
+#include <unistd.h>
 #include "omvs.h"
 #include "../cmds/oseenv.h"
+#include "../process/process.h"
 
 #define BANNER1 "OMVS (OSE-101 skeleton) - SINGLE-USER LAB ONLY."
 #define BANNER2 "Not a multi-user or secure system. Type exit to return to TSO."
@@ -98,6 +111,9 @@ static int      g_last_abend;       /* try() code of the module, 0 if none */
 static unsigned g_last_load_code;   /* LOAD's completion code (0x806 ...) */
 static int      g_status;           /* exit status of the last command (OSE-104) */
 static unsigned char g_envblk[OSE_ENVBLK_MAX]; /* built for each external command */
+static int      g_last_bg;          /* pid of the last background command ($!) */
+static char     g_envtext[SH_ENV_MAX][OSE_ENV_NAME_MAX + SH_ENV_VALUE_MAX + 2];
+static char    *g_envp[SH_ENV_MAX + 1];
 
 static void run_line(const char *line);
 
@@ -181,6 +197,19 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
     } else if (strcmp(arg, "_termauthfail") == 0 || strcmp(arg, "_termabend") == 0) {
         g_term_hook = strcmp(arg, "_termauthfail") == 0 ? 1 : 2;
         sayn("OMVST TERMHOOK %d", g_term_hook, 0, 0);
+    } else if (strcmp(arg, "_pstatus") == 0) {
+        PR_PSTAT p;
+        ose_proc_status(&p);
+        sprintf(msg, "OMVST PSTATUS CHILDREN=%d RUNNING=%d ABNORMAL=%d LASTPID=%d LATCHED=%d WHY=%d IDRC=%X"
+                " IDENTIFIES=%d", p.children, p.running, p.abnormal, p.last_pid, p.latched, p.bind_why,
+                (unsigned)p.bind_idrc, p.identifies);
+        term_put(msg);
+        sprintf(msg, "OMVST PORACLE DRIVER=%06X BINDCDE=%06X LASTDRV=%06X RBSTAB=%02X RBCDE=%06X",
+                p.driver, p.bind_cde, p.last_drv, p.last_rbstab & 0xFFU, p.last_rbcde);
+        term_put(msg);
+    } else if (strncmp(arg, "_childhook ", 11) == 0) {
+        ose_test_hook(arg[11] - '0');
+        sayn("OMVST CHILDHOOK %d", arg[11] - '0', 0, 0);
     } else if (strcmp(arg, "_rc") == 0) {
         sayn("OMVST RC=%d", g_status, 0, 0);
     } else if (strcmp(arg, "_putfail") == 0) {
@@ -201,6 +230,8 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
 /* The failure end (R101-1, R101-2): never returns. */
 static void fatal_end(int auth_set, int stax_rc)
 {
+    if (ose_children() > 0)             /* OSE-203: no child outlives the shell */
+        ose_end_all();
     if (auth_set)
         say("omvs: SECURITY: JSCBAUTH is still set after the SVC 244 clear.");
     if (stax_rc)
@@ -326,6 +357,11 @@ static int run_builtin(const void *b, int argc, char **argv)
     BREQ r;
     int code, files = cmd_files(b);
 
+    if (files && ose_children() > 0) {  /* OSE-203: no window while a child exists */
+        sprintf(msg, "%s: file access is not available while processes exist (wait for them first)", cmd_name(b));
+        say(msg);
+        return 1;
+    }
     if (files && auth_begin() != 0) {
         if (auth_end())
             fatal_end(1, attn_off());
@@ -351,6 +387,129 @@ static int run_builtin(const void *b, int argc, char **argv)
     return r.rc;
 }
 
+/* OSE-203: how a reaped child ended; sets g_status. */
+static void report_end(int pid, const PR_EXIT *e)
+{
+    char msg[120];
+
+    if (e->how == PR_END_ABEND && ((e->comp >> 12) & 0xFFF)) {
+        sprintf(msg, "[%d] ended by ABEND S%03X", pid, (e->comp >> 12) & 0xFFF);
+        g_status = EXIT_ABEND;
+    } else if (e->how == PR_END_ABEND) {
+        sprintf(msg, "[%d] ended by ABEND U%04d", pid, e->comp & 0xFFF);
+        g_status = EXIT_ABEND;
+    } else if (e->how == PR_END_NOTRUN) {
+        sprintf(msg, "[%d] not run", pid);
+        g_status = 126;
+    } else {
+        sprintf(msg, "[%d] exit status %d", pid, e->rc & 0xFF);
+        g_status = e->rc & 0xFF;
+    }
+    say(msg);
+    if (auth_jscb())                    /* after every reap (design §2) */
+        fatal_end(1, attn_off());
+}
+
+/* `wait`, `wait pid`, `wait $!`. Blocks; attention is absorbed (the STAX
+** exit does nothing outside TGET, design §3). */
+static void run_wait(char *args)
+{
+    char msg[120];
+    PR_EXIT e;
+    int pid = -1, got, st, any = 0;
+    char *end;
+
+    while (*args == ' ')
+        args++;
+    if (strcmp(args, "$!") == 0) {
+        pid = g_last_bg;
+    } else if (*args) {
+        pid = (int)strtol(args, &end, 10);
+        while (*end == ' ')
+            end++;
+        if (*end || pid <= 1) {
+            sprintf(msg, "omvs: wait: %.80s: not a process id", args);
+            say(msg);
+            g_status = 2;
+            return;
+        }
+    }
+    g_status = 0;
+    for (;;) {
+        got = ose_waitpid(pid, &st, 0, &e);
+        if (got <= 0)
+            break;
+        any = 1;
+        report_end(got, &e);
+        if (pid != -1)
+            break;
+    }
+    if (pid != -1 && !any) {
+        sprintf(msg, "omvs: wait: %d is not a child of this shell", pid);
+        say(msg);
+        g_status = 127;
+    }
+}
+
+/* `cmd args &`: start a registered module as a process (OSE-203). The
+** words are split as for a built-in; the environment is the shell's
+** variables and PWD its working directory (ose_spawn's envp and cwd). */
+static void run_background(const char *line)
+{
+    char buf[OMVS_LINE_MAX + 1], msg[OMVS_LINE_MAX + 120], cwd[OSE_PATH_MAX + 1];
+    char *argv[PR_ARGS_MAX + 3];
+    const char *name, *value;
+    int argc, i, n, pid, rc;
+
+    strncpy(buf, line, OMVS_LINE_MAX);
+    buf[OMVS_LINE_MAX] = '\0';
+    argc = sh_split(buf, argv, PR_ARGS_MAX + 2);
+    if (argc == SH_SPLIT_QUOTE || argc == SH_SPLIT_TOOMANY || argc == 0) {
+        say(argc == 0 ? "omvs: syntax error: nothing before &"
+            : argc == SH_SPLIT_QUOTE ? "omvs: a quote is not closed" : "omvs: too many words");
+        g_status = 2;
+        return;
+    }
+    if (cmd_find(argv[0])) {
+        sprintf(msg, "omvs: %.200s: a built-in cannot run as a process", argv[0]);
+        say(msg);
+        g_status = 2;
+        return;
+    }
+    if (auth_end())                     /* never start a child authorized */
+        fatal_end(1, attn_off());
+    n = sh_env_count();
+    for (i = 0; i < n && i < SH_ENV_MAX; i++) {
+        name = sh_env_entry(i, &value);
+        sprintf(g_envtext[i], "%s=%s", name, value);
+        g_envp[i] = g_envtext[i];
+    }
+    g_envp[i] = 0;
+    rc = ose_spawn(&pid, argv[0], argv, g_envp, getcwd(cwd, sizeof cwd), 0);
+    if (rc) {
+        sprintf(msg, "omvs: %.200s: not started: %s", argv[0], ose_why_spawn());
+        say(msg);
+        g_status = rc == ENOENT ? 127 : 126;
+        return;
+    }
+    g_last_bg = pid;
+    sayn("[%d]", pid, 0, 0);
+    g_status = 0;
+}
+
+/* 1 if the line ends with a lone `&` (removed from line). */
+static int strip_amp(char *line)
+{
+    int n = (int)strlen(line);
+
+    while (n > 0 && line[n - 1] == ' ')
+        n--;
+    if (n == 0 || line[n - 1] != '&')
+        return 0;
+    line[n - 1] = '\0';
+    return 1;
+}
+
 /* A command line: a built-in if its first word names one, else external
 ** (which gets the rest of the line unsplit, as in OSE-103). */
 static void run_line(const char *line)
@@ -360,7 +519,21 @@ static void run_line(const char *line)
     const void *b;
     int argc;
 
-    reg_split(line, word);
+    strncpy(buf, line, OMVS_LINE_MAX);
+    buf[OMVS_LINE_MAX] = '\0';
+    if (strip_amp(buf)) {
+        run_background(buf);
+        return;
+    }
+    {
+        const char *rest = reg_split(line, word);
+        if (strcmp(word, "wait") == 0) {
+            strncpy(buf, rest, OMVS_LINE_MAX);
+            buf[OMVS_LINE_MAX] = '\0';
+            run_wait(buf);
+            return;
+        }
+    }
     b = cmd_find(word);
     if (!b) {
         run_external(line);
@@ -454,9 +627,12 @@ static int shell(SHELLCTX *ctx)
 {
     char line[OMVS_LINE_MAX + 1];
     const char *arg;
-    int len, rc, code, errors = 0;
+    int len, rc, code, errors = 0, warned = 0, kind;
+    PR_PSTAT p;
 
     for (;;) {
+        if (auth_jscb())                /* OSE-203: at every prompt */
+            fatal_end(1, attn_off());
         say(PROMPT);
         memset(line, 0, sizeof line);
         rc = term_get(line, OMVS_LINE_MAX, &len);
@@ -475,10 +651,22 @@ static int shell(SHELLCTX *ctx)
         }
         errors = 0;
         line[len] = '\0';
-        switch (line_classify(line, &code, &arg)) {
+        kind = line_classify(line, &code, &arg);
+        if (kind != LINE_EXIT)
+            warned = 0;
+        switch (kind) {
         case LINE_EMPTY:
             break;
         case LINE_EXIT:
+            ose_proc_status(&p);
+            if (p.running > 0 && !warned) {
+                sayn("omvs: %d processes are running; wait for them, or exit again to end them",
+                     p.running, 0, 0);
+                warned = 1;
+                break;
+            }
+            if (p.running > 0)
+                sayn("omvs: ended %d processes", ose_end_all(), 0, 0);
             ctx->exit_code = code;
             return 0;
         case LINE_BADEXIT:
@@ -540,6 +728,8 @@ int main(int argc, char **argv)
         sayn("omvs: recovered from ABEND S%03X U%04d", (rc >> 12) & 0xFFF, rc & 0xFFF, 0);
         ctx.exit_code = EXIT_ABEND;
     }
+    if (ose_children() > 0)             /* OSE-203: attention, recovery, exit */
+        ose_end_all();
     fs_left = fs_close();
     finish();
     if (fs_left)

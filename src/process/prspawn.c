@@ -1,0 +1,523 @@
+/* prspawn.c - OSE-203 process prototype, the MVS part: spawn, wait and exit
+** as subtasks of the OMVS shell (PM-C). SINGLE-USER LAB ONLY (ADR 0009,
+** ADR 0013). Design: docs/research/2026-12-07-process-prototype-design.md.
+**
+** ose_spawn(), on the shell's task, in this order (every refusal before the
+** slot is taken has no side effect, except IDENTIFY RC 0, design §1 step 4):
+**   1. inputs: fds, argv (prargv.c), envp and cwd (prenv.c) into scratch;
+**   2. path -> module through the registry (omvsreg.c);
+**   3. JSCBAUTH clear (EPERM otherwise);
+**   4. the CTHREAD binding check (prbind.c, the probes below): the only
+**      binding gate; a failure latches spawn closed for the session;
+**   5. room: a conditional GETMAIN of PR_ROOM bytes (EAGAIN otherwise);
+**   6. a table slot (prtab.c) and its own storage (R203-5);
+**   7. OSE-103 steps 1-4 (ext_prepare, omvsexec.c);
+**   8. libc370 cthread_create_ex(pr_thread, slot): ATTACH EP=CTHREAD.
+** The thread function (on the child task) calls the verified entry point in
+** try() and reports through the slot's request object (prstat.c, R203-2).
+**
+** ose_waitpid() blocks on WAIT ECBLIST= over the children's end-of-task
+** ECBs (libc370 ecb_waitlist) unless WNOHANG. Reap, on the shell's task:
+** cthread_detach (never a live task), cthread_delete, DELETE (ext_unload).
+** ose_end_all() DETACHes live children without STAE=YES (S13E, EXP-004
+** end 4) and reaps every child.
+**
+** Children run unauthorized and have no file access (design §5). The shell
+** (omvs.c) opens no SVC 244 window while ose_children() > 0 (design §2).
+*/
+#include <stdlib.h>
+#include <string.h>
+#include <ibm/mvs/ihacde.h>
+#include <mvs/ecb.h>
+#include <mvs/link.h>
+#include <mvs/recovery.h>
+#include <mvs/thread.h>
+#include "../omvs/omvs.h"
+#include "../cmds/oseenv.h"
+#include "process.h"
+
+#define A24(x) ((unsigned)(x) & 0x00FFFFFFU)
+#define PR_ROOM (512U * 1024U)          /* proposed threshold, design §5 */
+
+typedef struct {
+    unsigned short len;
+    char           text[PR_PARM_MAX];
+} PR_PARMAREA;
+
+typedef struct {
+    PR_PARMAREA  parm;
+    unsigned     plist[2];
+    PR_REQ       req;
+    CTHDTASK    *task;
+    EXTRES       ext;
+    unsigned     drv_entry;             /* H-C4: R15 at the driver's entry */
+    unsigned     rbstab;                /* H-C5 oracle (test build)        */
+    unsigned     rbcde;
+    int          forced;                /* ended by ose_end_all's DETACH   */
+    int          detach_rc;
+    unsigned char env[OSE_ENVBLK_MAX];
+} PR_MVS;
+
+static PR_TAB   g_tab;
+static int      g_init;
+static PR_BIND  g_bind;
+static int      g_abnormal;             /* abnormal ends so far            */
+static int      g_last_pid;
+static char     g_why[120];             /* detail of the last refusal      */
+static unsigned g_bind_cde;             /* the CTHREAD CDE the walk found  */
+static unsigned g_last_rbcde, g_last_rbstab, g_last_drv; /* last child's  */
+static unsigned char g_scratch[OSE_ENVBLK_MAX];
+
+extern int cthread_driver(void) asm("CTHREAD");    /* V(CTHREAD) */
+
+#ifdef OMVS_TEST_HOOKS
+static int g_hook;                      /* one-shot, see ose_test_hook    */
+#endif
+
+static void init(void)
+{
+    if (!g_init) {
+        prt_init(&g_tab);
+        g_init = 1;
+    }
+}
+
+static unsigned char *cur_tcb(void)
+{
+    return (unsigned char *)A24(*(unsigned *)540);                    /* PSATOLD */
+}
+
+/* ---- the binding probes (design §1 steps 1-2) */
+
+static unsigned driver_addr(void)
+{
+#ifdef OMVS_TEST_HOOKS
+    if (g_hook == 4)                    /* address hook: expect another address */
+        return A24((unsigned)cthread_driver + 2);
+#endif
+    return A24((unsigned)cthread_driver);
+}
+
+typedef struct {
+    unsigned entry;
+    int      rc;
+} IDREQ;
+
+static int do_identify(IDREQ *r)
+{
+    static const char name[8] = "CTHREAD ";
+    int rc;
+
+    __asm__("LR\t0,%1\n\t"
+            "LR\t1,%2\n\t"
+            "SVC\t41              IDENTIFY EPLOC=(0),ENTRY=(1)\n\t"
+            "LR\t%0,15"
+            : "=r"(rc)
+            : "r"(name), "r"(r->entry)
+            : "0", "1", "14", "15", "memory");
+    r->rc = rc;
+    return 0;
+}
+
+static int probe_identify(void *ctx)
+{
+    IDREQ r;
+    int code;
+
+    (void)ctx;
+    r.entry = A24((unsigned)cthread_driver);
+    r.rc = -1;
+    code = try(do_identify, &r);
+    if (code)                           /* an ABEND of SVC 41: refused */
+        return 0x10000 | (code & 0xFFFF);
+    return r.rc;
+}
+
+static int is_name(const unsigned char *n, const char *want)
+{
+    char pad[8];
+    int i;
+
+    memset(pad, ' ', 8);
+    for (i = 0; i < 8 && want[i]; i++)
+        pad[i] = want[i];
+    return memcmp(n, pad, 8) == 0;
+}
+
+static void walk_queue(unsigned char *tcb, PR_BINDCDE *o, CDE **first)
+{
+    CDE *c, *mj;
+    int n = 0;
+
+    for (c = (CDE *)A24(*(unsigned *)(tcb + 0x2C)); c && n < 4096;   /* TCBJPQ */
+         c = (CDE *)A24(c->CDCHAIN), n++) {
+        if (!is_name(c->CDNAME, "CTHREAD"))
+            continue;
+        if (o->count++ == 0) {
+            *first = c;
+            o->minor = (c->CDATTR & CDMIN) != 0;
+            o->entpt = A24(c->CDENTPT);
+            mj = o->minor ? (CDE *)A24(c->CDXLMJP) : 0;
+            o->major_is_shell = mj && (is_name(mj->CDNAME, "OMVS") || is_name(mj->CDNAME, "OMVST"));
+        }
+    }
+}
+
+static void probe_walk(void *ctx, PR_BINDCDE *o)
+{
+    unsigned char *tcb = cur_tcb();
+    unsigned char *js = (unsigned char *)A24(*(unsigned *)(tcb + 0x7C));   /* TCBJSTCB */
+    CDE *first = 0;
+
+    (void)ctx;
+    walk_queue(tcb, o, &first);
+    if (js && js != tcb)
+        walk_queue(js, o, &first);
+    o->expect = driver_addr();
+    g_bind_cde = A24(first);
+}
+
+/* ---- the child: the thread function (design §1, §5) */
+
+static int do_call(PR_REQ *r)
+{
+    r->rc = __call(r->epa, r->plist);
+    return 0;
+}
+
+static int pr_thread(void *arg1, void *arg2)
+{
+    PR_MVS *m = (PR_MVS *)arg1;
+    unsigned *sa;
+
+    (void)arg2;
+    /* H-C4, diagnostic only (design §1): this function's save area chains
+    ** back to the driver's (CTHDSTK), and that one to the save area the
+    ** driver was entered with, whose word +16 is R15 at entry
+    ** (@@cthrd.asm:24-35). Not a gate: a foreign driver controls whether
+    ** this runs at all (R203-8). */
+    __asm__("LR\t%0,13" : "=r"(sa));
+    sa = (unsigned *)A24(sa[1]);
+    if (sa)
+        sa = (unsigned *)A24(sa[1]);
+    m->drv_entry = sa ? A24(sa[4]) : 0;
+#ifdef OMVS_TEST_HOOKS
+    {   /* H-C5 oracle, test build only: the current RB and its RBCDE1
+        ** (IKJRB: RBSTAB1 at +X'0A', RBCDE = ORG RBEP at +X'0C'; libc370
+        ** iharb.h; IKJTCB TCBRBP at +0) */
+        unsigned char *rb = (unsigned char *)A24(*(unsigned *)cur_tcb());
+        m->rbstab = rb ? rb[0x0A] : 0xFFFFFFFFU;
+        m->rbcde = rb ? A24(*(unsigned *)(rb + 0x0C)) : 0;
+    }
+#endif
+    if (m->drv_entry != A24((unsigned)cthread_driver)) {
+        m->req.mismatch = 1;
+        m->req.done = 1;
+        return 0;
+    }
+#ifdef OMVS_TEST_HOOKS
+    if (m->req.try_rc == -99) {         /* hook 1: as if try() failed */
+        m->req.done = 1;
+        return 0;
+    }
+    if (m->req.try_rc == -98)           /* hook 2: ABEND outside try() */
+        __asm__("ABEND\t43" : : : "0", "1", "14", "15", "memory");
+#endif
+    m->req.try_rc = try(do_call, &m->req);
+    m->req.done = 1;
+    return 0;
+}
+
+/* ---- storage room */
+
+static int room(void)
+{
+    unsigned sp = 0, len = PR_ROOM;
+    void *addr = 0;
+    int rc = 0, frc = 0;
+
+    __asm__("GETMAIN RC,LV=(%2),SP=(%3)\n\t"
+            "LR\t%0,15\n\t"
+            "LR\t%1,1"
+            : "=r"(rc), "=r"(addr)
+            : "r"(len), "r"(sp)
+            : "0", "1", "14", "15", "memory");
+    if (rc != 0)
+        return 0;
+    __asm__("FREEMAIN RC,A=(%1),LV=(%2),SP=(%3)\n\t"
+            "LR\t%0,15"
+            : "=r"(frc)
+            : "r"(addr), "r"(len), "r"(sp)
+            : "0", "1", "14", "15", "memory");
+    return frc == 0;
+}
+
+/* ---- spawn */
+
+static int refuse(int e, const char *why)
+{
+    strncpy(g_why, why, sizeof g_why - 1);
+    g_why[sizeof g_why - 1] = '\0';
+    return e;
+}
+
+int ose_spawn(int *pid, const char *path, char *const argv[], char *const envp[],
+              const char *cwd, const int fds[3])
+{
+    char text[PR_PARM_MAX];
+    unsigned len;
+    const char *member;
+    void *dcb, *epa;
+    PR_MVS *m;
+    PR_BINDOPS ops;
+    int rc, envlen, i, why, err;
+
+    init();
+    *pid = 0;
+    g_why[0] = '\0';
+    /* 1. inputs: no side effect */
+    if (fds && (fds[0] != 0 || fds[1] != 1 || fds[2] != 2))
+        return refuse(ENOTSUP, "descriptors other than the terminal");
+    rc = pr_argv_parm(argv, text, &len);
+    if (rc)
+        return refuse(rc, rc == E2BIG ? "more than 49 words or 100 characters" : "a word contains a double quote");
+    envlen = pr_env_build(g_scratch, sizeof g_scratch, envp, cwd);
+    if (envlen < 0)
+        return refuse(-envlen, -envlen == E2BIG ? "environment or cwd too large" : "invalid environment or cwd");
+    /* 2. the registry */
+    member = reg_resolve(path, 0);
+    if (!member)
+        return refuse(ENOENT, "not registered");
+    dcb = ext_library_dcb();
+    if (!dcb)
+        return refuse(EACCES, "no OSE load library");
+    /* 3. never with JSCBAUTH set */
+    if (auth_jscb())
+        return refuse(EPERM, "JSCBAUTH is set");
+    /* 4. the binding gate */
+    ops.identify = probe_identify;
+    ops.walk = probe_walk;
+    ops.ctx = 0;
+#ifdef OMVS_TEST_HOOKS
+    if (g_hook == 3) {                  /* calibration: bypass the gate once */
+        g_hook = 0;
+        why = PR_BIND_OK;
+    } else
+#endif
+    why = pr_bcheck(&g_bind, &ops);
+#ifdef OMVS_TEST_HOOKS
+    if (g_hook == 4)
+        g_hook = 0;
+#endif
+    if (why != PR_BIND_OK)
+        return refuse(EACCES, pr_bwhy(why));
+    /* 5. room */
+    if (!room())
+        return refuse(EAGAIN, "less than 512 KiB of private storage free");
+    /* 6. a slot and its own storage */
+    i = prt_alloc(&g_tab, member, &err);
+    if (i < 0)
+        return refuse(err, err == EAGAIN ? "process table full, or module already running" : "bad module name");
+    m = (PR_MVS *)calloc(1, sizeof *m);
+    if (!m) {
+        prt_set(&g_tab, i, PR_FREE);
+        return refuse(EAGAIN, "no storage for the process slot");
+    }
+    g_tab.slot[i].mvs = m;
+    /* 7. OSE-103 steps 1-4 */
+    if (ext_prepare(member, dcb, &m->ext, &epa) != EXT_RAN) {
+        rc = m->ext.refused;
+        free(m);
+        prt_set(&g_tab, i, PR_FREE);
+        return refuse(EACCES, rc == EXT_IN_JPA ? "a module of that name is already loaded"
+                              : rc == EXT_NOT_IN_LIBRARY ? "module not in the OSE library"
+                              : rc == EXT_LOAD_FAILED ? "module could not be loaded"
+                              : "module did not come from the OSE library");
+    }
+    memcpy(m->parm.text, text, len);
+    m->parm.len = (unsigned short)len;
+    memcpy(m->env, g_scratch, (unsigned)envlen);
+    m->plist[0] = (unsigned)&m->parm;
+    m->plist[1] = (unsigned)m->env | 0x80000000U;
+    m->req.epa = epa;
+    m->req.plist = m->plist;
+    m->req.rc = -1;
+#ifdef OMVS_TEST_HOOKS
+    if (g_hook == 1 || g_hook == 2) {
+        m->req.try_rc = g_hook == 1 ? -99 : -98;
+        g_hook = 0;
+    }
+#endif
+    /* 8. the subtask */
+    m->task = cthread_create_ex(pr_thread, m, 0, 0);
+    if (!m->task) {
+        ext_unload(member, &m->ext);
+        free(m);
+        prt_set(&g_tab, i, PR_FREE);
+        return refuse(EAGAIN, "ATTACH failed");
+    }
+    prt_set(&g_tab, i, PR_RUNNING);
+    *pid = g_last_pid = g_tab.slot[i].pid;
+    return 0;
+}
+
+/* ---- wait and reap */
+
+static void poll_ended(void)
+{
+    int i;
+    PR_SLOT *s;
+    PR_MVS *m;
+
+    for (i = 0; i < PR_SLOTS; i++) {
+        s = &g_tab.slot[i];
+        if (s->state != PR_RUNNING)
+            continue;
+        m = (PR_MVS *)s->mvs;
+        if (!(m->task->termecb & PR_ECB_POSTED))
+            continue;
+        s->status = pr_status(m->task->termecb, &m->req, &s->end);
+        if (s->end.how == PR_END_ABEND)
+            g_abnormal++;
+        g_last_rbcde = m->rbcde;
+        g_last_rbstab = m->rbstab;
+        g_last_drv = m->drv_entry;
+        prt_set(&g_tab, i, PR_EXITED);
+    }
+}
+
+static void reap(int i)
+{
+    PR_SLOT *s = &g_tab.slot[i];
+    PR_MVS *m = (PR_MVS *)s->mvs;
+
+    if (!m->forced)
+        m->detach_rc = cthread_detach(m->task);
+    cthread_delete(&m->task);
+    ext_unload(s->module, &m->ext);
+    free(m);
+    prt_set(&g_tab, i, PR_FREE);
+}
+
+int ose_waitpid(int pid, int *status, int options, PR_EXIT *info)
+{
+    ECB *list[PR_SLOTS];
+    int i, n, got;
+
+    init();
+    for (;;) {
+        poll_ended();
+        i = prt_exited(&g_tab, pid);
+        if (i >= 0) {
+            got = g_tab.slot[i].pid;
+            if (status)
+                *status = g_tab.slot[i].status;
+            if (info)
+                *info = g_tab.slot[i].end;
+            reap(i);
+            return got;
+        }
+        if (pid == -1 ? prt_count(&g_tab, -1) == 0 : prt_find(&g_tab, pid) < 0) {
+            errno = ECHILD;
+            return -1;
+        }
+        if (options & PR_WNOHANG)
+            return 0;
+        for (i = n = 0; i < PR_SLOTS; i++)
+            if (g_tab.slot[i].state == PR_RUNNING && (pid == -1 || g_tab.slot[i].pid == pid))
+                list[n++] = &((PR_MVS *)g_tab.slot[i].mvs)->task->termecb;
+        if (n == 0) {
+            errno = ECHILD;
+            return -1;
+        }
+        list[n - 1] = (ECB *)((unsigned)list[n - 1] | 0x80000000U);
+        ecb_waitlist(list);
+    }
+}
+
+int ose_exit_info(int pid, PR_EXIT *e)
+{
+    int i;
+
+    init();
+    poll_ended();
+    i = prt_find(&g_tab, pid);
+    if (i < 0 || g_tab.slot[i].state != PR_EXITED)
+        return -1;
+    *e = g_tab.slot[i].end;
+    return 0;
+}
+
+int ose_children(void)
+{
+    init();
+    return prt_count(&g_tab, -1);
+}
+
+int ose_end_all(void)
+{
+    int i, n = 0;
+    PR_MVS *m;
+    void *tcb;
+    int rc;
+
+    init();
+    poll_ended();
+    for (i = 0; i < PR_SLOTS; i++) {
+        if (g_tab.slot[i].state != PR_RUNNING)
+            continue;
+        m = (PR_MVS *)g_tab.slot[i].mvs;
+        tcb = (void *)m->task->tcb;
+        rc = -1;
+        __asm__("DS\t0H\n\t"
+                "DETACH (%1)\n\t"
+                "ST\t15,%0"
+                : "=m"(rc) : "r"(&tcb) : "0", "1", "14", "15", "memory");
+        m->detach_rc = rc;
+        m->forced = 1;
+        m->task->tcb = 0;               /* gone: cthread_detach must not repeat it */
+        if (!(m->task->termecb & PR_ECB_POSTED))
+            m->task->termecb = PR_ECB_POSTED | 0x13E000U;   /* not posted: record S13E */
+        n++;
+    }
+    poll_ended();
+    for (i = 0; i < PR_SLOTS; i++)
+        if (g_tab.slot[i].state == PR_EXITED)
+            reap(i);
+    return n;
+}
+
+/* ---- status for the shell */
+
+const char *ose_why_spawn(void)
+{
+    return g_why;
+}
+
+void ose_proc_status(PR_PSTAT *p)
+{
+    init();
+    p->children = prt_count(&g_tab, -1);
+    p->running = prt_count(&g_tab, PR_RUNNING);
+    p->abnormal = g_abnormal;
+    p->last_pid = g_last_pid;
+    p->latched = g_bind.latched;
+    p->bind_why = g_bind.why;
+    p->bind_idrc = g_bind.idrc;
+    p->identifies = g_bind.identifies;
+    p->bind_cde = g_bind_cde;
+    p->driver = A24((unsigned)cthread_driver);
+    p->last_drv = g_last_drv;
+    p->last_rbcde = g_last_rbcde;
+    p->last_rbstab = g_last_rbstab;
+}
+
+#ifdef OMVS_TEST_HOOKS
+/* One-shot hooks for the next spawn: 1 try() "fails" (module not called),
+** 2 ABEND U0043 outside try(), 3 bypass the binding gate (H-C5
+** calibration), 4 the gate expects another driver address (address test). */
+void ose_test_hook(int n)
+{
+    g_hook = n;
+}
+#endif

@@ -52,6 +52,9 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         lib="$s/omvsterm.c $s/omvsauth.c"
         inc="-I src/libose/include -I src/libose -I $u/include -I $s"
         own="$s/omvs.c $s/omvsline.c $s/omvsreg.c $s/omvsexec.c $s/omvsargs.c $s/omvsenv.c $s/omvscmd.c $lib"
+        # OSE-203: the process prototype (src/process)
+        p=src/process
+        own="$own $p/prargv.c $p/prenv.c $p/prbind.c $p/prstat.c $p/prtab.c $p/prspawn.c"
         fs="src/libose/osefs.c src/libose/osemap.c src/libose/osestub.c"
         # warnings: the OSE sources alone, both builds; none allowed
         for f in $own $fs; do
