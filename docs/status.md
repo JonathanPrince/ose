@@ -1123,3 +1123,7 @@ Phase 2 code, host and guest tests on `task/OSE-203-m2-spawn-wait-exit`.
 - **Attention during `wait`:** now absorbed at the first prompt after the wait.
 - **Not yet tested:** H-I1, SA03, H-R1.
 - **2026-12-10, the human's decision:** option (a). The limit is recorded in an ADR 0013 amendment, and the H-I1, SA03, H-R1 and H-A1 tests are deferred. The card moves to REVIEW, and independent high review of phase 2 is next.
+
+## OSE-203 phase 2 review r5 — 2026-12-10
+
+Independent high review of `806a20f..cf5704a` on `review/OSE-203-r5`: **changes requested; phase 2 is not verified.** R203-12/P1: the sole CTHREAD gate accepts a major by name alone, omitting the reviewed actual-shell-major and `CDJPA` checks, and silently truncates a 4096-entry walk. R203-13/P1: `ose_end_all` ignores DETACH RC, clears the handle, synthesizes S13E and frees the slot, so a failed force-end can be reported reaped before `fs_close` opens authorization. R203-14/P1: second-exit and recovery forced reaps omit the approved post-reap JSCBAUTH fatal check. R203-15/P2: the required attention oracle does not require its recorded “ignored” observation. R203-16/P2: the run has 29 required checks plus one deviation, not 58. Saved process and M1 runs otherwise support their observed successful-path claims. Host 387 OK/16 skipped; repository, range and password-value checks pass. No guest rerun, lease, authorized execution, mutation, merge or push.
