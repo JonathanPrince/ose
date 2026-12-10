@@ -90,7 +90,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-201 | M2 experiments without authorized code: EXP-001, 003, 005, 006 | MERGED (2026-12-07 as `30abf48`; review r4 `e6fe6f4`; rework r3 for review r3; run `20261205T135938Z-332`; EXP-001 invalid by its storage rule) | standard → high, high independent review | coordinator |
 | OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | MERGED (2026-12-07 as `d268027`; review r9 `b7a0c53`; EXP-002 invalid by its rule, EXP-004 pass as calibrated, step 5 CSA finding; findings note `docs/research/2026-12-07-m2-experiments-start-and-recovery.md`) | high, high review and human | coordinator |
 | OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | MERGED (2026-12-10 as `32a21a6`; phase 1 and phase 2 VERIFIED (r4, r7); guest run 20261210T105213Z-488 34/34; accepted limit: a child ABEND outside try() ends the shell; deferred: H-I1, SA03, H-R1, H-A1) | high, high review and human | coordinator |
-| OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | BACKLOG (after OSE-203 design) | high, high review and human | — |
+| OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | REVIEW (2026-12-10; phase 1 design note `docs/research/2026-12-10-bounded-pipe-design.md`; review r1 requested; phase 2 after review and the human's approval) | high, high review and human | coordinator |
 | OSE-205 | M2 architecture ADR, storage budget, gate review | BACKLOG (after OSE-201..204) | high, high review and human (M2 gate) | — |
 | OSE-206 | M2 experiment EXP-008: task key isolation in one address space | MERGED (2026-12-07 as `ab462ad`; review r2 `cdf73b9`; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
 
@@ -1165,3 +1165,14 @@ Review r7 requested.
 
 Focused high review of `b378b94..57e78c7` on `review/OSE-203-r7`: **VERIFIED; R203-17 is closed and phase 2 has independent high review.** Hook 5 now ABENDs U3907 after the slot is marked forced and before DETACH, with no invented return code. Saved run `20261210T105213Z-488` shows outer recovery, the still-recorded child, refusal to reissue DETACH, fatal end before `fs_close`, clear JSCBAUTH and 34/34 required checks with clean shutdown. Focused process 8 OK; full host 391 OK/16 skipped; repository, range and password-value checks pass. No guest rerun, lease, authorized execution, mutation, merge or push. Human merge/release ownership and the accepted/deferred limits remain unchanged.
 - Board (coordinator, 2026-12-10): OSE-203 phase 2 merged to main as `32a21a6` on the human's instruction; main pushed. OSE-204 next.
+
+## OSE-204 phase 1 — 2026-12-10
+
+Design note `docs/research/2026-12-10-bounded-pipe-design.md` on `task/OSE-204-m2-bounded-pipe`:
+- one CS/WAIT/POST ring per pipe in the address space;
+- EOF, backpressure and EPIPE semantics;
+- the cleanup of a child's ends by `pr_thread` after `try()`, or by the shell after DETACH RC 0;
+- a descriptor map as the third parameter-list word;
+- `pipe()` in libose.
+
+No authorized code and no ENQ. One hypothesis (H-P1, POST of a DETACHed waiter's ECB) is avoided by design and measured in phase 2. Review r1 requested.

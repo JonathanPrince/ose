@@ -1,15 +1,15 @@
 # OSE-204 — M2 bounded pipe between two concurrent programs: EOF, backpressure and ABEND cleanup
-Status: BACKLOG (2026-12-05: after OSE-203 phase 1 is VERIFIED and approved)
+Status: REVIEW (2026-12-10, coordinator: phase 1 design note written; independent high review requested. Was BACKLOG 2026-12-05: after OSE-203 phase 1 is VERIFIED and approved)
 Milestone: M2
 Dependencies: OSE-203 (design VERIFIED and approved; prototype for the guest tests); OSE-202 (EXP-004 cleanup results)
-Owner:
+Owner: coordinator
 Risk: high (shared storage and synchronization between tasks of the authorized shell's address space)
 Model tier: high
 Reviewer tier: high (independent) and human
 Budget: local-only
 Branch: task/OSE-204-m2-bounded-pipe
 Guest resources: lease required; disposable volumes restored from `h009-base-20261127t165549z-1614`
-Baseline commit:
+Baseline commit: `c76f964` (main, OSE-203 phase 2 merged)
 
 ## Goal and non-goals
 Goal: the spec §5 M2 items "two concurrent compiled programs transfer data through bounded pipe; EOF/backpressure/ABEND cleanup", single-user lab only, built on OSE-203's process table and descriptor inheritance.
@@ -43,12 +43,15 @@ Full evaluation at design time (a synchronization algorithm and buffer format be
 - Two failed reviews: escalate to the human.
 
 ## Handoff
-- Changed files / commits:
-- Commands run, RC, evidence paths:
-- Tests not run and why:
-- Decisions / ADRs:
-- Known defects / blockers:
-- Next action:
-- Usage/cost if available:
+- **Phase 1 (2026-12-10, coordinator; review request r1).** Range `c76f964..` this commit: documents only.
+  - **Design note:** `docs/research/2026-12-10-bounded-pipe-design.md`.
+    - One 4144-byte object per pipe, with one reader end and one writer end, serialized by CS (libc370 `__cas`) and WAIT/POST. No ENQ, no authorized code, nothing outside the address space, so no escalation trigger applies.
+    - Each side waits only on its own ECB. The protocol is clear, then re-check, then WAIT, and the GC28-0683-3 "one WAIT per ECB" rule holds by construction.
+    - On every end of a child, `pr_thread` closes the child's pipe ends after `try()`, inside a second `try()`. For a child ended by S13E, the shell closes its ends after DETACH RC 0.
+    - Children find their pipe ends through a third parameter-list word holding a descriptor map; existing commands are unaffected. `pipe()` is implemented in libose.
+  - **Hypothesis H-P1:** the manual does not say what POST does to an ECB whose waiting task was DETACHed. The design avoids that POST (`FORCED` is set before `ose_end_all`'s first DETACH, and only `ose_end_all` DETACHes a live child), and phase 2 measures it once.
+  - **Proposals** for the human and the reviewer: ring size 4096, shell limit 4 pipes, a test-build `_pipe` built-in instead of pipeline syntax (M4), EOF (not an error) for a reader whose writer ABENDed.
+  - **Tests:** none run; phase 1 is documents only. `python scripts/check_repo.py` RC 0; `git diff --check` RC 0.
+  - **Next:** independent high review of phase 1, then the human's approval before any code.
 
 ## Independent review and gate result
