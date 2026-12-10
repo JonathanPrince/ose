@@ -62,6 +62,9 @@ int  ext_in_library(const char *member, void *dcb); /* BLDL: 1 in that library, 
 /* env: an OSE environment block (src/cmds/oseenv.h) passed as word 2 of the
 ** R1 list, or 0 for a one-word list (OSE-104 acceptance 4) */
 int  ext_run(const char *member, void *dcb, const char *args, const void *env, EXTRES *res); /* returns res->refused */
+/* OSE-203: steps 1-4 alone (EXT_RAN with *epa, or EXT_*), and step 6 */
+int  ext_prepare(const char *member, void *dcb, EXTRES *res, void **epa);
+void ext_unload(const char *member, EXTRES *res);
 /* test hooks and diagnostics: the job pack area CDE of member (where: 1 this
 ** task, 2 job step task), and LOAD of member from dcb, kept loaded */
 void *ext_jpa_find(const char *member, int *where);

@@ -60,12 +60,17 @@ class Source(unittest.TestCase):
         new CDE is a job-pack-area CDE (CDJPA, not minor, not NIP) at LOAD's entry point.
         And the shell never LINKs (a DCB alone did not confine LINK in run 2)."""
         src = (ROOT / "src" / "omvs" / "omvsexec.c").read_text(encoding="utf-8")
-        body = src[src.index("int ext_run("):]
+        # OSE-203 split steps 1-4 (ext_prepare) and 6 (ext_unload) out of ext_run
+        body = src[src.index("int ext_prepare("):]
         order = ["if (ext_jpa_find(member, 0))", "ext_bldl(member, dcb, &de) != 1",
                  "epa = ext_load_de(&de, dcb,", "c->CDATTR & CDJPA", "CDMIN | CDNIP",
-                 "A24(c->CDENTPT) != A24(epa)", "try(do_call", "res->delete_rc = __delete(member)"]
+                 "A24(c->CDENTPT) != A24(epa)", "*epa_out = epa;",
+                 "void ext_unload(", "res->delete_rc = __delete(member)",
+                 "int ext_run(", "ext_prepare(member, dcb, res, &epa) != EXT_RAN", "try(do_call",
+                 "ext_unload(member, res)"]
         pos = [body.index(o) for o in order]
         self.assertEqual(pos, sorted(pos))
+        self.assertEqual(body.count("*epa_out = epa;"), 1)
         code = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
         self.assertNotIn("__linkx", code)
         self.assertNotIn("SVC\t6", code)
@@ -76,6 +81,18 @@ class Source(unittest.TestCase):
         # the entry swap exists only in the test build
         hooks = code.split("#ifdef OMVS_TEST_HOOKS")
         self.assertEqual(sum("swap_entry(member" in h.split("#endif")[0] for h in hooks[1:]), 1)
+        # OSE-203: spawn uses the same steps 1-4, after its binding gate and
+        # before the ATTACH; it never loads by name either
+        sp = re.sub(r"/\*.*?\*/", "", (ROOT / "src" / "process" / "prspawn.c").read_text(encoding="utf-8"),
+                    flags=re.S)
+        body = sp[sp.index("int ose_spawn("):sp.index("static void poll_ended")]
+        order = ["auth_jscb()", "why = pr_bcheck(&g_bind, &ops);", "if (why != PR_BIND_OK)", "room()",
+                 "prt_alloc(", "ext_prepare(member, dcb, &m->ext, &epa) != EXT_RAN",
+                 "cthread_create_ex(pr_thread, m, 0, 0)"]
+        pos = [body.index(o) for o in order]
+        self.assertEqual(pos, sorted(pos))
+        for bad in ("ext_load(", "__loadx", "__linkx", "SVC	6"):
+            self.assertNotIn(bad, sp)
         self.assertNotIn("swap_entry(member", "".join(h.split("#endif", 1)[-1] for h in hooks[1:]) + hooks[0])
 
     def test_load_de_encoding(self):

@@ -238,16 +238,17 @@ static int do_call(CALLREQ *r)
     return 0;
 }
 
-int ext_run(const char *member, void *dcb, const char *args, const void *env, EXTRES *res)
+/* OSE-103 steps 1-4 on the calling task: refuse a copy already loaded,
+** BLDL, LOAD DE=,DCB=, CDE check. Returns 0 (EXT_RAN) with *epa set, or
+** EXT_*; res->load_code is set. Shared by ext_run and the OSE-203 spawn
+** path (src/process/prspawn.c), which runs the copy on a subtask. */
+int ext_prepare(const char *member, void *dcb, EXTRES *res, void **epa_out)
 {
-    CALLREQ r;
     CDE *c;
     DE76 de;
     void *epa;
-    unsigned n = strlen(args);
 
-    memset(res, 0, sizeof *res);
-    res->rc = -1;
+    *epa_out = 0;
     if (ext_jpa_find(member, 0))
         return res->refused = EXT_IN_JPA;
     if (ext_bldl(member, dcb, &de) != 1)
@@ -264,6 +265,28 @@ int ext_run(const char *member, void *dcb, const char *args, const void *env, EX
         __delete(member);
         return res->refused = EXT_NOT_FETCHED;
     }
+    *epa_out = epa;
+    return res->refused = EXT_RAN;
+}
+
+/* Step 6: DELETE the copy; a copy still on the queue makes the next run
+** refuse at step 1 (fail closed). */
+void ext_unload(const char *member, EXTRES *res)
+{
+    res->delete_rc = __delete(member);
+    res->left_loaded = ext_jpa_find(member, 0) != 0;
+}
+
+int ext_run(const char *member, void *dcb, const char *args, const void *env, EXTRES *res)
+{
+    CALLREQ r;
+    void *epa;
+    unsigned n = strlen(args);
+
+    memset(res, 0, sizeof *res);
+    res->rc = -1;
+    if (ext_prepare(member, dcb, res, &epa) != EXT_RAN)
+        return res->refused;
 
     if (n > EXT_PARM_MAX)
         n = EXT_PARM_MAX;
@@ -281,7 +304,6 @@ int ext_run(const char *member, void *dcb, const char *args, const void *env, EX
     res->ran = 1;
     res->abend = try(do_call, &r);
     res->rc = r.rc;
-    res->delete_rc = __delete(member);
-    res->left_loaded = ext_jpa_find(member, 0) != 0;
+    ext_unload(member, res);
     return 0;
 }

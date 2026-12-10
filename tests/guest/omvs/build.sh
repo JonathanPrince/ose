@@ -9,6 +9,11 @@
 #   ABENDT   test module that ABENDs U0042 (OSE-103, test registry only)
 #   ENVT     test command that prints getenv() results (OSE-104, test
 #            registry only)
+#   PROCT, PROCU  OSE-203 test command (one source, two names): waits,
+#            prints its argv and environment, ends by a given mode
+#   LDRCT    OSE-203 collision setup: LOADs the foreign CTHREAD, calls OMVST
+#   CTHREAD  OSE-203 foreign thread driver: libc370's driver linked as a
+#            module of its own (test library only)
 # OMVS and OMVST include the OSE-102 file layer (src/libose) and libufs
 # from the pinned UFSD source (OSE-104 built-ins). The OSE sources are
 # compiled once more with -Wall alone; any warning fails the build.
@@ -52,13 +57,17 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         lib="$s/omvsterm.c $s/omvsauth.c"
         inc="-I src/libose/include -I src/libose -I $u/include -I $s"
         own="$s/omvs.c $s/omvsline.c $s/omvsreg.c $s/omvsexec.c $s/omvsargs.c $s/omvsenv.c $s/omvscmd.c $lib"
+        # OSE-203: the process prototype (src/process)
+        p=src/process
+        own="$own $p/prargv.c $p/prenv.c $p/prbind.c $p/prstat.c $p/prtab.c $p/prspawn.c"
         fs="src/libose/osefs.c src/libose/osemap.c src/libose/osestub.c"
         # warnings: the OSE sources alone, both builds; none allowed
         for f in $own $fs; do
             cc370 -O1 -Wall $inc -c -o /tmp/w.o $f >> $o/wall.log 2>&1
             cc370 -O1 -Wall -DOMVS_TEST_HOOKS $inc -c -o /tmp/w.o $f >> $o/wall.log 2>&1
         done
-        for f in tests/guest/omvs/omvsth.c tests/guest/omvs/envt.c src/cmds/oseenv.c src/cmds/oseenvw.c; do
+        for f in tests/guest/omvs/omvsth.c tests/guest/omvs/envt.c src/cmds/oseenv.c src/cmds/oseenvw.c \
+                 tests/guest/process/proct.c tests/guest/process/ldrct.c tests/guest/process/ctfgn.c; do
             cc370 -O1 -Wall -DOMVS_TEST_HOOKS $inc -I src/cmds -c -o /tmp/w.o $f >> $o/wall.log 2>&1
         done
         cc370 -O1 $inc -o $o/OMVS $own $fs $u/client/libufs.c -flinker-output=iebcopy > $o/omvs.log 2>&1
@@ -73,13 +82,27 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         # OSE-104: the test command ENVT, with the command-side environment import
         cc370 -O1 -I $s -I src/cmds -o $o/ENVT tests/guest/omvs/envt.c src/cmds/oseenv.c src/cmds/oseenvw.c \
             $s/omvsterm.c -flinker-output=iebcopy > $o/envt.log 2>&1
+        # OSE-203: the process test modules
+        for m in PROCT PROCU; do
+            cc370 -O1 -I $s -I src/cmds -o $o/$m tests/guest/process/proct.c $s/omvsauth.c src/cmds/oseenv.c src/cmds/oseenvw.c \
+                $s/omvsterm.c -flinker-output=iebcopy > $o/proc-$m.log 2>&1
+        done
+        cc370 -O1 -I $s -o $o/LDRCT tests/guest/process/ldrct.c $s/omvsexec.c $s/omvsterm.c \
+            -flinker-output=iebcopy > $o/ldrct.log 2>&1
+        cc370 -O1 -c -o /tmp/ctfgn.o tests/guest/process/ctfgn.c > $o/ctfgn.log 2>&1
+        ld370 -o $o/CTHREAD --name CTHREAD --entry CTHREAD -L artifacts/toolchain/cc370/lib -l c \
+            /tmp/ctfgn.o -iebcopy --map $o/cthread.map >> $o/ctfgn.log 2>&1
         ld370 --pack $o/OMVS.iebcopy $o/OMVST.iebcopy $o/OSEJSCB.iebcopy $o/HELLO.iebcopy \
-            $o/ABENDT.iebcopy $o/ENVT.iebcopy -o $o/OSELOAD -xmit > $o/pack.log 2>&1
+            $o/ABENDT.iebcopy $o/ENVT.iebcopy $o/PROCT.iebcopy $o/PROCU.iebcopy $o/LDRCT.iebcopy \
+            $o/CTHREAD.iebcopy -o $o/OSELOAD -xmit > $o/pack.log 2>&1
         # assembler listing of the terminal adapter, for review of the SVC 93/96 code
         cc370 -O1 -S -o $o/omvsterm.s $s/omvsterm.c
         as370 -a=$o/omvsterm.lst -o $o/omvsterm.o $o/omvsterm.s > $o/as370.log 2>&1
-        sha256sum $o/OMVS $o/OMVST $o/OSEJSCB $o/HELLO $o/ABENDT $o/ENVT $o/OSELOAD.xmit > $o/sha256.txt
-        for m in OMVS OMVST OSEJSCB HELLO ABENDT ENVT; do file370 -v $o/$m > $o/file370-$m.txt; done
+        sha256sum $o/OMVS $o/OMVST $o/OSEJSCB $o/HELLO $o/ABENDT $o/ENVT $o/PROCT $o/PROCU $o/LDRCT \
+            $o/CTHREAD $o/OSELOAD.xmit > $o/sha256.txt
+        for m in OMVS OMVST OSEJSCB HELLO ABENDT ENVT PROCT PROCU LDRCT CTHREAD; do
+            file370 -v $o/$m > $o/file370-$m.txt
+        done
     ' || { cat "$OUT"/*.log >&2 2>/dev/null; die "build failed (see $OUT/*.log)"; }
 if [ -s "$OUT/wall.log" ]; then cat "$OUT/wall.log" >&2; die "warnings in the OSE sources (see $OUT/wall.log)"; fi
 echo "ufsd $UFSD_COMMIT" >> "$OUT/sha256.txt"

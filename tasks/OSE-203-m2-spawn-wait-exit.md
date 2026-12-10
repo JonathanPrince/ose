@@ -1,5 +1,5 @@
 # OSE-203 — M2 process prototype: spawn, wait and exit in the single-user lab (PM-C)
-Status: CLAIMED (2026-12-09, coordinator: phase 1 VERIFIED in review r4 at `c379235`; the human approved phase 2, ADR 0013 and the authorization rule on 2026-12-09, and phase 1 is merged to main. Phase 2 (code and guest tests) next. Was REVIEW 2026-12-07, BACKLOG 2026-12-05)
+Status: REVIEW (2026-12-10, coordinator: phase 2 implemented and guest-tested, deviation decided by the human (option a); independent high review of phase 2 requested. Was CLAIMED 2026-12-09: phase 1 VERIFIED in review r4 at `c379235`; the human approved phase 2, ADR 0013 and the authorization rule on 2026-12-09, and phase 1 is merged to main. Phase 2 (code and guest tests) next. Was REVIEW 2026-12-07, BACKLOG 2026-12-05)
 Milestone: M2
 Dependencies: OSE-201 (EXP-001, EXP-003 results); OSE-202 (EXP-004 results, before the cleanup part of phase 2); OSE-101..105 (MERGED: OMVS, libose, registry, external commands)
 Owner: coordinator
@@ -69,7 +69,88 @@ Phase 2 (defined in detail by the reviewed design; at least):
   - Approved: phase 2 of this card; ADR 0013 as reviewed (now Accepted); the authorization rule of acceptance 2 as written in the design note §2 and ADR 0013 decision 2 (no SVC 244 window while any child is unreaped; file built-ins refused while children exist; UFSD closed only after every child is reaped; JSCBAUTH checked before spawn, after reap, at every prompt and before READY, with a fatal end if set).
   - Not changed by this approval: spawn opens only if the phase 2 binding gate (H-C3 collision test with the H-C5 oracle and its calibration) passes; otherwise the escalation trigger applies. Guest runs need a lease. Any new authorized code, SVC or APF change still needs separate human approval.
 
+## Human decision (phase 2 deviation)
+- **2026-12-10, the human maintainer, in writing:** "Let's go with option a. Neglect the tests for now."
+  - Option (a): a child ABEND outside `try()` ending the shell is accepted as a known limit of the prototype and recorded in ADR 0013 (amendment of 2026-12-10). Option (b), OSE's own ATTACH with an ESTAI, is not pursued.
+  - The phase 2 tests for H-I1, the SA03 row, H-R1 and H-A1 are deferred; they remain open hypotheses.
+
 ## Handoff
+- **Rework r6 (2026-12-10, coordinator; review request r7).** After review r6's escalation (the second failed phase-2 review), the human chose on 2026-12-10 to continue with rework: hook 5 ABENDs at the DETACH seam. Range `b378b94..` this commit.
+  - **R203-17:**
+    - Hook 5 no longer invents DETACH RC 4. GC28-0683-3 p. 113 gives RC 4 only for `STAE=YES`; OSE uses the default `STAE=NO`, whose only documented return is RC 0.
+    - The test-build hook now issues ABEND U3907 in `ose_end_all` where SVC 62 would be issued, after `m->forced = 1`. It is a test seam standing in for an ABEND of the DETACH, not an observed SVC 62 failure.
+    - The production `rc != 0` branch stays as a defensive check, and its comment now says that a nonzero RC is not documented for this form.
+    - Comments in `prspawn.c` and `omvs.c` are corrected: `ose_end_all`, `PR_MVS.forced`, `end_children` and the hook lists.
+    - A new source rule, `test_detach_hook_abends_at_the_seam`, pins the order: `forced`, then the hook, the ABEND, then the DETACH. It also rejects any nonzero `detach_rc` assignment.
+    - Guest check `f_detach_fail_fatal` is now `f_detach_abend_fatal`. It requires "omvs: recovered from ABEND S000 U3907", "a process could not be ended (DETACH failed)", the fatal end and "ENDED DUE TO ERROR", and neither "omvs: ended" nor "omvs: exit".
+    - Path proven in run -488:
+      - main's try() caught the ABEND that came from the second `exit`.
+      - main's `end_children()` found the child still recorded. `ose_end_all` returned −1 because the slot was already forced, so no DETACH was reissued.
+      - `proc_fatal` then ended the shell fatally at main level. `fs_close()` was never reached, and JSCBAUTH was 0 at FATAL and (0, 4) at READY.
+  - **Evidence:**
+    - Guest `sh tests/guest/process/run.sh`, run `20261210T105213Z-488`: RC 0, `ok=True`, `required_count` 34, `passed_count` 34, hercules rc 0, deviation `p_abend_outside` (accepted, option a).
+    - Host `python -m unittest discover -s tests/host -p "test_*.py"`: RC 0, 391 OK.
+    - M1 not rerun: the production build's code is unchanged, because hook 5 is under `OMVS_TEST_HOOKS` and the other changes are comments.
+    - `python scripts/check_repo.py` RC 0; `git diff --check` RC 0.
+  - **For the reviewer:** the message "a process could not be ended (DETACH failed)" appears twice: once from `end_children`, once from `fatal_end`'s own `ose_end_all`.
+- **Rework r5 (2026-12-10, coordinator; review request r6).** Range `6da7a3c..` this commit.
+  - **R203-12 (binding gate):**
+    - The pure `pr_bshell()` decides which major CDE is the shell's own module: not minor, `CDJPA`, `CDXLE`, name OMVS or OMVST, exactly one extent, and that extent holds V(CTHREAD).
+    - The walk records how many such majors it finds (`shells`) and the address (`shell`). `pr_bdecide` refuses `PR_BIND_MAJOR` unless there is exactly one and the CTHREAD minor's `CDXLMJP` equals it; a major matched by name alone no longer passes.
+    - A queue not ended within `PR_WALK_MAX` (4096) sets `walk_done` 0, and the check refuses with the new `PR_BIND_WALK`.
+    - Host tests: another major, a name-only major (no shell major), two shell majors, a zero major, an incomplete walk (also before the count check), and 14 `pr_bshell` cases, among them the extent boundaries and the masked X'80' length byte. Source rules pin the fail-closed walk.
+    - Guest: `p_shell_major`, where the walk's shell major equals `_jpa OMVST`'s CDE (9CD018 in run -798).
+  - **R203-13 (forced end):**
+    - `ose_end_all` treats only DETACH RC 0 as proof (GC28-0683-3, DETACH return codes). On any other RC the child stays RUNNING with its `CTHDTASK`, stack, module and slot untouched; it is not DETACHed again, and the result is −1. A later reap of such a child DETACHes it through `cthread_detach`.
+    - The shell's new `end_children()` turns −1, or a child left, into a fatal end. `proc_fatal()` sets `g_proc_fatal`, so main ends fatally at its own level and never reaches `fs_close()`. While a child may exist, JSCBAUTH is only read, not cleared through SVC 244.
+    - Test hook 5 makes the next DETACH "fail" (RC 4, nothing done). `_pstatus` prints the last DETACH RC; `p_s13e` now requires it to be 0.
+    - Guest: `f_detach_fail_fatal` (the fatal end, no "omvs: ended" and no normal exit) and `f_jscb_clear_after`. A source rule pins `end_children()` and the `g_proc_fatal` check before `fs_close()` in main.
+  - **R203-14 (JSCBAUTH after forced reaps):**
+    - Every forced reap goes through `end_children()`: second `exit`, `_endall` and main's cleanup. `end_children()` checks JSCBAUTH and ends fatally if it is set.
+    - The normal reap's check and the prompt check also go through `proc_fatal()`. So inside `shell()` main's try() no longer turns them into a normal end with `fs_close()`.
+    - `fatal_end()` also reads the bit after its own `ose_end_all`.
+    - Guest: PROCT's new `AUTH` mode sets JSCBAUTH through SVC 244 with the lab user's own grant. This is ADR 0009's accepted exposure; PROCT links the existing `omvsauth.c`, and no authorized code is new.
+    - `e_forced_reap_auth_fatal`: the child showed `JSCBAUTH=1`; the second exit gave "omvs: SECURITY: JSCBAUTH was set when the processes were ended.", a fatal end and no normal exit. `e_jscb_clear_after`: (0, 4) at READY.
+  - **R203-15:** `p_attention` now requires the "omvs: attention during wait ignored" line.
+  - **R203-16:** the run log prints each CHECK row twice, and the earlier "58" counted both copies. The card, status and design note now say 29 for run -141. `result.json` records `required_count` and `passed_count`.
+  - **Evidence:**
+    - Guest `sh tests/guest/process/run.sh`, run `20261210T085502Z-798`: RC 0, `ok=True`, `required_count` 34, `passed_count` 34, hercules rc 0. Deviation `p_abend_outside` reported as accepted (option a).
+    - Run `20261210T084059Z-1668` before it failed only `e_forced_reap_auth_fatal`, on the oracle: the child's TPUT lines reached the screen only after the second `exit`, and the check read the earlier screen. The shell's behaviour in that run was the expected one, and the oracle now reads both screens.
+    - M1 `sh tests/guest/omvs/run.sh`, run `20261210T090833Z-1168`: RC 0, `ok=True`.
+    - Host `python -m unittest discover -s tests/host -p "test_*.py"`: RC 0, 390 OK.
+    - `python scripts/check_repo.py` RC 0; `git diff --check` RC 0.
+  - **For the reviewer:**
+    - Messages on the fatal paths appear twice: once from the ABEND caught inside `shell()`, once at main level.
+    - The prompt check now ends through `proc_fatal()`, which is stronger than before.
+    - PROCT `AUTH` exercises the user's own grant from a test module.
+- **Phase 2 (2026-12-09, coordinator; stopped for a human decision before review).** Range `806a20f..` this commit, on `task/OSE-203-m2-spawn-wait-exit`.
+  - **Code:**
+    - `src/process/`: the pure parts `prargv.c`, `prenv.c`, `prbind.c`, `prstat.c` and `prtab.c`, and the MVS part `prspawn.c`.
+    - `src/omvs/`: `&`, `wait`, `$!`, the window rule, `exit` with children, and the absorbed attention after `wait`. `omvsexec.c` is split into `ext_prepare`/`ext_unload`; the test registry adds `proct`/`procu`.
+    - Test modules `tests/guest/process/`: PROCT/PROCU, LDRCT, and the foreign CTHREAD.
+    - No new authorized code, SVC or APF change.
+  - **Guest:** run `20261209T231227Z-141` (`sh tests/guest/process/run.sh`), RC 0, `ok=True`, 29 required checks (corrected in rework r5, R203-16; the log printed each CHECK row twice), hercules rc 0. Evidence: `artifacts/evidence/ose-203/guest/runs/20261209T231227Z-141/run/`.
+    - **H-C3 gate (collision, positive, address hook, latch): holds, so spawn is open.**
+    - H-C5 oracle and its calibration: hold. H-C4 diagnostic: as designed.
+    - Acceptance 4 and 5, the end-status rows (0/7, U0042, S0C4, `try()` failure, S13E), 49/50 argv, the literal `envp`/`cwd` test, a file built-in refused, the same module refused, `exit` refused once then ending the child, JSCBAUTH clear at READY, 20 distinct pids.
+    - Results in the design note, "Phase 2 findings".
+  - **Acceptance 6:** M1 suite `sh tests/guest/omvs/run.sh`, run `20261209T232421Z-854`, RC 0, `ok=True`.
+  - **Acceptance 7:** `python -m unittest discover -s tests/host -p "test_*.py"`: RC 0, 387 tests OK, rerun on 2026-12-10 on the final code (`77ada32` code, unchanged since). `python scripts/check_repo.py` RC 0; `git diff --check` RC 0.
+  - **Deviation (human decision): an ABEND in the child outside `try()` ends the shell.** Design §5 expected status from the ECB and the shell continuing. In three runs (`20261209T224140Z-131`, `-987`, `-141`, test hook 2), the shell's next terminal input ended it with "ENDED DUE TO ERROR+", and the TSO session did not answer a `CALL` until LOGOFF.
+    - Probable mechanism (hypothesis): the TMP's ESTAI extends to the child (GC28-0683-3).
+    - The window is libc370's driver code around the call: `@@CRTSET` (ABEND 801 when out of storage) and `@@CTEXIT`/`@@CRTRES`.
+    - JSCBAUTH is clear whenever a child exists, so the step is not left authorized.
+    - Options:
+      - (a) accept it as a known limit of the prototype and record it in ADR 0013;
+      - (b) a design change: OSE's own ATTACH of `CTHREAD` with an ESTAI. This needs a phase 1-style review, and it would also enable H-R1.
+    - The guest driver reports this under DEVIATIONS, outside `ok`.
+  - **Changed behaviour (R203-4):** an attention during `wait` stays pending in TSO, and the next TGET returns RC 8 at once. The shell now absorbs RC 8 from the first TGET after a `wait`. Cost: a PA1 at exactly that prompt needs a second press.
+  - **Not yet tested:**
+    - H-I1: concurrent TGET.
+    - The SA03 row: a module returning with subtasks attached.
+    - H-R1: needs OSE's own ATTACH.
+    - H-A1: rule 1 opens no window while a child exists, and the refusal is tested; a test would need a hook that breaks rule 1.
+  - **Next action:** independent high review of phase 2. Review is required because the shell is an APF-authorized, privileged context. The human decided the deviation on 2026-12-10 (option a; tests deferred; see above).
 - **Rework r3 (2026-12-09, coordinator; review request r4).** Range `ce3613a..` this commit: documents only. The human's 2026-12-08 decision to continue rework stands; this is the third phase-1 review round, so the human again decides after r4.
   - **R203-10:** §1 step 4 now states the refusal's exact side effects: no LOAD, slot allocation or ATTACH ever; with IDENTIFY RC 0 the shell's own minor `CTHREAD` CDE has been added and stays until OMVS ends, unused by OSE because of the latch. The "has already done nothing" and "no side effect" wording is narrowed in the note (§1, §3) and ADR 0013. Host tests (step 5) assert each transition through stubs: latch, `_status`, zero LOAD/allocation/ATTACH calls, the added CDE for RC 0, and no second IDENTIFY.
   - **R203-11:** the positive H-C3 test's oracle is now the child's PRB `RBCDE1`, read by the test build's thread function from `TCBRBP` (`IKJRB.macro:154-155, 302-317`, `IKJTCB.macro:88`). The supervisor builds the PRB, so the value identifies the CDE ATTACH selected regardless of which driver code ran. Which CDE (minor or major) it holds is hypothesis H-C5. A calibration run in the collision setup, with the gate bypassed once by a test hook, must show the foreign CDE; if both runs match, there is no oracle and spawn stays closed. PPA/GRT are no longer the oracle. The H-C4 saved-R15 value is recorded but kept separate, and neither is a gate.
@@ -155,3 +236,35 @@ Focused re-review of `ce3613a..e414c99` at the high tier. **VERIFIED. R203-10 an
 - **R203-11 closed.** The child's PPA/GRT is no longer treated as driver evidence. The test-only oracle reads the current PRB's `RBCDE1` through `TCBRBP`; pinned `IKJTCB.macro:88` names that pointer, `IKJRB.macro:154-155,302-317` defines the PRB type and CDE field, and pinned libc370 `@@crt0.asm:131-140` independently uses the same path to obtain the executing program name. The design does not overclaim the unresolved ATTACH/minor-entry case: H-C5 requires the normal and deliberately bypassed collision runs to produce discriminating shell/foreign CDE values, permits whichever minor-or-major form phase 2 observes, and leaves spawn closed if the oracle is zero, ambiguous or equal. H-C4 remains separately diagnostic, not a gate.
 
 Checks: `python scripts/check_repo.py`, `git diff --check ce3613a..e414c99` and the changed-file password-value scan returned 0. The host suite was not repeated because this focused range changes documents only; r1's identical-code result remains 383 OK (16 skipped). No guest, lease, authorized execution, mutation, merge or push.
+
+### Review r5 — 2026-12-10 (`review/OSE-203-r5`)
+
+Independent high-tier review of phase 2, range `806a20f..cf5704a`: **changes requested. Phase 2 is not verified.** The successful guest path supports the observed H-C3/H-C5, process, attention and M1 results, but the sole binding gate implements less than the reviewed design and the forced-end path can publish completion and reopen authorization without proving the child ended.
+
+- **R203-12 (P1/high), `src/process/prspawn.c:148-164`: the sole binding gate does not establish that the CTHREAD minor belongs to the shell's own job-pack module.** `walk_queue` accepts any major CDE whose eight-byte name is `OMVS` or `OMVST`; it neither requires the major's `CDJPA` bit nor binds that pointer to the shell's actual major CDE, although reviewed design §1 step 2 requires both. It also stops silently after 4096 links, so a truncated or cyclic walk can still report exactly one match. A same-named foreign/non-JPA major or an unseen later collision can therefore pass the only pre-ATTACH gate. Compare against the actual shell major CDE, require `CDJPA`, and fail closed on traversal exhaustion/cycles; extend the pure decision input and negative tests accordingly.
+- **R203-13 (P1/high), `src/process/prspawn.c:459-489` and `src/omvs/omvs.c:776-779`: `ose_end_all` ignores whether raw DETACH succeeded, then fabricates S13E and reaps/frees the child unconditionally.** The pinned libc370 contract records DETACH return values 0/4/8 (`include/mvs/thread.h:102-105`), but this path stores `rc` only for diagnostics, clears `task->tcb`, synthesizes a posted X'13E000' ECB, and frees every resulting slot. A failed DETACH can therefore leave a live task using freed `CTHDTASK`/stack storage while `ose_children()` reports zero; main then proceeds to `fs_close()`, which can open the SVC 244 window. Keep the child accounted until DETACH and actual task termination are proven, and fail fatally without opening authorization if that cannot be established. Add a nonzero-DETACH regression seam; the saved `p_s13e` oracle does not assert DETACH RC and can pass on the synthesized completion.
+- **R203-14 (P1/high), `src/omvs/omvs.c:262-276,706-716,771-779`: forced reaps omit the approved JSCBAUTH check.** Normal `wait` calls `report_end`, which checks `auth_jscb()` after the reap (`:425-441`). Both the second-`exit` path and main's recovery/attention cleanup call `ose_end_all()` directly and do not check the bit before continuing; normal main can next call `fs_close()`. This does not implement the approved rule “after every reap ... if it is set, the shell ends fatally,” and a child using the lab user's own SVC 244 grant can leave the state set on precisely these paths. Check immediately after every forced reap before any close/window, and add an authorized test hook that proves the shell takes the fatal path.
+- **R203-15 (P2), `tests/guest/process/process_guest.py:290-305`: the required attention check does not require the behavior it names.** `p_attn_drained` records the explicit `omvs: attention during wait ignored` observation, but `p_attention` requires only that the child ended and the shell answered a later marker. The test therefore passes if PA1 is lost rather than pending and deliberately absorbed. Make the drained observation part of the required oracle. The saved run does contain the message, so the run-specific finding in the design note is supported.
+- **R203-16 (P2), this card:81 and `docs/research/2026-12-07-process-prototype-design.md:251-252`: the evidence does not contain 58 required checks.** The run's `result.json` has 30 check keys: 29 entries in `REQUIRED` plus the one declared deviation, `p_abend_outside`; `summary.txt` prints those 29 required `CHECK` rows. Correct the count and record it directly in future result JSON rather than doubling or inferring it.
+
+The remaining requested checks are satisfactory. The latch itself refuses retries without another IDENTIFY. Input validation, the registry/load boundary and the pre-spawn JSCBAUTH check precede allocation/ATTACH. File built-ins refuse while a child is recorded; normal reaps check JSCBAUTH; prompts and final `finish()` check/clear it. The code's post-wait pending-attention handling matches the observation in run `20261209T231227Z-141`. That run is `ok=True`, has no required failure, records distinct normal/foreign RBCDE values and clean shutdown; its declared outside-`try()` deviation is not hidden. M1 run `20261209T232421Z-854` is `ok=True` with clean shutdown.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 806a20f..cf5704a` RC 0; full host suite RC 0, 387 OK (16 skipped), run outside the Windows sandbox after a sandboxed focused attempt failed to launch the compiler with WinError 623 and was discarded; changed-range password-value scan found no value (one comment says that passwords are redacted). Saved guest evidence was inspected but no guest was rerun because the failure paths above are not exercised by the existing driver. No lease, guest mutation, authorized execution, merge or push.
+
+### Review r6 — 2026-12-10 (`review/OSE-203-r6`)
+
+Focused high-tier re-review of `6da7a3c..15d5126`: **changes requested. R203-12, R203-14, R203-15 and R203-16 are closed, and R203-13's production cleanup is now fail-closed, but its claimed DETACH-failure regression is not a documented MVS outcome. Phase 2 remains unverified.** This is the second failed phase-2 review and is escalated to the human under the card's rule.
+
+- **R203-17 (P2/high), `src/process/prspawn.c:503-510`, `tests/guest/process/process_guest.py:451-470`, and this card's rework-r5 R203-13 handoff: hook 5 calls RC 4 a failed DETACH that did nothing, but the pinned DETACH manual says the opposite.** GC28-0683-3 printed p. 113/PDF 125 gives only RC 00, successful completion, and RC 04, an incomplete subtask detached with `STAE=YES` and DETACH processing successfully completed. OSE issues `DETACH` with the default `STAE=NO`, so RC 4 is not a documented outcome of this invocation; if it were returned after a future `STAE=YES` change, the task would already be gone. The r5 review relied on libc370's broader wrapper comment rather than this direct manual table; the manual resolves that ambiguity. The production sequence is conservative and now safe by inspection: it sets `forced` before SVC 62, publishes/reaps only after RC 0, and a caught SVC ABEND reaches main with the child still accounted and cannot reach `fs_close`. But run `20261210T085502Z-798` proves only the synthetic hook branch, not the actual SVC-failure/recovery path it claims. Replace the RC-4 fiction with an explicitly synthetic pre-SVC failure value and narrow the claim, or preferably make the test hook ABEND at the SVC seam after `forced` is set and prove the outer recovery also ends fatally before `fs_close`; correct the code, test and handoff wording.
+
+R203-12 is closed: `pr_bshell` requires a non-minor OMVS/OMVST CDE with `CDJPA`, `CDXLE`, one extent containing `V(CTHREAD)`, the minor's major pointer must equal that unique CDE, and an incomplete bounded walk refuses first. Host boundary/negative cases and the guest's distinct shell-major value support it. R203-14 is closed: normal and forced reaps route a set JSCBAUTH bit to `proc_fatal`, `g_proc_fatal` keeps main from `fs_close`, and the saved AUTH-child run shows the fatal end and clear state at READY. R203-15 now requires `p_attn_drained`. R203-16 records 34/34 in the new result and correctly describes the old run as 29 required checks plus one deviation. The saved process run is otherwise internally consistent and clean; M1 run `20261210T090833Z-1168` is `ok=True`.
+
+Checks: focused `python -I -m unittest discover -s tests/host -p test_process.py` RC 0, 7 OK; full host suite RC 0, 390 OK (16 skipped); `python scripts/check_repo.py` RC 0; `git diff --check 6da7a3c..15d5126` RC 0; changed-range password-value scan found no match. Pinned GC28-0683-3 PDF pages 124-125 and its extracted text were read directly. Saved guest evidence was inspected; no guest was rerun because the remaining issue is the calibration of the synthetic failure seam. No lease, guest mutation, authorized execution, merge or push.
+
+### Review r7 — 2026-12-10 (`review/OSE-203-r7`)
+
+Focused high-tier re-review of `b378b94..57e78c7`: **VERIFIED. R203-17 is closed; phase 2 now has the required independent high review.** Hook 5 no longer invents an MVS return code. It ABENDs U3907 after `m->forced` is set and immediately before the raw DETACH, accurately exercising the recovery state that matters without claiming an observed SVC 62 failure. The source-order regression pins `forced`, hook, ABEND and DETACH in that order and rejects a fabricated nonzero `detach_rc` assignment.
+
+Saved guest run `20261210T105213Z-488` supports the complete path: the second `exit` drives U3907; main's `try(shell)` reports recovery; the child remains recorded because no DETACH ran; main's `end_children()` sees the already-forced slot, refuses to reissue DETACH and calls the fatal path; the shell reaches READY only as `ENDED DUE TO ERROR`, with no normal `omvs: ended` or `omvs: exit`, and JSCBAUTH is clear at FATAL and READY. The 34/34 result, accepted outside-`try()` deviation and clean shutdown are internally consistent. Production code outside `OMVS_TEST_HOOKS` is unchanged from the r6-reviewed fail-closed implementation, so the M1 repeat was not required.
+
+Checks: focused `python -I -m unittest discover -s tests/host -p test_process.py` RC 0, 8 OK; full host suite RC 0, 391 OK (16 skipped); `python scripts/check_repo.py` RC 0; `git diff --check b378b94..57e78c7` RC 0; changed-range password-value scan found no match. Saved guest evidence was inspected; no guest was rerun. No lease, guest mutation, authorized execution, merge or push. The human retains merge/release ownership and the previously accepted/deferred H-I1, SA03, H-R1 and H-A1 limits remain unchanged.

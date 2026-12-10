@@ -89,7 +89,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | MERGED (`96c4ff3` 2026-12-04; VERIFIED r3 `c4c5052`; run `20261204T171447Z-930`) | standard → high and human (M1 gate) | coordinator |
 | OSE-201 | M2 experiments without authorized code: EXP-001, 003, 005, 006 | MERGED (2026-12-07 as `30abf48`; review r4 `e6fe6f4`; rework r3 for review r3; run `20261205T135938Z-332`; EXP-001 invalid by its storage rule) | standard → high, high independent review | coordinator |
 | OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | MERGED (2026-12-07 as `d268027`; review r9 `b7a0c53`; EXP-002 invalid by its rule, EXP-004 pass as calibrated, step 5 CSA finding; findings note `docs/research/2026-12-07-m2-experiments-start-and-recovery.md`) | high, high review and human | coordinator |
-| OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | CLAIMED (2026-12-09; phase 1 VERIFIED r4 and merged: design note `docs/research/2026-12-07-process-prototype-design.md`, ADR 0013 Accepted; the human approved phase 2 and the authorization rule; phase 2 code next) | high, high review and human | coordinator |
+| OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | CLAIMED (2026-12-09; phase 1 VERIFIED r4 and merged: design note `docs/research/2026-12-07-process-prototype-design.md`, ADR 0013 Accepted; the human approved phase 2 and the authorization rule; phase 2 implemented, guest run 20261209T231227Z-141 ok, M1 suite ok; the human accepted the ABEND-outside-try() limit (option a) and deferred H-I1/SA03/H-R1/H-A1 on 2026-12-10; phase 2 review requested) | high, high review and human | coordinator |
 | OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | BACKLOG (after OSE-203 design) | high, high review and human | — |
 | OSE-205 | M2 architecture ADR, storage budget, gate review | BACKLOG (after OSE-201..204) | high, high review and human (M2 gate) | — |
 | OSE-206 | M2 experiment EXP-008: task key isolation in one address space | MERGED (2026-12-07 as `ab462ad`; review r2 `cdf73b9`; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
@@ -1112,3 +1112,54 @@ Focused review `ce3613a..e414c99` on `review/OSE-203-r4` at the high tier: **VER
 ## OSE-203 phase 2 approval — 2026-12-09
 
 Review r4 VERIFIED phase 1 (`ce3613a..e414c99`, `c379235`). The human approved phase 2, ADR 0013 (now Accepted) and the authorization rule in writing ("Approve phase 2, merge and push"), recorded on the card. Phase 1 documents merged to main and pushed by the human's instruction. Phase 2 (code, host tests, then guest tests under a lease) starts on `task/OSE-203-m2-spawn-wait-exit`.
+
+## OSE-203 phase 2 — 2026-12-09
+
+Phase 2 code, host and guest tests on `task/OSE-203-m2-spawn-wait-exit`.
+- **Guest:** run `20261209T231227Z-141`, `ok=True`, 29 required checks (corrected, R203-16). The H-C3 collision gate holds, so spawn is open; the H-C5 oracle and its calibration hold.
+- **M1 suite:** run `20261209T232421Z-854`, `ok=True`.
+- **Host suite:** 387 OK.
+- **One deviation for the human:** a child ABEND outside `try()` ends the shell at its next input, and the TSO session then does not answer until LOGOFF. Accept it as a known limit, or redesign the ATTACH with an ESTAI. See the card handoff.
+- **Attention during `wait`:** now absorbed at the first prompt after the wait.
+- **Not yet tested:** H-I1, SA03, H-R1.
+- **2026-12-10, the human's decision:** option (a). The limit is recorded in an ADR 0013 amendment, and the H-I1, SA03, H-R1 and H-A1 tests are deferred. The card moves to REVIEW, and independent high review of phase 2 is next.
+
+## OSE-203 phase 2 review r5 — 2026-12-10
+
+Independent high review of `806a20f..cf5704a` on `review/OSE-203-r5`: **changes requested; phase 2 is not verified.** R203-12/P1: the sole CTHREAD gate accepts a major by name alone, omitting the reviewed actual-shell-major and `CDJPA` checks, and silently truncates a 4096-entry walk. R203-13/P1: `ose_end_all` ignores DETACH RC, clears the handle, synthesizes S13E and frees the slot, so a failed force-end can be reported reaped before `fs_close` opens authorization. R203-14/P1: second-exit and recovery forced reaps omit the approved post-reap JSCBAUTH fatal check. R203-15/P2: the required attention oracle does not require its recorded “ignored” observation. R203-16/P2: the run has 29 required checks plus one deviation, not 58. Saved process and M1 runs otherwise support their observed successful-path claims. Host 387 OK/16 skipped; repository, range and password-value checks pass. No guest rerun, lease, authorized execution, mutation, merge or push.
+
+## OSE-203 rework r5 — 2026-12-10
+
+R203-12..16 addressed on `task/OSE-203-m2-spawn-wait-exit`.
+- **R203-12:** the gate compares the CTHREAD minor's major with the shell's actual major CDE (`CDJPA`, its extent holding V(CTHREAD)), and refuses when a walk is incomplete.
+- **R203-13:** a DETACH that does not return 0 keeps the child and ends the shell fatally without `fs_close`.
+- **R203-14:** every forced reap checks JSCBAUTH and ends fatally if it is set.
+- **R203-15:** the attention oracle requires the "ignored" line.
+- **R203-16:** counts corrected and recorded in `result.json`.
+
+Evidence:
+- Guest run `20261210T085502Z-798`: `ok=True`, 34 of 34 required checks.
+- M1 run `20261210T090833Z-1168`: `ok=True`.
+- Host suite: 390 OK.
+
+Review r6 requested.
+
+## OSE-203 phase 2 review r6 — 2026-12-10
+
+Focused high review of `6da7a3c..15d5126` on `review/OSE-203-r6`: **changes requested; phase 2 remains unverified and the second failed phase-2 review is escalated to the human.** R203-12 and R203-14..16 are closed; R203-13's production path is now fail-closed. R203-17/P2: the new failure hook and evidence call DETACH RC 4 “nothing done,” but pinned GC28-0683-3 p. 113/PDF 125 defines RC 4 as successful completion after an incomplete task was detached with `STAE=YES`; this code uses `STAE=NO`. Thus the guest run exercises a synthetic branch, not the documented SVC failure/recovery path it claims. Use an explicitly synthetic pre-SVC failure with narrow wording, or test an ABEND at the SVC seam after `forced` is set. Focused process 7 OK; full host 390 OK/16 skipped; repository, range and password-value checks pass. Saved guest/M1 evidence otherwise supports the corrected findings. No guest rerun, lease, authorized execution, mutation, merge or push.
+
+## OSE-203 rework r6 — 2026-12-10
+
+After review r6 escalated, the human chose to continue with rework, using an ABEND test at the DETACH seam (R203-17).
+- Hook 5 now ABENDs U3907 where the forced end would DETACH, after the child is marked forced. RC 4 is no longer invented.
+- The guest shows main's try() recovering, the child still recorded, and a fatal end before `fs_close`.
+
+Evidence:
+- Guest run `20261210T105213Z-488`: `ok=True`, 34 of 34 required checks.
+- Host suite: 391 OK.
+
+Review r7 requested.
+
+## OSE-203 phase 2 review r7 — 2026-12-10
+
+Focused high review of `b378b94..57e78c7` on `review/OSE-203-r7`: **VERIFIED; R203-17 is closed and phase 2 has independent high review.** Hook 5 now ABENDs U3907 after the slot is marked forced and before DETACH, with no invented return code. Saved run `20261210T105213Z-488` shows outer recovery, the still-recorded child, refusal to reissue DETACH, fatal end before `fs_close`, clear JSCBAUTH and 34/34 required checks with clean shutdown. Focused process 8 OK; full host 391 OK/16 skipped; repository, range and password-value checks pass. No guest rerun, lease, authorized execution, mutation, merge or push. Human merge/release ownership and the accepted/deferred limits remain unchanged.
