@@ -61,3 +61,13 @@ Supersedes / superseded by: —
   - OSE-204 adds pipes (descriptors other than the terminal);
   - H-R1 or H-C1 fails;
   - PM-B or a launcher is chosen for multi-user (OSE-205, M3).
+
+## Amendment (2026-12-10, the human maintainer, after phase 2 guest runs)
+- **Known limit, accepted (option a):** an ABEND in a child outside `try()` ends the shell.
+  - Where it can happen: libc370's driver code around the call (`@@CRTSET`, which ABENDs 801 when out of storage, and `@@CTEXIT`/`@@CRTRES`).
+  - Observed in guest runs `20261209T224140Z-131`, `20261209T225632Z-987` and `20261209T231227Z-141`: the shell's next terminal input ended it ("ENDED DUE TO ERROR+"), and the TSO session did not answer a `CALL` until LOGOFF.
+  - JSCBAUTH is clear whenever a child exists (decision 2), so the step is not left authorized.
+  - Decision 3's status-from-the-ECB row holds for S13E; it does not hold for this case.
+  - Not chosen: OSE's own ATTACH of `CTHREAD` with an ESTAI (option b). Revisit if this end occurs outside a test hook, or when H-R1 needs OSE's own ATTACH anyway.
+- **Attention during `wait`:** TSO keeps the attention pending, and the next TGET returns RC 8. The shell absorbs RC 8 from the first TGET after a `wait`. A PA1 at exactly that prompt needs a second press.
+- **Deferred by the human:** the phase 2 tests for H-A1, H-I1, H-R1 and the SA03 row ("neglect the tests for now"). They stay open hypotheses (design note, "Phase 2 findings"), and the consequence above that phase 2 settles them is relaxed accordingly. H-C1–H-C5 were settled in the guest.

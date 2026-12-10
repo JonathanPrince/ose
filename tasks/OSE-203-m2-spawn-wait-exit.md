@@ -1,5 +1,5 @@
 # OSE-203 — M2 process prototype: spawn, wait and exit in the single-user lab (PM-C)
-Status: CLAIMED (2026-12-09, coordinator: phase 1 VERIFIED in review r4 at `c379235`; the human approved phase 2, ADR 0013 and the authorization rule on 2026-12-09, and phase 1 is merged to main. Phase 2 (code and guest tests) next. Was REVIEW 2026-12-07, BACKLOG 2026-12-05)
+Status: REVIEW (2026-12-10, coordinator: phase 2 implemented and guest-tested, deviation decided by the human (option a); independent high review of phase 2 requested. Was CLAIMED 2026-12-09: phase 1 VERIFIED in review r4 at `c379235`; the human approved phase 2, ADR 0013 and the authorization rule on 2026-12-09, and phase 1 is merged to main. Phase 2 (code and guest tests) next. Was REVIEW 2026-12-07, BACKLOG 2026-12-05)
 Milestone: M2
 Dependencies: OSE-201 (EXP-001, EXP-003 results); OSE-202 (EXP-004 results, before the cleanup part of phase 2); OSE-101..105 (MERGED: OMVS, libose, registry, external commands)
 Owner: coordinator
@@ -69,6 +69,11 @@ Phase 2 (defined in detail by the reviewed design; at least):
   - Approved: phase 2 of this card; ADR 0013 as reviewed (now Accepted); the authorization rule of acceptance 2 as written in the design note §2 and ADR 0013 decision 2 (no SVC 244 window while any child is unreaped; file built-ins refused while children exist; UFSD closed only after every child is reaped; JSCBAUTH checked before spawn, after reap, at every prompt and before READY, with a fatal end if set).
   - Not changed by this approval: spawn opens only if the phase 2 binding gate (H-C3 collision test with the H-C5 oracle and its calibration) passes; otherwise the escalation trigger applies. Guest runs need a lease. Any new authorized code, SVC or APF change still needs separate human approval.
 
+## Human decision (phase 2 deviation)
+- **2026-12-10, the human maintainer, in writing:** "Let's go with option a. Neglect the tests for now."
+  - Option (a): a child ABEND outside `try()` ending the shell is accepted as a known limit of the prototype and recorded in ADR 0013 (amendment of 2026-12-10). Option (b), OSE's own ATTACH with an ESTAI, is not pursued.
+  - The phase 2 tests for H-I1, the SA03 row, H-R1 and H-A1 are deferred; they remain open hypotheses.
+
 ## Handoff
 - **Phase 2 (2026-12-09, coordinator; stopped for a human decision before review).** Range `806a20f..` this commit, on `task/OSE-203-m2-spawn-wait-exit`.
   - **Code:**
@@ -82,7 +87,7 @@ Phase 2 (defined in detail by the reviewed design; at least):
     - Acceptance 4 and 5, the end-status rows (0/7, U0042, S0C4, `try()` failure, S13E), 49/50 argv, the literal `envp`/`cwd` test, a file built-in refused, the same module refused, `exit` refused once then ending the child, JSCBAUTH clear at READY, 20 distinct pids.
     - Results in the design note, "Phase 2 findings".
   - **Acceptance 6:** M1 suite `sh tests/guest/omvs/run.sh`, run `20261209T232421Z-854`, RC 0, `ok=True`.
-  - **Acceptance 7:** `python -m unittest discover -s tests/host -p "test_*.py"`: RC 0, 387 tests OK (before the last `omvs.c` change). After it, `python -m unittest tests.host.test_omvscmd tests.host.test_omvsreg tests.host.test_process tests.host.test_omvs_guest`: 45 OK. `python scripts/check_repo.py` RC 0; `git diff --check` RC 0.
+  - **Acceptance 7:** `python -m unittest discover -s tests/host -p "test_*.py"`: RC 0, 387 tests OK, rerun on 2026-12-10 on the final code (`77ada32` code, unchanged since). `python scripts/check_repo.py` RC 0; `git diff --check` RC 0.
   - **Deviation (human decision): an ABEND in the child outside `try()` ends the shell.** Design §5 expected status from the ECB and the shell continuing. In three runs (`20261209T224140Z-131`, `-987`, `-141`, test hook 2), the shell's next terminal input ended it with "ENDED DUE TO ERROR+", and the TSO session did not answer a `CALL` until LOGOFF.
     - Probable mechanism (hypothesis): the TMP's ESTAI extends to the child (GC28-0683-3).
     - The window is libc370's driver code around the call: `@@CRTSET` (ABEND 801 when out of storage) and `@@CTEXIT`/`@@CRTRES`.
@@ -97,7 +102,7 @@ Phase 2 (defined in detail by the reviewed design; at least):
     - The SA03 row: a module returning with subtasks attached.
     - H-R1: needs OSE's own ATTACH.
     - H-A1: rule 1 opens no window while a child exists, and the refusal is tested; a test would need a hook that breaks rule 1.
-  - **Next action: the human decides the deviation (a or b) and whether H-I1 and SA03 must be tested before review.** Then independent high review of phase 2 (privileged context: the shell is APF-authorized).
+  - **Next action:** independent high review of phase 2. Review is required because the shell is an APF-authorized, privileged context. The human decided the deviation on 2026-12-10 (option a; tests deferred; see above).
 - **Rework r3 (2026-12-09, coordinator; review request r4).** Range `ce3613a..` this commit: documents only. The human's 2026-12-08 decision to continue rework stands; this is the third phase-1 review round, so the human again decides after r4.
   - **R203-10:** §1 step 4 now states the refusal's exact side effects: no LOAD, slot allocation or ATTACH ever; with IDENTIFY RC 0 the shell's own minor `CTHREAD` CDE has been added and stays until OMVS ends, unused by OSE because of the latch. The "has already done nothing" and "no side effect" wording is narrowed in the note (§1, §3) and ADR 0013. Host tests (step 5) assert each transition through stubs: latch, `_status`, zero LOAD/allocation/ATTACH calls, the added CDE for RC 0, and no second IDENTIFY.
   - **R203-11:** the positive H-C3 test's oracle is now the child's PRB `RBCDE1`, read by the test build's thread function from `TCBRBP` (`IKJRB.macro:154-155, 302-317`, `IKJTCB.macro:88`). The supervisor builds the PRB, so the value identifies the CDE ATTACH selected regardless of which driver code ran. Which CDE (minor or major) it holds is hypothesis H-C5. A calibration run in the collision setup, with the gate bypassed once by a test hook, must show the foreign CDE; if both runs match, there is no oracle and spawn stays closed. PPA/GRT are no longer the oracle. The H-C4 saved-R15 value is recorded but kept separate, and neither is a gate.
