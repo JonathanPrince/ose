@@ -53,7 +53,7 @@ typedef struct {
     unsigned     drv_entry;             /* H-C4: R15 at the driver's entry */
     unsigned     rbstab;                /* H-C5 oracle (test build)        */
     unsigned     rbcde;
-    int          forced;                /* ended by ose_end_all's DETACH   */
+    int          forced;                /* ose_end_all reached its DETACH  */
     int          detach_rc;
     unsigned char env[OSE_ENVBLK_MAX];
 } PR_MVS;
@@ -476,13 +476,18 @@ int ose_children(void)
 }
 
 /* End every running child (design §4: the second exit, recovery, the fatal
-** end). DETACH without STAE ends an incomplete subtask and removes it; only
-** RC 0, "successful completion" (GC28-0683-3, DETACH), proves that it is
-** gone (review R203-13). A child whose DETACH returned anything else stays
+** end). DETACH with the default STAE=NO ends an incomplete subtask and
+** removes it; RC 0, "successful completion", is the only documented return
+** for that form (GC28-0683-3 p. 113: RC 4 exists only for STAE=YES), and the
+** only proof that the child is gone (reviews R203-13, R203-17). Any other RC
+** is not expected and is treated as a failure, defensively: the child stays
 ** RUNNING with its CTHDTASK, stack, module and slot untouched, is not
-** DETACHed again, and the result is -1: the caller must end fatally without
-** opening an SVC 244 window. Otherwise the result is the number ended, and
-** every ended child is reaped. The caller checks JSCBAUTH (R203-14). */
+** DETACHed again, and the result is -1. The failure that can happen is an
+** ABEND of the DETACH: `forced` is set before the SVC, so a caller that
+** recovers and calls again finds the slot forced, again gets -1, and must
+** end fatally without opening an SVC 244 window. Otherwise the result is
+** the number ended, and every ended child is reaped. The caller checks
+** JSCBAUTH (R203-14). */
 int ose_end_all(void)
 {
     int i, n = 0, failed = 0;
@@ -502,12 +507,9 @@ int ose_end_all(void)
         }
         m->forced = 1;
 #ifdef OMVS_TEST_HOOKS
-        if (g_hook == 5) {              /* as if DETACH returned 4: nothing done */
+        if (g_hook == 5) {              /* R203-17: ABEND at the DETACH, after forced */
             g_hook = 0;
-            m->detach_rc = 4;
-            g_detach_rc = 4;
-            failed = 1;
-            continue;
+            __asm__("ABEND\t3907" : : : "0", "1", "14", "15", "memory");
         }
 #endif
         tcb = (void *)m->task->tcb;
@@ -566,7 +568,9 @@ void ose_proc_status(PR_PSTAT *p)
 #ifdef OMVS_TEST_HOOKS
 /* One-shot hooks for the next spawn: 1 try() "fails" (module not called),
 ** 2 ABEND U0043 outside try(), 3 bypass the binding gate (H-C5
-** calibration), 4 the gate expects another driver address (address test). */
+** calibration), 4 the gate expects another driver address (address test).
+** 5 is for the next ose_end_all: ABEND U3907 where its DETACH would be
+** issued, after the child is marked forced (review R203-17). */
 void ose_test_hook(int n)
 {
     g_hook = n;

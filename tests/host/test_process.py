@@ -84,6 +84,19 @@ class SourceRules(unittest.TestCase):
         self.assertLess(i_rc, i_tcb)
         self.assertIn("return failed ? -1 : n;", body)
 
+    def test_detach_hook_abends_at_the_seam(self):
+        # R203-17: hook 5 ABENDs after forced is set and before the DETACH;
+        # it invents no DETACH return code
+        text = (ROOT / "src" / "process" / "prspawn.c").read_text(encoding="utf-8")
+        body = text[text.index("int ose_end_all(void)"):]
+        body = body[:body.index("\n}\n")]
+        i_forced, i_hook = body.index("m->forced = 1;"), body.index("if (g_hook == 5)")
+        i_abend, i_detach = body.index('"ABEND\\t3907"'), body.index('"DETACH (%1)')
+        self.assertLess(i_forced, i_hook)
+        self.assertLess(i_hook, i_abend)
+        self.assertLess(i_abend, i_detach)
+        self.assertNotRegex(body, r"detach_rc = [1-9]")
+
     def test_forced_reaps_check_jscbauth_before_fs_close(self):
         # R203-13/14: every forced reap goes through end_children(), which
         # checks JSCBAUTH; main ends fatally before fs_close() on any failure

@@ -80,7 +80,8 @@
 **              IDENTIFY count, and the H-C4/H-C5 values of the last child
 **   _childhook N  OSE-203, one-shot for the next spawn: 1 try() "fails",
 **              2 ABEND outside try(), 3 bypass the binding gate (H-C5
-**              calibration), 4 the gate expects another driver address
+**              calibration), 4 the gate expects another driver address,
+**              5 the next forced end ABENDs U3907 where it would DETACH
 **   _spawnlit  OSE-203 R203-9: two spawns with literal envp/cwd arrays
 **   _endall    OSE-203: end (S13E) and reap every child now
 ** The OMVS build treats `_` lines as unknown commands.
@@ -306,8 +307,10 @@ static void proc_fatal(const char *why)
 }
 
 /* End every child (second exit, _endall, main's cleanup) and check what
-** design §2 requires after every reap: JSCBAUTH clear. A DETACH that did not
-** return 0 leaves the child, and the shell ends fatally (R203-13). */
+** design §2 requires after every reap: JSCBAUTH clear. A child not proven
+** gone by DETACH RC 0 is left, and the shell ends fatally (R203-13). If the
+** DETACH ABENDs inside shell(), main's try() catches it; main's own call
+** then finds the child still recorded and ends fatally here (R203-17). */
 static int end_children(void)
 {
     int n = ose_end_all();

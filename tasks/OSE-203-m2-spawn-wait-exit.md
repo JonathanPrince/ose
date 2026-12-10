@@ -75,6 +75,24 @@ Phase 2 (defined in detail by the reviewed design; at least):
   - The phase 2 tests for H-I1, the SA03 row, H-R1 and H-A1 are deferred; they remain open hypotheses.
 
 ## Handoff
+- **Rework r6 (2026-12-10, coordinator; review request r7).** After review r6's escalation (the second failed phase-2 review), the human chose on 2026-12-10 to continue with rework: hook 5 ABENDs at the DETACH seam. Range `b378b94..` this commit.
+  - **R203-17:**
+    - Hook 5 no longer invents DETACH RC 4. GC28-0683-3 p. 113 gives RC 4 only for `STAE=YES`; OSE uses the default `STAE=NO`, whose only documented return is RC 0.
+    - The test-build hook now issues ABEND U3907 in `ose_end_all` where SVC 62 would be issued, after `m->forced = 1`. It is a test seam standing in for an ABEND of the DETACH, not an observed SVC 62 failure.
+    - The production `rc != 0` branch stays as a defensive check, and its comment now says that a nonzero RC is not documented for this form.
+    - Comments in `prspawn.c` and `omvs.c` are corrected: `ose_end_all`, `PR_MVS.forced`, `end_children` and the hook lists.
+    - A new source rule, `test_detach_hook_abends_at_the_seam`, pins the order: `forced`, then the hook, the ABEND, then the DETACH. It also rejects any nonzero `detach_rc` assignment.
+    - Guest check `f_detach_fail_fatal` is now `f_detach_abend_fatal`. It requires "omvs: recovered from ABEND S000 U3907", "a process could not be ended (DETACH failed)", the fatal end and "ENDED DUE TO ERROR", and neither "omvs: ended" nor "omvs: exit".
+    - Path proven in run -488:
+      - main's try() caught the ABEND that came from the second `exit`.
+      - main's `end_children()` found the child still recorded. `ose_end_all` returned −1 because the slot was already forced, so no DETACH was reissued.
+      - `proc_fatal` then ended the shell fatally at main level. `fs_close()` was never reached, and JSCBAUTH was 0 at FATAL and (0, 4) at READY.
+  - **Evidence:**
+    - Guest `sh tests/guest/process/run.sh`, run `20261210T105213Z-488`: RC 0, `ok=True`, `required_count` 34, `passed_count` 34, hercules rc 0, deviation `p_abend_outside` (accepted, option a).
+    - Host `python -m unittest discover -s tests/host -p "test_*.py"`: RC 0, 391 OK.
+    - M1 not rerun: the production build's code is unchanged, because hook 5 is under `OMVS_TEST_HOOKS` and the other changes are comments.
+    - `python scripts/check_repo.py` RC 0; `git diff --check` RC 0.
+  - **For the reviewer:** the message "a process could not be ended (DETACH failed)" appears twice: once from `end_children`, once from `fatal_end`'s own `ose_end_all`.
 - **Rework r5 (2026-12-10, coordinator; review request r6).** Range `6da7a3c..` this commit.
   - **R203-12 (binding gate):**
     - The pure `pr_bshell()` decides which major CDE is the shell's own module: not minor, `CDJPA`, `CDXLE`, name OMVS or OMVST, exactly one extent, and that extent holds V(CTHREAD).

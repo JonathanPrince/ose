@@ -30,8 +30,9 @@ omvs_guest.py) and its deploy job.
   session E TSO as MVSCE01, CALL OMVST: a child sets JSCBAUTH (PROCT
             AUTH, the user's own grant); the second exit must end the shell
             fatally (R203-14), JSCBAUTH clear at READY
-  session F TSO as MVSCE01, CALL OMVST: DETACH "fails" (_childhook 5); the
-            shell must end fatally without its normal end (R203-13)
+  session F TSO as MVSCE01, CALL OMVST: the forced end ABENDs U3907 at its
+            DETACH (_childhook 5); after main's try() recovers, the shell
+            must end fatally without its normal end (R203-13, R203-17)
   session D TSO as MVSCE01, CALL OMVST, last: an ABEND in the child
             outside try() (_childhook 2); what ends the shell, and when
   shutdown  clean
@@ -101,7 +102,7 @@ REQUIRED = {
     "r_address_refused": "address hook refuses and latches",
     "e_forced_reap_auth_fatal": "R203-14: JSCBAUTH set by a child, found at the forced reap: fatal end",
     "e_jscb_clear_after": "R203-14: JSCBAUTH clear at READY after that end",
-    "f_detach_fail_fatal": "R203-13: DETACH not RC 0: child kept, fatal end, no normal end",
+    "f_detach_abend_fatal": "R203-13/17: ABEND at the DETACH seam: recovered, child kept, fatal end",
     "f_jscb_clear_after": "R203-13: JSCBAUTH clear at READY after that end",
     "shutdown_clean": "OSE-003",
 }
@@ -449,9 +450,11 @@ def session_e(s, dsn):
 
 
 def session_f(s, dsn):
-    """R203-13: DETACH "fails" (_childhook 5: RC 4, nothing done); the child
-    must stay accounted and the shell must end fatally without its normal
-    end (no fs_close, no "omvs: exit")."""
+    """R203-13/R203-17: the forced end ABENDs U3907 where its DETACH would be
+    issued, after the child is marked forced (_childhook 5). The ABEND is a
+    test seam, not an observed SVC 62 failure. main's try() must catch it,
+    and main's own cleanup must find the child still recorded and end the
+    shell fatally, without its normal end (no fs_close, no "omvs: exit")."""
     og.call(s, dsn, "OMVST", "f-start", PROMPT)
     pid = spawn(s, "proct 60 0 F", "f_spawn")
     cmd(s, "_childhook 5", "f-hook5", r"OMVST CHILDHOOK 5")
@@ -463,8 +466,9 @@ def session_f(s, dsn):
     end += "\n" + norm(s.snap("f-after"))
     DATA["f_end_lines"] = [l for l in end.split("\n") if l.strip()][-14:]
     DATA["f_probe"] = og.probe(s, dsn, "f-ready", fail=False)
-    CHECKS["f_detach_fail_fatal"] = (
-        bool(pid) and refused and "a process could not be ended (DETACH failed)" in end
+    CHECKS["f_detach_abend_fatal"] = (
+        bool(pid) and refused and "recovered from ABEND S000 U3907" in end
+        and "a process could not be ended (DETACH failed)" in end
         and "not returning to READY normally" in end and "ENDED DUE TO ERROR" in end
         and "omvs: ended" not in end and "omvs: exit " not in end)
     CHECKS["f_jscb_clear_after"] = DATA["f_probe"] is not None and DATA["f_probe"][0] == 0
