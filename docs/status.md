@@ -89,7 +89,7 @@ Merged to main after independent review (2026-11-26):
 | OSE-105 | M1 acceptance suite: persistence across IPL, binary roundtrip, failures (single-user lab) | MERGED (`96c4ff3` 2026-12-04; VERIFIED r3 `c4c5052`; run `20261204T171447Z-930`) | standard → high and human (M1 gate) | coordinator |
 | OSE-201 | M2 experiments without authorized code: EXP-001, 003, 005, 006 | MERGED (2026-12-07 as `30abf48`; review r4 `e6fe6f4`; rework r3 for review r3; run `20261205T135938Z-332`; EXP-001 invalid by its storage rule) | standard → high, high independent review | coordinator |
 | OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | MERGED (2026-12-07 as `d268027`; review r9 `b7a0c53`; EXP-002 invalid by its rule, EXP-004 pass as calibrated, step 5 CSA finding; findings note `docs/research/2026-12-07-m2-experiments-start-and-recovery.md`) | high, high review and human | coordinator |
-| OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | CLAIMED (2026-12-09; phase 1 VERIFIED r4 and merged: design note `docs/research/2026-12-07-process-prototype-design.md`, ADR 0013 Accepted; the human approved phase 2 and the authorization rule; phase 2 implemented, guest run 20261209T231227Z-141 ok, M1 suite ok; the human accepted the ABEND-outside-try() limit (option a) and deferred H-I1/SA03/H-R1/H-A1 on 2026-12-10; phase 2 review requested) | high, high review and human | coordinator |
+| OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | MERGED (2026-12-10 as `32a21a6`; phase 1 and phase 2 VERIFIED (r4, r7); guest run 20261210T105213Z-488 34/34; accepted limit: a child ABEND outside try() ends the shell; deferred: H-I1, SA03, H-R1, H-A1) | high, high review and human | coordinator |
 | OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | BACKLOG (after OSE-203 design) | high, high review and human | — |
 | OSE-205 | M2 architecture ADR, storage budget, gate review | BACKLOG (after OSE-201..204) | high, high review and human (M2 gate) | — |
 | OSE-206 | M2 experiment EXP-008: task key isolation in one address space | MERGED (2026-12-07 as `ab462ad`; review r2 `cdf73b9`; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
@@ -134,7 +134,8 @@ Resolved 2026-11-26:
 ## Next actions
 1. OSE-201 and OSE-202 merged 2026-12-07. OSE-206 (EXP-008) Phase A done 2026-12-07: P8-1 not met, so no Phase B and no guest run; merged as `ab462ad`. OSE-203 claimed next.
 2. OSE-203 phase 2 (2026-12-09): the human approved phase 2, ADR 0013 (Accepted) and the authorization rule after review r4 VERIFIED phase 1. Next: `src/process/`, host tests, then guest tests under a lease; the H-C3 collision gate with the H-C5 oracle decides whether spawn opens.
-3. Then OSE-204 (bounded pipe) and OSE-205 (ADR, storage budget, M2 gate).
+   OSE-203 phase 2 merged 2026-12-10 as `32a21a6` after review r7 VERIFIED.
+3. Next: OSE-204 (bounded pipe), then OSE-205 (ADR, storage budget, M2 gate).
 4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
 
 ## Review log
@@ -1163,3 +1164,4 @@ Review r7 requested.
 ## OSE-203 phase 2 review r7 — 2026-12-10
 
 Focused high review of `b378b94..57e78c7` on `review/OSE-203-r7`: **VERIFIED; R203-17 is closed and phase 2 has independent high review.** Hook 5 now ABENDs U3907 after the slot is marked forced and before DETACH, with no invented return code. Saved run `20261210T105213Z-488` shows outer recovery, the still-recorded child, refusal to reissue DETACH, fatal end before `fs_close`, clear JSCBAUTH and 34/34 required checks with clean shutdown. Focused process 8 OK; full host 391 OK/16 skipped; repository, range and password-value checks pass. No guest rerun, lease, authorized execution, mutation, merge or push. Human merge/release ownership and the accepted/deferred limits remain unchanged.
+- Board (coordinator, 2026-12-10): OSE-203 phase 2 merged to main as `32a21a6` on the human's instruction; main pushed. OSE-204 next.
