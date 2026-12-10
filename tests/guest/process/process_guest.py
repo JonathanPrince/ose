@@ -27,6 +27,11 @@ omvs_guest.py) and its deploy job.
             CDE (H-C5 calibration) and the H-C4 value must differ
   session R TSO as MVSCE01, CALL OMVST: the address hook (_childhook 4)
             refuses, and the latch holds
+  session E TSO as MVSCE01, CALL OMVST: a child sets JSCBAUTH (PROCT
+            AUTH, the user's own grant); the second exit must end the shell
+            fatally (R203-14), JSCBAUTH clear at READY
+  session F TSO as MVSCE01, CALL OMVST: DETACH "fails" (_childhook 5); the
+            shell must end fatally without its normal end (R203-13)
   session D TSO as MVSCE01, CALL OMVST, last: an ABEND in the child
             outside try() (_childhook 2); what ends the shell, and when
   shutdown  clean
@@ -69,6 +74,7 @@ REQUIRED = {
     "p_spawn_wait_rc": "acceptance 4: spawn, wait returns the exit code",
     "p_argv_env_pwd": "acceptance 4: argv, environment and working directory",
     "p_positive_bound": "H-C3 positive: IDENTIFY 4, not latched",
+    "p_shell_major": "R203-12: the walk's shell major CDE is OMVST's (CDJPA, extent holds V(CTHREAD))",
     "p_hc4_driver": "H-C4: the driver's entry address is V(CTHREAD)",
     "p_hc5_oracle": "H-C5 positive: RBCDE1 names the shell's CDE",
     "p_two_running": "acceptance 5: two children run at the same time",
@@ -93,6 +99,10 @@ REQUIRED = {
     "q_calibration": "H-C5 calibration: RBCDE1 names the foreign CDE",
     "q_hc4_differs": "H-C4: a foreign driver's address differs",
     "r_address_refused": "address hook refuses and latches",
+    "e_forced_reap_auth_fatal": "R203-14: JSCBAUTH set by a child, found at the forced reap: fatal end",
+    "e_jscb_clear_after": "R203-14: JSCBAUTH clear at READY after that end",
+    "f_detach_fail_fatal": "R203-13: DETACH not RC 0: child kept, fatal end, no normal end",
+    "f_jscb_clear_after": "R203-13: JSCBAUTH clear at READY after that end",
     "shutdown_clean": "OSE-003",
 }
 
@@ -160,17 +170,17 @@ def mark(s, label):
 
 def pstatus(s, label):
     scr = cmd(s, "_pstatus", label, r"OMVST PS4 RBSTAB=\w+ RBCDE=\w+ END")
-    p1 = re.findall(r"OMVST PS1 CH=(\d+) RUN=(\d+) ABN=(\d+) PID=(\d+)", scr)
+    p1 = re.findall(r"OMVST PS1 CH=(\d+) RUN=(\d+) ABN=(\d+) PID=(\d+) DRC=(-?\d+)", scr)
     p2 = re.findall(r"OMVST PS2 LATCH=(\d+) WHY=(\d+) IDRC=(\w+) IDS=(\d+) COMP=(\w+)", scr)
-    p3 = re.findall(r"OMVST PS3 DRV=(\w+) BCDE=(\w+) LDRV=(\w+)", scr)
+    p3 = re.findall(r"OMVST PS3 DRV=(\w+) BCDE=(\w+) LDRV=(\w+) SHL=(\w+)", scr)
     p4 = re.findall(r"OMVST PS4 RBSTAB=(\w+) RBCDE=(\w+) END", scr)
     if not (p1 and p2 and p3 and p4):
         return None
-    d = dict(zip(("children", "running", "abnormal", "last_pid"), map(int, p1[-1])))
+    d = dict(zip(("children", "running", "abnormal", "last_pid", "detach_rc"), map(int, p1[-1])))
     d.update(zip(("latched", "why", "idrc", "identifies", "last_comp"), p2[-1]))
     for f in ("latched", "why", "identifies"):
         d[f] = int(d[f])
-    d.update(zip(("driver", "bind_cde", "last_drv"), p3[-1]))
+    d.update(zip(("driver", "bind_cde", "last_drv", "bind_shell"), p3[-1]))
     d.update(zip(("rbstab", "rbcde"), p4[-1]))
     DATA[label] = d
     return d
@@ -225,6 +235,8 @@ def session_p(s, dsn):
     cde = DATA.get("p_jpa_cthread_0") or (None, None)
     omvst = DATA.get("p_jpa_omvst") or (None, None)
     CHECKS["p_positive_bound"] = p is not None and p["identifies"] == 1 and p["latched"] == 0
+    CHECKS["p_shell_major"] = (p is not None and omvst[1] not in (None, "000000")
+                               and p["bind_shell"] == omvst[1])
     CHECKS["p_hc4_driver"] = p is not None and p["last_drv"] == p["driver"] and p["driver"] != "000000"
     CHECKS["p_hc5_oracle"] = (p is not None and int(p["rbstab"], 16) & 0xE0 == 0 and p["rbcde"] != "000000"
                               and p["rbcde"] in (p["bind_cde"], cde[1], omvst[1]))
@@ -273,7 +285,7 @@ def session_p(s, dsn):
     scr = cmd(s, "_endall", "p-endall", r"OMVST ENDALL \d+")
     st = pstatus(s, "p_pstatus_endall")
     CHECKS["p_s13e"] = (bool(pid) and "OMVST ENDALL 1" in scr and st is not None and st["children"] == 0
-                        and st["last_comp"] == "13E000")
+                        and st["last_comp"] == "13E000" and st["detach_rc"] == 0)   # R203-13
 
     # R203-3: 49 words accepted, 50 refused (proct's own 3 words count)
     # "0 0" are two words: with 47 more the child gets 49 after argv[0]; the
@@ -302,7 +314,7 @@ def session_p(s, dsn):
             alive = None
             og.call(s, dsn, "OMVST", "p-restart", PROMPT)
         DATA["p_attn_drained"] = "omvs: attention during wait ignored" in scr + (alive or "")
-        CHECKS["p_attention"] = DATA["p_attn_screen"] and bool(alive)
+        CHECKS["p_attention"] = DATA["p_attn_screen"] and bool(alive) and DATA["p_attn_drained"]
     else:
         CHECKS["p_attention"] = False
 
@@ -409,6 +421,55 @@ def session_d(s, dsn):
     CHECKS["p_abend_outside"] = bool(pid) and alive is not None and f"[{pid}] ended by ABEND U0043" in alive
 
 
+def session_e(s, dsn):
+    """R203-14: a child sets JSCBAUTH with the lab user's own SVC 244 grant
+    (ADR 0009's accepted exposure); the second exit's forced reap must find
+    it and end the shell fatally, with the bit cleared, not return normally."""
+    og.call(s, dsn, "OMVST", "e-start", PROMPT)
+    pid = spawn(s, "proct 15 AUTH E", "e_spawn_auth")
+    scr = cmd(s, "exit", "e-exit-1", r"exit again to end them") if pid else ""
+    refused = "1 processes are running" in scr
+    # The child sets the bit 15 s after its start. Its TPUT lines reached the
+    # screen only after the next input (run 20261210T084059Z-1668), so this
+    # wait may time out; the line is then read from the second exit's screen.
+    seen = nwait(s, r"PROCT E AUTH RC=-?\d+ JSCBAUTH=\d", "e-auth-set", 30, fail=False) or ""
+    s.send("exit")
+    end = nwait(s, READY + "|ENDED DUE TO ERROR", "e-exit-2", 60, fail=False) or ""
+    time.sleep(3)
+    end += "\n" + norm(s.snap("e-after"))
+    DATA["e_end_lines"] = [l for l in end.split("\n") if l.strip()][-14:]
+    DATA["e_auth_line"] = re.findall(r"PROCT E AUTH [^\n]*", seen + "\n" + end)
+    DATA["e_probe"] = og.probe(s, dsn, "e-ready", fail=False)
+    CHECKS["e_forced_reap_auth_fatal"] = (
+        bool(pid) and refused and "JSCBAUTH=1" in " ".join(DATA["e_auth_line"])
+        and "JSCBAUTH was set when the processes were ended" in end
+        and "not returning to READY normally" in end and "ENDED DUE TO ERROR" in end
+        and "omvs: exit " not in end)
+    CHECKS["e_jscb_clear_after"] = DATA["e_probe"] is not None and DATA["e_probe"][0] == 0
+
+
+def session_f(s, dsn):
+    """R203-13: DETACH "fails" (_childhook 5: RC 4, nothing done); the child
+    must stay accounted and the shell must end fatally without its normal
+    end (no fs_close, no "omvs: exit")."""
+    og.call(s, dsn, "OMVST", "f-start", PROMPT)
+    pid = spawn(s, "proct 60 0 F", "f_spawn")
+    cmd(s, "_childhook 5", "f-hook5", r"OMVST CHILDHOOK 5")
+    scr = cmd(s, "exit", "f-exit-1", r"exit again to end them") if pid else ""
+    refused = "1 processes are running" in scr
+    s.send("exit")
+    end = nwait(s, READY + "|ENDED DUE TO ERROR", "f-exit-2", 60, fail=False) or ""
+    time.sleep(3)
+    end += "\n" + norm(s.snap("f-after"))
+    DATA["f_end_lines"] = [l for l in end.split("\n") if l.strip()][-14:]
+    DATA["f_probe"] = og.probe(s, dsn, "f-ready", fail=False)
+    CHECKS["f_detach_fail_fatal"] = (
+        bool(pid) and refused and "a process could not be ended (DETACH failed)" in end
+        and "not returning to READY normally" in end and "ENDED DUE TO ERROR" in end
+        and "omvs: ended" not in end and "omvs: exit " not in end)
+    CHECKS["f_jscb_clear_after"] = DATA["f_probe"] is not None and DATA["f_probe"][0] == 0
+
+
 def session_r(s, dsn):
     og.call(s, dsn, "OMVST", "r-start", PROMPT)
     cmd(s, "_childhook 4", "r-hook4", r"OMVST CHILDHOOK 4")
@@ -459,7 +520,8 @@ def main():
         print(f"deploy: members {members}")
         if CHECKS["deploy"]:
             mark0 = len(h.console)
-            for tag, fn in (("p", session_p), ("q", session_q), ("r", session_r), ("d", session_d)):
+            for tag, fn in (("p", session_p), ("q", session_q), ("r", session_r),
+                            ("e", session_e), ("f", session_f), ("d", session_d)):
                 s = og.Tso(tso, ev, tag, secrets)
                 s.herc = h
                 try:
@@ -484,7 +546,8 @@ def main():
         CHECKS["shutdown_clean"] = not (h.quit_fallback or rc != 0 or h.exited_early or missing)
         failed = [k for k in REQUIRED if CHECKS.get(k) is not True]
         ok = not failed
-        result.update(checks=CHECKS, data=DATA, failed=failed, ok=ok, deviations=sorted(DEVIATIONS), hercules_rc=rc,
+        result.update(checks=CHECKS, data=DATA, failed=failed, ok=ok, deviations=sorted(DEVIATIONS),
+                      required_count=len(REQUIRED), passed_count=len(REQUIRED) - len(failed), hercules_rc=rc,
                       shutdown_missing=missing, total_seconds=round(time.time() - t0))
         (ev / "mvslog.txt").write_text(oc.redact("\n".join(h.console), secrets) + "\n", encoding="utf-8")
         (ev / "result.json").write_text(oc.redact(json.dumps(result, indent=1), secrets) + "\n", encoding="utf-8")

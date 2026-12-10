@@ -12,35 +12,59 @@
 **      one side effect of a refusal; it stays until OMVS ends), and the walk
 **      is not used to rescue it;
 **   2. the job pack queues must hold exactly one CTHREAD CDE: minor, at
-**      V(CTHREAD), whose major is the shell's own module;
+**      V(CTHREAD), whose major is the shell's own module: exactly one major
+**      CDE passes pr_bshell() (OMVS or OMVST, CDJPA, its one extent holding
+**      V(CTHREAD)) and the minor's CDXLMJP is that CDE (review R203-12). A
+**      queue not walked to its end within PR_WALK_MAX refuses;
 **   3. the first failure latches: every later check refuses at once, with
 **      no IDENTIFY, until OMVS ends.
 ** This is the only binding gate (review R203-8).
 */
+#include <string.h>
 #include "process.h"
+
+int pr_bshell(const unsigned char *name, unsigned attr, unsigned attr2, unsigned extents,
+              unsigned xladdr, unsigned xllen, unsigned expect)
+{
+    unsigned a = xladdr & 0x00FFFFFFU, e = expect & 0x00FFFFFFU;
+
+    if (attr & PR_CDMIN)
+        return 0;
+    if (!(attr & PR_CDJPA) || !(attr2 & PR_CDXLE))
+        return 0;
+    if (memcmp(name, "OMVS    ", 8) != 0 && memcmp(name, "OMVST   ", 8) != 0)
+        return 0;
+    if (extents != 1 || a == 0 || e == 0)
+        return 0;
+    xllen &= 0x00FFFFFFU;
+    return e >= a && e - a < xllen;
+}
 
 int pr_bdecide(int idrc, const PR_BINDCDE *c)
 {
     if (idrc != 4)
         return PR_BIND_IDRC;
+    if (!c->walk_done)
+        return PR_BIND_WALK;
     if (c->count != 1)
         return PR_BIND_COUNT;
     if (!c->minor)
         return PR_BIND_NOTMINOR;
     if ((c->entpt & 0x00FFFFFFU) != (c->expect & 0x00FFFFFFU) || c->expect == 0)
         return PR_BIND_ENTPT;
-    if (!c->major_is_shell)
+    if (c->shells != 1 || c->shell == 0 || (c->major & 0x00FFFFFFU) != (c->shell & 0x00FFFFFFU))
         return PR_BIND_MAJOR;
     return PR_BIND_OK;
 }
 
 int pr_bcheck(PR_BIND *st, const PR_BINDOPS *ops)
 {
-    PR_BINDCDE c = {0, 0, 0, 0, 0};
+    PR_BINDCDE c;
     int rc, why;
 
     if (st->latched)
         return PR_BIND_LATCHED;
+    memset(&c, 0, sizeof c);            /* walk_done 0: no walk, no pass  */
     st->identifies++;
     rc = ops->identify(ops->ctx);
     if (rc == 4)
@@ -64,6 +88,7 @@ const char *pr_bwhy(int why)
     case PR_BIND_ENTPT:    return "thread driver not bound: CDE check: entry point";
     case PR_BIND_MAJOR:    return "thread driver not bound: CDE check: major";
     case PR_BIND_LATCHED:  return "thread driver not bound: spawn closed for this session";
+    case PR_BIND_WALK:     return "thread driver not bound: CDE check: queue walk incomplete";
     }
     return "thread driver not bound";
 }

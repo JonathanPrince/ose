@@ -249,7 +249,7 @@ The thread function always returns 0, so a task that ended normally posts a zero
 - Concurrent spawns of one module (refused in this design).
 
 ## Phase 2 findings (2026-12-09, guest)
-Measured in the guest on disposable volume `ose-g203-a` under a lease. Evidence: `artifacts/evidence/ose-203/guest/runs/<run>/run/` (`result.json`, screens, `mvslog.txt`). The passing run is `20261209T231227Z-141`: 58 required checks, hercules rc 0. This section records results; the sections above are the reviewed design and are not rewritten.
+Measured in the guest on disposable volume `ose-g203-a` under a lease. Evidence: `artifacts/evidence/ose-203/guest/runs/<run>/run/` (`result.json`, screens, `mvslog.txt`). The passing run is `20261209T231227Z-141`: 29 required checks, all passed, plus one reported deviation; hercules rc 0. (Corrected in rework r5, R203-16: the run log printed each CHECK row twice, and the earlier count of 58 counted both copies.) This section records results; the sections above are the reviewed design and are not rewritten.
 
 - **H-C3 (binding gate): holds.**
   - Positive (session P): IDENTIFY RC 4, not latched, one IDENTIFY.

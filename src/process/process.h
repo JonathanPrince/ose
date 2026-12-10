@@ -61,14 +61,25 @@ enum {
     PR_BIND_NOTMINOR,                   /* the CDE is not a minor entry     */
     PR_BIND_ENTPT,                      /* CDENTPT is not V(CTHREAD)        */
     PR_BIND_MAJOR,                      /* its major CDE is not the shell's */
-    PR_BIND_LATCHED                     /* an earlier check failed          */
+    PR_BIND_LATCHED,                    /* an earlier check failed          */
+    PR_BIND_WALK                        /* a queue was not walked to its end
+                                           within PR_WALK_MAX (R203-12)     */
 };
+#define PR_WALK_MAX   4096              /* CDEs per job pack queue          */
+/* CDE attribute bits (IHACDE: CDATTR at +X'1C', CDATTR2 at +X'1D') */
+#define PR_CDMIN      0x04              /* CDATTR: minor CDE                */
+#define PR_CDJPA      0x02              /* CDATTR: module in the job pack area */
+#define PR_CDXLE      0x20              /* CDATTR2: extent list built       */
 typedef struct {
+    int      walk_done;                 /* 1: every queue ended (null chain)
+                                           within PR_WALK_MAX              */
     int      count;                     /* CDEs named CTHREAD on both queues */
     int      minor;                     /* the one found has CDMIN          */
     unsigned entpt;                     /* its CDENTPT (24-bit)             */
     unsigned expect;                    /* V(CTHREAD) (24-bit)              */
-    int      major_is_shell;            /* CDXLMJP names OMVS or OMVST      */
+    unsigned major;                     /* its CDXLMJP: the major CDE (24-bit) */
+    int      shells;                    /* major CDEs for which pr_bshell() is 1 */
+    unsigned shell;                     /* the address of such a CDE        */
 } PR_BINDCDE;
 typedef struct {
     int latched;                        /* 1 after the first failure        */
@@ -81,6 +92,12 @@ typedef struct {
     void (*walk)(void *ctx, PR_BINDCDE *out); /* both job pack queues      */
     void *ctx;
 } PR_BINDOPS;
+/* 1 if a CDE is the shell's own module (design §1 step 2, R203-12): a
+** major (not CDMIN) in the job pack area (CDJPA), named OMVS or OMVST, with
+** an extent list (CDXLE) of one extent that holds expect (V(CTHREAD), the
+** shell's own driver code). name is the 8-byte CDNAME. */
+int pr_bshell(const unsigned char *name, unsigned attr, unsigned attr2, unsigned extents,
+              unsigned xladdr, unsigned xllen, unsigned expect);
 int pr_bdecide(int idrc, const PR_BINDCDE *c);          /* PR_BIND_*      */
 int pr_bcheck(PR_BIND *st, const PR_BINDOPS *ops);      /* PR_BIND_*      */
 const char *pr_bwhy(int why);                           /* _status text   */
@@ -147,6 +164,8 @@ typedef struct {
     int      last_pid;
     int      latched, bind_why, bind_idrc, identifies;
     unsigned bind_cde;                  /* the CTHREAD CDE the walk found   */
+    unsigned bind_shell;                /* the shell's major CDE it found   */
+    int      detach_rc;                 /* ose_end_all's last DETACH RC, -1 none */
     unsigned driver;                    /* V(CTHREAD)                       */
     unsigned last_drv;                  /* H-C4 value of the last child     */
     unsigned last_rbcde, last_rbstab;   /* H-C5 oracle (test build)         */
@@ -159,7 +178,9 @@ int  ose_spawn(int *pid, const char *path, char *const argv[], char *const envp[
 int  ose_waitpid(int pid, int *status, int options, PR_EXIT *info);
 int  ose_exit_info(int pid, PR_EXIT *e);   /* EXITED, not yet reaped: 0  */
 int  ose_children(void);
-int  ose_end_all(void);                    /* live ones ended (S13E), all reaped */
+/* Live children ended (S13E) and every ended child reaped: the number
+** ended, or -1 if a DETACH did not return 0 (that child stays; R203-13). */
+int  ose_end_all(void);
 const char *ose_why_spawn(void);           /* detail of the last refusal */
 void ose_proc_status(PR_PSTAT *p);
 #ifdef OMVS_TEST_HOOKS

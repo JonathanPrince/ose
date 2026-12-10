@@ -1116,7 +1116,7 @@ Review r4 VERIFIED phase 1 (`ce3613a..e414c99`, `c379235`). The human approved p
 ## OSE-203 phase 2 — 2026-12-09
 
 Phase 2 code, host and guest tests on `task/OSE-203-m2-spawn-wait-exit`.
-- **Guest:** run `20261209T231227Z-141`, `ok=True`, 58 checks. The H-C3 collision gate holds, so spawn is open; the H-C5 oracle and its calibration hold.
+- **Guest:** run `20261209T231227Z-141`, `ok=True`, 29 required checks (corrected, R203-16). The H-C3 collision gate holds, so spawn is open; the H-C5 oracle and its calibration hold.
 - **M1 suite:** run `20261209T232421Z-854`, `ok=True`.
 - **Host suite:** 387 OK.
 - **One deviation for the human:** a child ABEND outside `try()` ends the shell at its next input, and the TSO session then does not answer until LOGOFF. Accept it as a known limit, or redesign the ATTACH with an ESTAI. See the card handoff.
@@ -1127,3 +1127,19 @@ Phase 2 code, host and guest tests on `task/OSE-203-m2-spawn-wait-exit`.
 ## OSE-203 phase 2 review r5 — 2026-12-10
 
 Independent high review of `806a20f..cf5704a` on `review/OSE-203-r5`: **changes requested; phase 2 is not verified.** R203-12/P1: the sole CTHREAD gate accepts a major by name alone, omitting the reviewed actual-shell-major and `CDJPA` checks, and silently truncates a 4096-entry walk. R203-13/P1: `ose_end_all` ignores DETACH RC, clears the handle, synthesizes S13E and frees the slot, so a failed force-end can be reported reaped before `fs_close` opens authorization. R203-14/P1: second-exit and recovery forced reaps omit the approved post-reap JSCBAUTH fatal check. R203-15/P2: the required attention oracle does not require its recorded “ignored” observation. R203-16/P2: the run has 29 required checks plus one deviation, not 58. Saved process and M1 runs otherwise support their observed successful-path claims. Host 387 OK/16 skipped; repository, range and password-value checks pass. No guest rerun, lease, authorized execution, mutation, merge or push.
+
+## OSE-203 rework r5 — 2026-12-10
+
+R203-12..16 addressed on `task/OSE-203-m2-spawn-wait-exit`.
+- **R203-12:** the gate compares the CTHREAD minor's major with the shell's actual major CDE (`CDJPA`, its extent holding V(CTHREAD)), and refuses when a walk is incomplete.
+- **R203-13:** a DETACH that does not return 0 keeps the child and ends the shell fatally without `fs_close`.
+- **R203-14:** every forced reap checks JSCBAUTH and ends fatally if it is set.
+- **R203-15:** the attention oracle requires the "ignored" line.
+- **R203-16:** counts corrected and recorded in `result.json`.
+
+Evidence:
+- Guest run `20261210T085502Z-798`: `ok=True`, 34 of 34 required checks.
+- M1 run `20261210T090833Z-1168`: `ok=True`.
+- Host suite: 390 OK.
+
+Review r6 requested.

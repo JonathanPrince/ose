@@ -65,6 +65,8 @@ static int      g_abnormal;             /* abnormal ends so far            */
 static int      g_last_pid;
 static char     g_why[120];             /* detail of the last refusal      */
 static unsigned g_bind_cde;             /* the CTHREAD CDE the walk found  */
+static unsigned g_bind_shell;           /* the shell's major CDE it found   */
+static int      g_detach_rc = -1;       /* ose_end_all's last DETACH RC    */
 static unsigned g_last_rbcde, g_last_rbstab, g_last_drv; /* last child's  */
 static unsigned g_last_comp;
 static unsigned char g_scratch[OSE_ENVBLK_MAX];
@@ -145,23 +147,37 @@ static int is_name(const unsigned char *n, const char *want)
     return memcmp(n, pad, 8) == 0;
 }
 
-static void walk_queue(unsigned char *tcb, PR_BINDCDE *o, CDE **first)
+/* One job pack queue (TCBJPQ, TCB+X'2C'): the CTHREAD CDEs and the major
+** CDEs that are the shell's own module (pr_bshell). Returns 1 if the chain
+** ended (null) within PR_WALK_MAX CDEs, 0 if not (a cycle or a damaged
+** chain): the check then refuses (R203-12). */
+static int walk_queue(unsigned char *tcb, PR_BINDCDE *o, CDE **first)
 {
-    CDE *c, *mj;
+    CDE *c;
+    XTLST *x;
     int n = 0;
 
-    for (c = (CDE *)A24(*(unsigned *)(tcb + 0x2C)); c && n < 4096;   /* TCBJPQ */
-         c = (CDE *)A24(c->CDCHAIN), n++) {
+    for (c = (CDE *)A24(*(unsigned *)(tcb + 0x2C)); c; c = (CDE *)A24(c->CDCHAIN)) {
+        if (++n > PR_WALK_MAX)
+            return 0;
+        if (!(c->CDATTR & CDMIN) && (c->CDATTR2 & CDXLE)) {
+            x = (XTLST *)A24(c->CDXLMJP);
+            if (x && pr_bshell(c->CDNAME, c->CDATTR, c->CDATTR2, x->xtlnrfac,
+                               x->xtlmsbaa, x->xtlmsbla, o->expect)) {
+                o->shells++;
+                o->shell = A24(c);
+            }
+        }
         if (!is_name(c->CDNAME, "CTHREAD"))
             continue;
         if (o->count++ == 0) {
             *first = c;
             o->minor = (c->CDATTR & CDMIN) != 0;
             o->entpt = A24(c->CDENTPT);
-            mj = o->minor ? (CDE *)A24(c->CDXLMJP) : 0;
-            o->major_is_shell = mj && (is_name(mj->CDNAME, "OMVS") || is_name(mj->CDNAME, "OMVST"));
+            o->major = o->minor ? A24(c->CDXLMJP) : 0;
         }
     }
+    return 1;
 }
 
 static void probe_walk(void *ctx, PR_BINDCDE *o)
@@ -169,13 +185,16 @@ static void probe_walk(void *ctx, PR_BINDCDE *o)
     unsigned char *tcb = cur_tcb();
     unsigned char *js = (unsigned char *)A24(*(unsigned *)(tcb + 0x7C));   /* TCBJSTCB */
     CDE *first = 0;
+    int done;
 
     (void)ctx;
-    walk_queue(tcb, o, &first);
-    if (js && js != tcb)
-        walk_queue(js, o, &first);
-    o->expect = driver_addr();
+    o->expect = driver_addr();          /* pr_bshell needs it during the walk */
+    done = walk_queue(tcb, o, &first);
+    if (done && js && js != tcb)
+        done = walk_queue(js, o, &first);
+    o->walk_done = done;
     g_bind_cde = A24(first);
+    g_bind_shell = o->shell;
 }
 
 /* ---- the child: the thread function (design §1, §5) */
@@ -393,7 +412,7 @@ static void reap(int i)
     PR_SLOT *s = &g_tab.slot[i];
     PR_MVS *m = (PR_MVS *)s->mvs;
 
-    if (!m->forced)
+    if (!m->forced || m->detach_rc != 0)   /* not DETACHed by ose_end_all */
         m->detach_rc = cthread_detach(m->task);
     cthread_delete(&m->task);
     ext_unload(s->module, &m->ext);
@@ -456,9 +475,17 @@ int ose_children(void)
     return prt_count(&g_tab, -1);
 }
 
+/* End every running child (design §4: the second exit, recovery, the fatal
+** end). DETACH without STAE ends an incomplete subtask and removes it; only
+** RC 0, "successful completion" (GC28-0683-3, DETACH), proves that it is
+** gone (review R203-13). A child whose DETACH returned anything else stays
+** RUNNING with its CTHDTASK, stack, module and slot untouched, is not
+** DETACHed again, and the result is -1: the caller must end fatally without
+** opening an SVC 244 window. Otherwise the result is the number ended, and
+** every ended child is reaped. The caller checks JSCBAUTH (R203-14). */
 int ose_end_all(void)
 {
-    int i, n = 0;
+    int i, n = 0, failed = 0;
     PR_MVS *m;
     void *tcb;
     int rc;
@@ -469,6 +496,20 @@ int ose_end_all(void)
         if (g_tab.slot[i].state != PR_RUNNING)
             continue;
         m = (PR_MVS *)g_tab.slot[i].mvs;
+        if (m->forced) {                /* an earlier DETACH failed: unknown state */
+            failed = 1;
+            continue;
+        }
+        m->forced = 1;
+#ifdef OMVS_TEST_HOOKS
+        if (g_hook == 5) {              /* as if DETACH returned 4: nothing done */
+            g_hook = 0;
+            m->detach_rc = 4;
+            g_detach_rc = 4;
+            failed = 1;
+            continue;
+        }
+#endif
         tcb = (void *)m->task->tcb;
         rc = -1;
         __asm__("DS\t0H\n\t"
@@ -476,7 +517,11 @@ int ose_end_all(void)
                 "ST\t15,%0"
                 : "=m"(rc) : "r"(&tcb) : "0", "1", "14", "15", "memory");
         m->detach_rc = rc;
-        m->forced = 1;
+        g_detach_rc = rc;
+        if (rc != 0) {
+            failed = 1;
+            continue;
+        }
         m->task->tcb = 0;               /* gone: cthread_detach must not repeat it */
         if (!(m->task->termecb & PR_ECB_POSTED))
             m->task->termecb = PR_ECB_POSTED | 0x13E000U;   /* not posted: record S13E */
@@ -486,7 +531,7 @@ int ose_end_all(void)
     for (i = 0; i < PR_SLOTS; i++)
         if (g_tab.slot[i].state == PR_EXITED)
             reap(i);
-    return n;
+    return failed ? -1 : n;
 }
 
 /* ---- status for the shell */
@@ -509,6 +554,8 @@ void ose_proc_status(PR_PSTAT *p)
     p->bind_idrc = g_bind.idrc;
     p->identifies = g_bind.identifies;
     p->bind_cde = g_bind_cde;
+    p->bind_shell = g_bind_shell;
+    p->detach_rc = g_detach_rc;
     p->driver = A24((unsigned)cthread_driver);
     p->last_drv = g_last_drv;
     p->last_rbcde = g_last_rbcde;

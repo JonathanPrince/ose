@@ -65,3 +65,34 @@ class SourceRules(unittest.TestCase):
     def test_binding_refuses_every_code_but_4(self):
         text = (ROOT / "src" / "process" / "prbind.c").read_text(encoding="utf-8")
         self.assertIn("if (idrc != 4)", text)
+
+    def test_walk_fails_closed(self):
+        # R203-12: a queue not ended within PR_WALK_MAX refuses; the major is
+        # compared with the shell's actual major CDE found by pr_bshell
+        text = (ROOT / "src" / "process" / "prspawn.c").read_text(encoding="utf-8")
+        self.assertRegex(text, r"if \(\+\+n > PR_WALK_MAX\)\s*return 0;")
+        self.assertIn("o->walk_done = done;", text)
+        self.assertIn("pr_bshell(c->CDNAME", text)
+        self.assertNotIn("major_is_shell", text)
+
+    def test_end_all_trusts_only_detach_rc_0(self):
+        # R203-13: nothing is synthesized or reaped unless DETACH returned 0
+        text = (ROOT / "src" / "process" / "prspawn.c").read_text(encoding="utf-8")
+        body = text[text.index("int ose_end_all(void)"):]
+        body = body[:body.index("\n}\n")]
+        i_rc, i_tcb = body.index("if (rc != 0) {"), body.index("m->task->tcb = 0;")
+        self.assertLess(i_rc, i_tcb)
+        self.assertIn("return failed ? -1 : n;", body)
+
+    def test_forced_reaps_check_jscbauth_before_fs_close(self):
+        # R203-13/14: every forced reap goes through end_children(), which
+        # checks JSCBAUTH; main ends fatally before fs_close() on any failure
+        text = (ROOT / "src" / "omvs" / "omvs.c").read_text(encoding="utf-8")
+        calls = re.findall(r"\bose_end_all\(\)", text)
+        self.assertEqual(len(calls), 2, "ose_end_all only in end_children() and fatal_end()")
+        main = text[text.index("int main("):]
+        self.assertLess(main.index("end_children();"), main.index("fs_close()"))
+        self.assertLess(main.index("if (g_proc_fatal)"), main.index("fs_close()"))
+        ec = text[text.index("static int end_children(void)\n{"):]
+        ec = ec[:ec.index("\n}\n")]
+        self.assertIn("if (auth_jscb())", ec)

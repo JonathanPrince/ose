@@ -84,7 +84,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
             $s/omvsterm.c -flinker-output=iebcopy > $o/envt.log 2>&1
         # OSE-203: the process test modules
         for m in PROCT PROCU; do
-            cc370 -O1 -I $s -I src/cmds -o $o/$m tests/guest/process/proct.c src/cmds/oseenv.c src/cmds/oseenvw.c \
+            cc370 -O1 -I $s -I src/cmds -o $o/$m tests/guest/process/proct.c $s/omvsauth.c src/cmds/oseenv.c src/cmds/oseenvw.c \
                 $s/omvsterm.c -flinker-output=iebcopy > $o/proc-$m.log 2>&1
         done
         cc370 -O1 -I $s -o $o/LDRCT tests/guest/process/ldrct.c $s/omvsexec.c $s/omvsterm.c \

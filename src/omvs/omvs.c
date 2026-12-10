@@ -114,6 +114,7 @@ typedef struct {
 static int      g_runs;             /* modules called since the shell started */
 static int      g_last_refused;     /* EXT_* of the last command, 0 if it ran */
 static int      g_last_rc;          /* module return code, -1 if it did not run */
+static int      g_proc_fatal;       /* OSE-203: see proc_fatal()       */
 static int      g_after_wait;       /* OSE-203: last command was a blocking wait */
 static int      g_last_abend;       /* try() code of the module, 0 if none */
 static unsigned g_last_load_code;   /* LOAD's completion code (0x806 ...) */
@@ -124,6 +125,7 @@ static char     g_envtext[SH_ENV_MAX][OSE_ENV_NAME_MAX + SH_ENV_VALUE_MAX + 2];
 static char    *g_envp[SH_ENV_MAX + 1];
 
 static void run_line(const char *line);
+static int  end_children(void);
 
 static void say(const char *text)
 {
@@ -209,12 +211,14 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
         PR_PSTAT p;
         ose_proc_status(&p);
         /* short lines: the guest driver reads them from an 80-column screen */
-        sprintf(msg, "OMVST PS1 CH=%d RUN=%d ABN=%d PID=%d", p.children, p.running, p.abnormal, p.last_pid);
+        sprintf(msg, "OMVST PS1 CH=%d RUN=%d ABN=%d PID=%d DRC=%d", p.children, p.running, p.abnormal,
+                p.last_pid, p.detach_rc);
         term_put(msg);
         sprintf(msg, "OMVST PS2 LATCH=%d WHY=%d IDRC=%X IDS=%d COMP=%06X", p.latched, p.bind_why,
                 (unsigned)p.bind_idrc, p.identifies, p.last_comp);
         term_put(msg);
-        sprintf(msg, "OMVST PS3 DRV=%06X BCDE=%06X LDRV=%06X", p.driver, p.bind_cde, p.last_drv);
+        sprintf(msg, "OMVST PS3 DRV=%06X BCDE=%06X LDRV=%06X SHL=%06X", p.driver, p.bind_cde, p.last_drv,
+                p.bind_shell);
         term_put(msg);
         sprintf(msg, "OMVST PS4 RBSTAB=%02X RBCDE=%06X END", p.last_rbstab & 0xFFU, p.last_rbcde);
         term_put(msg);
@@ -237,7 +241,7 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
         sprintf(msg, "OMVST SPAWNLIT RC1=%d PID1=%d RC2=%d PID2=%d", r1, p1, r2, p2);
         term_put(msg);
     } else if (strcmp(arg, "_endall") == 0) {
-        sayn("OMVST ENDALL %d", ose_end_all(), 0, 0);
+        sayn("OMVST ENDALL %d", end_children(), 0, 0);
     } else if (strncmp(arg, "_childhook ", 11) == 0) {
         ose_test_hook(arg[11] - '0');
         sayn("OMVST CHILDHOOK %d", arg[11] - '0', 0, 0);
@@ -261,8 +265,10 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
 /* The failure end (R101-1, R101-2): never returns. */
 static void fatal_end(int auth_set, int stax_rc)
 {
-    if (ose_children() > 0)             /* OSE-203: no child outlives the shell */
-        ose_end_all();
+    if (ose_children() > 0 && ose_end_all() < 0)   /* OSE-203: no child outlives the shell */
+        say("omvs: a process could not be ended (DETACH failed).");
+    if (auth_jscb())                    /* a child may have set it (R203-14) */
+        auth_set = 1;
     if (auth_set)
         say("omvs: SECURITY: JSCBAUTH is still set after the SVC 244 clear.");
     if (stax_rc)
@@ -285,6 +291,32 @@ static void finish(void)
 
     if (auth_set || stax_rc)
         fatal_end(auth_set, stax_rc);
+}
+
+/* A process-side failure (OSE-203, reviews R203-13 and R203-14): the shell
+** ends fatally and never reaches fs_close(), whose SVC 244 window must not
+** open. Inside shell(), main's try() catches fatal_end()'s ABEND, so
+** g_proc_fatal makes main end fatally too, at its own level. While a child
+** may still exist, JSCBAUTH is only read, not cleared through SVC 244. */
+static void proc_fatal(const char *why)
+{
+    g_proc_fatal = 1;
+    say(why);
+    fatal_end(ose_children() > 0 ? auth_jscb() : auth_end(), attn_off());
+}
+
+/* End every child (second exit, _endall, main's cleanup) and check what
+** design §2 requires after every reap: JSCBAUTH clear. A DETACH that did not
+** return 0 leaves the child, and the shell ends fatally (R203-13). */
+static int end_children(void)
+{
+    int n = ose_end_all();
+
+    if (n < 0 || ose_children() > 0)
+        proc_fatal("omvs: a process could not be ended (DETACH failed).");
+    if (auth_jscb())
+        proc_fatal("omvs: SECURITY: JSCBAUTH was set when the processes were ended.");
+    return n;
 }
 
 /* An external command (OSE-103): only a registered module, only a copy
@@ -438,7 +470,7 @@ static void report_end(int pid, const PR_EXIT *e)
     }
     say(msg);
     if (auth_jscb())                    /* after every reap (design §2) */
-        fatal_end(1, attn_off());
+        proc_fatal("omvs: SECURITY: JSCBAUTH was set when the process ended.");
 }
 
 /* `wait`, `wait pid`, `wait $!`. Blocks; attention is absorbed. The STAX
@@ -670,7 +702,7 @@ static int shell(SHELLCTX *ctx)
 
     for (;;) {
         if (auth_jscb())                /* OSE-203: at every prompt */
-            fatal_end(1, attn_off());
+            proc_fatal("omvs: SECURITY: JSCBAUTH is set at the prompt.");
         say(PROMPT);
         memset(line, 0, sizeof line);
         rc = term_get(line, OMVS_LINE_MAX, &len);
@@ -711,7 +743,7 @@ static int shell(SHELLCTX *ctx)
                 break;
             }
             if (p.running > 0)
-                sayn("omvs: ended %d processes", ose_end_all(), 0, 0);
+                sayn("omvs: ended %d processes", end_children(), 0, 0);
             ctx->exit_code = code;
             return 0;
         case LINE_BADEXIT:
@@ -769,12 +801,14 @@ int main(int argc, char **argv)
     }
 
     rc = try(shell, &ctx);
-    if (rc != 0) {
+    if (rc != 0 && !g_proc_fatal) {
         sayn("omvs: recovered from ABEND S%03X U%04d", (rc >> 12) & 0xFFF, rc & 0xFFF, 0);
         ctx.exit_code = EXIT_ABEND;
     }
-    if (ose_children() > 0)             /* OSE-203: attention, recovery, exit */
-        ose_end_all();
+    if (g_proc_fatal || ose_children() > 0)     /* OSE-203: attention, recovery, exit */
+        end_children();                 /* fatal here, outside try(), if not clean */
+    if (g_proc_fatal)                   /* a process-side fatal end in shell() */
+        fatal_end(auth_end(), attn_off());
     fs_left = fs_close();
     finish();
     if (fs_left)

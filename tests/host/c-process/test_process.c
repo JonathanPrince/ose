@@ -277,7 +277,10 @@ static STUB good_stub(void)
     s.cde.minor = 1;
     s.cde.entpt = 0x123456;
     s.cde.expect = 0x80123456;          /* high byte ignored */
-    s.cde.major_is_shell = 1;
+    s.cde.walk_done = 1;
+    s.cde.major = 0x9D0000;
+    s.cde.shells = 1;
+    s.cde.shell = 0x809D0000;           /* high byte ignored */
     return s;
 }
 
@@ -321,7 +324,37 @@ static void test_bind(void)
     t = good_stub(); t.cde.minor = 0; refusal_case("major CDE", t, PR_BIND_NOTMINOR, 1);
     t = good_stub(); t.cde.entpt = 0x123458; refusal_case("other address", t, PR_BIND_ENTPT, 1);
     t = good_stub(); t.cde.expect = 0; t.cde.entpt = 0; refusal_case("zero address", t, PR_BIND_ENTPT, 1);
-    t = good_stub(); t.cde.major_is_shell = 0; refusal_case("foreign major", t, PR_BIND_MAJOR, 1);
+    /* R203-12: the major must be the shell's actual major CDE */
+    t = good_stub(); t.cde.major = 0x9E0000; refusal_case("another major", t, PR_BIND_MAJOR, 1);
+    t = good_stub(); t.cde.shells = 0; refusal_case("no shell major (name only)", t, PR_BIND_MAJOR, 1);
+    t = good_stub(); t.cde.shells = 2; refusal_case("two shell majors", t, PR_BIND_MAJOR, 1);
+    t = good_stub(); t.cde.shell = 0; t.cde.major = 0; refusal_case("zero major", t, PR_BIND_MAJOR, 1);
+    t = good_stub(); t.cde.walk_done = 0; refusal_case("walk incomplete", t, PR_BIND_WALK, 1);
+    t = good_stub(); t.cde.walk_done = 0; t.cde.count = 2; refusal_case("walk incomplete first", t, PR_BIND_WALK, 1);
+    CHECK(strstr(pr_bwhy(PR_BIND_WALK), "walk") != 0, "walk text");
+}
+
+/* R203-12: which major CDE is the shell's own module */
+static void test_bshell(void)
+{
+    const unsigned char omvst[] = "OMVST   ", omvs[] = "OMVS    ";
+    const unsigned char omvsx[] = "OMVSX   ", cthr[] = "CTHREAD ";
+    unsigned a = 0x0C0000, len = 0x80020000;    /* the X'80' flag byte is masked */
+
+    CHECK(pr_bshell(omvst, PR_CDJPA, PR_CDXLE, 1, a, len, 0x0C7230) == 1, "OMVST holding the driver");
+    CHECK(pr_bshell(omvs, PR_CDJPA | 0x20, PR_CDXLE | 0x80, 1, a, len, 0x800C7230) == 1, "OMVS, other bits");
+    CHECK(pr_bshell(omvst, PR_CDJPA, PR_CDXLE, 1, a, len, a) == 1, "first byte");
+    CHECK(pr_bshell(omvst, PR_CDJPA, PR_CDXLE, 1, a, len, a + 0x1FFFF) == 1, "last byte");
+    CHECK(pr_bshell(omvst, PR_CDJPA, PR_CDXLE, 1, a, len, a + 0x20000) == 0, "one past the end");
+    CHECK(pr_bshell(omvst, PR_CDJPA, PR_CDXLE, 1, a, len, a - 1) == 0, "one before");
+    CHECK(pr_bshell(omvst, PR_CDJPA | PR_CDMIN, PR_CDXLE, 1, a, len, 0x0C7230) == 0, "a minor CDE");
+    CHECK(pr_bshell(omvst, 0, PR_CDXLE, 1, a, len, 0x0C7230) == 0, "not in the job pack area");
+    CHECK(pr_bshell(omvst, PR_CDJPA, 0, 1, a, len, 0x0C7230) == 0, "no extent list");
+    CHECK(pr_bshell(omvsx, PR_CDJPA, PR_CDXLE, 1, a, len, 0x0C7230) == 0, "another name");
+    CHECK(pr_bshell(cthr, PR_CDJPA, PR_CDXLE, 1, a, len, 0x0C7230) == 0, "CTHREAD");
+    CHECK(pr_bshell(omvst, PR_CDJPA, PR_CDXLE, 2, a, len, 0x0C7230) == 0, "two extents");
+    CHECK(pr_bshell(omvst, PR_CDJPA, PR_CDXLE, 1, 0, len, 0x000100) == 0, "zero address");
+    CHECK(pr_bshell(omvst, PR_CDJPA, PR_CDXLE, 1, a, len, 0) == 0, "zero driver address");
 }
 
 /* ---- status */
@@ -425,6 +458,7 @@ int main(void)
     test_argv();
     test_env();
     test_bind();
+    test_bshell();
     test_status();
     test_table();
     printf("SUMMARY %d %d\n", g_ok, g_fail);
