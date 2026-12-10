@@ -1143,3 +1143,7 @@ Evidence:
 - Host suite: 390 OK.
 
 Review r6 requested.
+
+## OSE-203 phase 2 review r6 — 2026-12-10
+
+Focused high review of `6da7a3c..15d5126` on `review/OSE-203-r6`: **changes requested; phase 2 remains unverified and the second failed phase-2 review is escalated to the human.** R203-12 and R203-14..16 are closed; R203-13's production path is now fail-closed. R203-17/P2: the new failure hook and evidence call DETACH RC 4 “nothing done,” but pinned GC28-0683-3 p. 113/PDF 125 defines RC 4 as successful completion after an incomplete task was detached with `STAE=YES`; this code uses `STAE=NO`. Thus the guest run exercises a synthetic branch, not the documented SVC failure/recovery path it claims. Use an explicitly synthetic pre-SVC failure with narrow wording, or test an ABEND at the SVC seam after `forced` is set. Focused process 7 OK; full host 390 OK/16 skipped; repository, range and password-value checks pass. Saved guest/M1 evidence otherwise supports the corrected findings. No guest rerun, lease, authorized execution, mutation, merge or push.
