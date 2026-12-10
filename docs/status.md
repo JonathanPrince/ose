@@ -1159,3 +1159,7 @@ Evidence:
 - Host suite: 391 OK.
 
 Review r7 requested.
+
+## OSE-203 phase 2 review r7 — 2026-12-10
+
+Focused high review of `b378b94..57e78c7` on `review/OSE-203-r7`: **VERIFIED; R203-17 is closed and phase 2 has independent high review.** Hook 5 now ABENDs U3907 after the slot is marked forced and before DETACH, with no invented return code. Saved run `20261210T105213Z-488` shows outer recovery, the still-recorded child, refusal to reissue DETACH, fatal end before `fs_close`, clear JSCBAUTH and 34/34 required checks with clean shutdown. Focused process 8 OK; full host 391 OK/16 skipped; repository, range and password-value checks pass. No guest rerun, lease, authorized execution, mutation, merge or push. Human merge/release ownership and the accepted/deferred limits remain unchanged.
