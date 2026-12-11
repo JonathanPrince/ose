@@ -1,5 +1,5 @@
 # OSE-205 — M2 architecture ADR, measured storage budget and M2 gate review
-Status: REVIEW (2026-12-11; review r1 changes requested: R205-1..4; ADR 0015 remains Proposed and M2 remains open)
+Status: REVIEW (2026-12-11; review r1 changes requested: R205-1..4, reworked in r1 rework; review r2 requested; ADR 0015 remains Proposed and M2 remains open)
 Milestone: M2 (gate)
 Dependencies: OSE-201, OSE-202, OSE-203, OSE-204, OSE-206 (EXP-008); ADR 0014 (accepted 2026-12-11, OSE-207)
 Owner: coordinator
@@ -42,6 +42,12 @@ Lightweight note (documentation): R0 is the OSE-201..204 evidence, linked, not c
 - A spec M2 item cannot be met in the single-user lab: report; the human decides whether M2 closes with it open.
 
 ## Handoff
+- **Rework r1 (2026-12-11, coordinator; review request r2).** Reworks review r1 (`c76ef15`). Range `c76ef15..` this commit. Documentation only; no guest, no code.
+  - **R205-1:** the under-150 KiB figure is now called shell bookkeeping and says what it combines and leaves out. "Storage is not the binding limit" is withdrawn from the note (§3), ADR 0015 (decision 6 now says the 512 KiB floor may refuse a spawn before 8 slots, fail-safe, and that measuring it is its own card), the status gate rows and the research index. §4 lists which limit binds first as open.
+  - **R205-2:** the spawn-floor extrapolation now uses only the largest-block loss (436 KiB per child, one two-child forced case), about 15 ends, labelled an extrapolation from that case; it cites `room()`'s contiguous GETMAIN (`prspawn.c:320-338`). EXP-004's 280 KiB is described as total-free only, with no second estimate. The budget table row separates the two metrics, and the spawn-threshold bullet no longer claims room for one more forced end.
+  - **R205-3:** EXP-002's 1 KiB CSA / 1.6 KiB SQA are now the minimal-STC PM-B comparator only. A TSO user's cost is stated as one ASID with CSA/SQA not measured (note §3, §4; ADR context; status comparison row).
+  - **R205-4:** ADR 0015 context, decision 4, the alternatives and the note's reading now say SQA was not fully returned (8 KiB after cycle 1, 60 KiB after cycles 2 and 3, no further decrease in cycle 3; later behaviour unmeasured). "Grows with churn" and "per cycle" are removed.
+  - Checks: `python scripts/check_repo.py` RC 0 (`check_repo: OK`); `git diff --cached --check` RC 0. No host or guest test is in scope.
 - **Implementation (2026-12-11, coordinator; review request r1).** Range `82c3225..` this commit, on `task/OSE-205-m2-architecture-adr-and-gate`.
 - Changed files / commits:
   - `docs/research/2026-12-11-m2-comparison-and-storage-budget.md` (new): §1 comparison of PM-A/PM-B/PM-C on isolation, creation time, capacity, private and common storage, recovery and identity; §2 the PM-C prototype's measured figures; §3 storage budget; §4 gaps; §5 ADR 0014 tranche check. Every figure names its run id; labels observed / documented / by construction / inference / invalid-run.
