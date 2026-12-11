@@ -26,6 +26,10 @@
 #define OSP_WCLOSED    0x01U            /* the write end is closed              */
 #define OSP_RCLOSED    0x02U            /* the read end is closed               */
 #define OSP_FORCED     0x04U            /* the shell is DETACHing: never POST   */
+#define OSP_WDONE      0x08U            /* the write end's close woke its peer  */
+#define OSP_RDONE      0x10U            /* the read end's close woke its peer   */
+/* R204-10: an end CLOSED without its DONE bit is a close interrupted
+** between the flag and the wake (an ABEND); osp_finish completes it. */
 
 /* ends */
 #define OSP_READ       1
@@ -85,8 +89,15 @@ int      osp_setf(OSE_PIPE *p, unsigned flag, const OSP_OPS *o);
 ** nothing if it is already posted, or if the pipe is FORCED (H-P1). */
 void     osp_peer(OSE_PIPE *p, int end, const OSP_OPS *o);
 /* Close an end: osp_setf, and only the call that set the flag wakes the
-** peer. Returns 1 if this call closed it, 0 if it was already closed. */
+** peer, then sets the end's DONE bit. Returns 1 if this call closed it, 0
+** if it was already closed. */
 int      osp_close(OSE_PIPE *p, int end, const OSP_OPS *o);
+/* Complete an interrupted close (R204-10): if the end is closed but not
+** DONE, wake its peer and set DONE; 1 if it did, else 0. Called on the
+** child's own task (pr_thread's cleanup), whose peer is live or ended. */
+int      osp_finish(OSE_PIPE *p, int end, const OSP_OPS *o);
+/* The end's DONE bit is set. */
+int      osp_done(OSE_PIPE *p, int end, const OSP_OPS *o);
 
 /* ---- the descriptor map, word 3 of a child's parameter list (§5) */
 #define OSE_FDM_EYE    "OSEFDM01"
@@ -141,10 +152,14 @@ int  spt_give(SPT_TAB *t, int h, int slot);
 int  spt_drop(SPT_TAB *t, int h, const OSP_OPS *o);
 /* Slot is reaped. pclose: 1 if pr_thread closed every inherited end, 0 if
 ** its cleanup ABENDed or never ran. Every end slot holds is closed if
-** still open; with pclose 0 its peer is then woken even if the end was
-** already closed (R204-5). The ends become DONE and objects whose ends are
-** both DONE are freed. Returns the number of ends slot held. */
-int  spt_reap(SPT_TAB *t, int slot, int pclose, const OSP_OPS *o);
+** still open. Then, when pclose is not 1 or the end has no DONE bit (a
+** close interrupted after its flag, R204-5, R204-10), the peer is woken
+** even though the end was already closed, but only if the peer end is
+** held by a child that alive() says has not ended: nobody else can wait
+** on it, and an ended child's ECB may be stale (H-P1). The ends become
+** DONE and objects whose ends are both DONE are freed. Returns the number
+** of ends slot held. */
+int  spt_reap(SPT_TAB *t, int slot, int pclose, int (*alive)(int slot), const OSP_OPS *o);
 /* The forced end (§4): FORCED on every live pipe, before the first DETACH. */
 void spt_force(SPT_TAB *t, const OSP_OPS *o);
 /* The ends slot holds are marked closed after its DETACH returned 0; no

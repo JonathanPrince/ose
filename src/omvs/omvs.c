@@ -244,7 +244,8 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
         sprintf(msg, "OMVST PS5 PIPES=%d BYTES=%u PCF=%d MADE=%u FREED=%u", p.pipes, p.pipe_bytes, p.pcf,
                 p.pipes_made, p.pipes_freed);
         term_put(msg);
-        sprintf(msg, "OMVST PS6 LRW=%u LWW=%u LEFT=%u END", p.last_rwaits, p.last_wwaits, p.last_left);
+        sprintf(msg, "OMVST PS6 LRW=%u LWW=%u LEFT=%u RPA=%d END", p.last_rwaits, p.last_wwaits, p.last_left,
+                p.reap_post_abends);
         term_put(msg);
     } else if (strcmp(arg, "_spawnlit") == 0) {
         /* R203-9: explicit envp and cwd through ose_spawn, not the shell's

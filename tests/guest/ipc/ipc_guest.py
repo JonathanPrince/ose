@@ -82,6 +82,11 @@ REQUIRED = {
     "a_cleanup_r1": "R204-1/5: reader's close ABENDs before the flag; reap closes, writer EPIPE",
     "a_cleanup_r2": "R204-5: reader's close ABENDs after the flag, before the wake; reap wakes, writer EPIPE",
     "a_pcf": "R204-1: _pstatus counts the four failed cleanups (PCF=4)",
+    "a_close_seam_w": "R204-10: the writer ABENDs in libose's close() after the flag, before the wake; "
+                      "pr_thread completes it (PCL=1), the reader gets EOF at the bytes written",
+    "a_close_seam_r": "R204-10: the reader ABENDs in close() after the flag, before the wake; "
+                      "the cleanup completes it, the writer gets EPIPE",
+    "a_reap_posts_clean": "R204-10: no reap POST ABENDed in the session (RPA=0)",
     "a_enq_normal": "R204-6: testlock 0 on both atexit locks while running and after the reap (normal)",
     "a_enq_abend": "R204-6: the same with the writer ABENDing",
     "a_enq_failed_cleanup": "R204-6: the same with a failed cleanup (seam 2)",
@@ -89,10 +94,11 @@ REQUIRED = {
     "a_storage_normal": "acceptance 4: free private area (TOTALK) back to its level after every normal case",
     "a_storage_abnormal": "acceptance 4: abnormal cases lose at most the EXP-004 residue per abnormal end",
     "a_in_program": "in-program pipe(): data, EOF, EPIPE, fstat S_IFIFO, lseek ESPIPE",
-    "a_own_return": "R204-4: a pipe() left open at return: terminator frees it, FREEK as before",
-    "a_own_exit": "R204-4: a pipe() left open at exit(3): the same",
+    "a_own_return": "R204-4/11: a pipe() left open at return: terminator frees it, FREEK and TOTALK as before",
+    "a_own_exit": "R204-4/11: a pipe() left open at exit(3): the same",
     "a_jscb_clear": "design §6: JSCBAUTH clear at READY after the session",
-    "h_hp1_measured": "H-P1: the stale-waiter POST was made and its result recorded",
+    "h_hp1_s202": "H-P1/R204-12: a POST of the DETACHed waiter's ECB (wait bit, RCLOSED|FORCED) ended in "
+                  "ABEND S202, caught (TRY=202000); the shell closed the pipe (RC=0 LIVE=0) and continued",
     "shutdown_clean": "OSE-003",
 }
 MEASURED = {
@@ -105,6 +111,32 @@ CHECKS, DATA = {}, {}
 _tags = [0]
 
 
+def kept(before, after):
+    """R204-11: nothing lost: the largest free block (FREEK) and all free
+    subpool 0 (TOTALK) at least as before (EXP-004: the largest block alone
+    cannot tell a release from a loss)."""
+    return (before is not None and after is not None
+            and after[0] >= before[0] and after[1] >= before[1])
+
+
+def hp1_result(text, alive):
+    """R204-12: (ok, facts) for _hp1's lines. ok only if the reader waited
+    (wait bit), was ended with its ECB unchanged and RCLOSED|FORCED set, the
+    POST of that ECB ended in S202 caught by try(), the pipe was closed and
+    freed, and the shell is still running."""
+    w = re.findall(r"OMVST HP1 WAITING PID=\d+ RECB=([0-9A-F]{8})", text)
+    e = re.findall(r"OMVST HP1 ENDED \d+ RECB=([0-9A-F]{8}) FLAGS=([0-9A-F]+)", text)
+    p = re.findall(r"OMVST HP1 POST TRY=([0-9A-F]{6}) RECB=([0-9A-F]{8})", text)
+    c = re.findall(r"OMVST HP1 CLOSE RC=(-?\d+) LIVE=(\d+)", text)
+    f = {"waiting_ecb": w[-1] if w else None, "ended": e[-1] if e else None,
+         "post": p[-1] if p else None, "close": c[-1] if c else None, "alive": bool(alive)}
+    ok = (bool(w) and int(w[-1], 16) & 0x80000000 != 0
+          and bool(e) and e[-1][0] == w[-1] and int(e[-1][1], 16) & 0x06 == 0x06
+          and bool(p) and p[-1] == ("202000", w[-1])
+          and bool(c) and c[-1] == ("0", "0") and bool(alive))
+    return ok, f
+
+
 def pattern_sha(seed, n):
     """sha256 of PIPEW's pattern (tests/guest/ipc/pipet.c pattern())."""
     x, out = seed & 0xFFFFFFFF, bytearray(n)
@@ -112,6 +144,16 @@ def pattern_sha(seed, n):
         x = (x * 1103515245 + 12345) & 0xFFFFFFFF
         out[i] = (x >> 16) & 0xFF
     return hashlib.sha256(bytes(out)).hexdigest()
+
+
+def clear_more(s):
+    """A full screen ends in "***": clear it before input that must reach the
+    shell (run 20261211T151159Z-661: exit went into the *** prompt)."""
+    for _ in range(3):
+        if not re.search(og.MORE, s.t.screen(), re.M):
+            return
+        s.t.do("Enter()")
+        time.sleep(2)
 
 
 def mark(s, label):
@@ -168,7 +210,11 @@ def flush(s, label, want, timeout=40):
     text shown since the first of them (every page kept); that text."""
     _tags[0] += 1
     tag = f"C{_tags[0]:03d}"
-    text = after(cmd(s, f"_echo {tag}", label + "-f0", re.escape(f"[_echo {tag}]")), tag)
+    # from the input line, not the shell's reply: the child's lines come
+    # with the next input, before the reply (run 20261211T151159Z-661)
+    scr = cmd(s, f"_echo {tag}", label + "-f0", re.escape(f"[_echo {tag}]"))
+    m = list(re.finditer(rf"^_echo {tag}\s*$", scr, re.M))
+    text = scr[m[-1].start():] if m else after(scr, tag)
     end, n = time.time() + timeout, 0
     while time.time() < end and not re.search(want, text):
         time.sleep(3)
@@ -179,16 +225,16 @@ def flush(s, label, want, timeout=40):
 
 
 def pstatus(s, label):
-    scr = run(s, "_pstatus", label, r"OMVST PS6 LRW=\d+ LWW=\d+ LEFT=\d+ END")
+    scr = run(s, "_pstatus", label, r"OMVST PS6 LRW=\d+ LWW=\d+ LEFT=\d+ RPA=\d+ END")
     p1 = re.findall(r"OMVST PS1 CH=(\d+) RUN=(\d+) ABN=(\d+) PID=(\d+) DRC=(-?\d+)", scr)
     p5 = re.findall(r"OMVST PS5 PIPES=(\d+) BYTES=(\d+) PCF=(\d+) MADE=(\d+) FREED=(\d+)", scr)
-    p6 = re.findall(r"OMVST PS6 LRW=(\d+) LWW=(\d+) LEFT=(\d+) END", scr)
+    p6 = re.findall(r"OMVST PS6 LRW=(\d+) LWW=(\d+) LEFT=(\d+) RPA=(\d+) END", scr)
     if not (p1 and p5 and p6):
         DATA[label] = None
         return None
     d = dict(zip(("children", "running", "abnormal", "last_pid", "detach_rc"), map(int, p1[-1])))
     d.update(zip(("pipes", "bytes", "pcf", "made", "freed"), map(int, p5[-1])))
-    d.update(zip(("lrw", "lww", "left"), map(int, p6[-1])))
+    d.update(zip(("lrw", "lww", "left", "rpa"), map(int, p6[-1])))
     DATA[label] = d
     return d
 
@@ -234,6 +280,10 @@ def pipe_case(s, label, w, r, timeout=180):
     d["r_eof"] = int(m[-1]) if m else None
     m = re.findall(r"PIPER R ABEND AT=(\d+)", text)
     d["r_abend_at"] = int(m[-1]) if m else None
+    m = re.findall(r"PIPEW W CSEAM AT=(\d+)", text)
+    d["w_cseam_at"] = int(m[-1]) if m else None
+    m = re.findall(r"PIPER R CSEAM AT=(\d+)", text)
+    d["r_cseam_at"] = int(m[-1]) if m else None
     m = re.findall(r"PIPER R CLOSE AT=(\d+)", text)
     d["r_close_at"] = int(m[-1]) if m else None
     m = re.findall(r"PIPER EJST(\d)=([0-9A-F]{16}) TRY=(\w+)", text)
@@ -272,14 +322,21 @@ def enq_case(s, label, w, r, hook=None):
     """R204-6: -b, the GRT addresses, testlock while running, wait, testlock."""
     if hook:
         cmd(s, f"_pipehook {hook}", label + "-hook", r"OMVST PIPEHOOK")
+    n0 = len(s.transcript)
     text = run(s, f"_pipe -b '{w}' '{r}'", label, r"OMVST PIPE W=\d+ R=\d+|not started|PIPE NEW RC")
     m = re.findall(r"OMVST PIPE W=(\d+) R=(\d+)", text)
     if not m:
         DATA[label] = {"error": "not started", "text": text[-400:]}
         return False
     pw, pr = int(m[-1][0]), int(m[-1][1])
-    text = flush(s, label + "-grt", r"PIPEW GRT=[0-9A-F]{8}[\s\S]*PIPER GRT=|PIPER GRT=[0-9A-F]{8}[\s\S]*PIPEW GRT=")
-    grt = dict(re.findall(r"(PIPEW|PIPER) GRT=([0-9A-F]{8})", text))
+    # the GRT lines can come before the flush's first mark (run
+    # 20261211T145733Z-961): read every screen since the _pipe as well
+    both = r"PIPEW GRT=[0-9A-F]{8}[\s\S]*PIPER GRT=|PIPER GRT=[0-9A-F]{8}[\s\S]*PIPEW GRT="
+    seen = "\n".join([text] + s.transcript[n0:])
+    seen = seen[seen.rfind("_pipe -b "):]      # nothing older than this case's command
+    if not re.search(both, seen):
+        seen += "\n" + flush(s, label + "-grt", both)
+    grt = dict(re.findall(r"(PIPEW|PIPER) GRT=([0-9A-F]{8})", seen))
     during, later = {}, {}
     for k, a in grt.items():
         t = run(s, f"_testlock {a}", f"{label}-tl-{k}", rf"OMVST TESTLOCK {a} RC=-?\d+")
@@ -396,6 +453,26 @@ def session_a(s, dsn):
     p = pstatus(s, "a_pcf")
     CHECKS["a_pcf"] = p is not None and p["pcf"] == 4
 
+    # R204-10: an ABEND inside libose's close() between the flag and the wake
+    d = pipe_case(s, "a_close_seam_w", f"pipew w n={N} seed=10 cseam=8000", "piper r")
+    at = d["w_cseam_at"]
+    CHECKS["a_close_seam_w"] = (at is not None and wstat(d, "w") == "ended by ABEND U3909"
+                                and d["r_eof"] == at and wstat(d, "r") == "exit status 0"
+                                and d["PIPER_sha"] == pattern_sha(10, at)
+                                and d["pclose"].get(d["pw"]) == (1, "000000")
+                                and d["done"] is not None and d["done"][3] == 0)
+    k = after_case(s, "a_close_seam_w", k or base, 1)
+    d = pipe_case(s, "a_close_seam_r", f"pipew w n={N} seed=11", "piper r cseam=4096")
+    CHECKS["a_close_seam_r"] = (d["r_cseam_at"] is not None and wstat(d, "r") == "ended by ABEND U3909"
+                                and d["w_err"] is not None and d["w_err"][0] == 32
+                                and wstat(d, "w") == "exit status 2"
+                                and d["pclose"].get(d["pr"]) == (1, "000000")
+                                and d["done"] is not None and d["done"][3] == 0)
+    k = after_case(s, "a_close_seam_r", k or base, 1)
+    p = pstatus(s, "a_close_seam_ps")
+    CHECKS["a_close_seam_w"] = CHECKS["a_close_seam_w"] and p is not None and p["pcf"] == 4
+    CHECKS["a_close_seam_r"] = CHECKS["a_close_seam_r"] and p is not None and p["pcf"] == 4
+
     # R204-6: the EXP-004 oracle
     CHECKS["a_enq_normal"] = enq_case(s, "a_enq_normal", f"pipew w n={N} seed=9 hold=10", "piper r hold=10")
     after_case(s, "a_enq_normal", None, False)
@@ -425,11 +502,11 @@ def session_a(s, dsn):
     b = freek(s, "a_own_ret_before")
     pid, st, _ = spawn_wait(s, "pipew own end=ret", "a_own_ret")
     a = freek(s, "a_own_ret_after")
-    CHECKS["a_own_return"] = st == "exit status 0" and b is not None and a is not None and a[0] >= b[0]
+    CHECKS["a_own_return"] = st == "exit status 0" and kept(b, a)
     b = freek(s, "a_own_exit_before")
     pid, st, _ = spawn_wait(s, "pipew own end=exit", "a_own_exit")
     a = freek(s, "a_own_exit_after")
-    CHECKS["a_own_exit"] = st == "exit status 3" and b is not None and a is not None and a[0] >= b[0]
+    CHECKS["a_own_exit"] = st == "exit status 3" and kept(b, a)
     b1 = freek(s, "a_own_abend_before")
     _, st1, _ = spawn_wait(s, "pipew own end=abend", "a_own_abend")
     a1 = freek(s, "a_own_abend_after")
@@ -446,8 +523,11 @@ def session_a(s, dsn):
     normal = ("a_backpressure", "a_epipe")
     CHECKS["a_storage_normal"] = all(so.get(x) is True for x in normal)
     abn = ("a_writer_abend", "a_reader_abend", "a_forced",
-           "a_cleanup_w1", "a_cleanup_w2", "a_cleanup_r1", "a_cleanup_r2")
+           "a_cleanup_w1", "a_cleanup_w2", "a_cleanup_r1", "a_cleanup_r2", "a_close_seam_w", "a_close_seam_r")
     CHECKS["a_storage_abnormal"] = all(so.get(x) is True for x in abn)
+    p = pstatus(s, "a_final_ps")
+    CHECKS["a_reap_posts_clean"] = p is not None and p["rpa"] == 0
+    clear_more(s)
     s.send("exit")
     end = nwait(s, READY, "a-exit", 60, fail=False) or ""
     DATA["a_exit"] = [l for l in end.split("\n") if l.strip()][-6:]
@@ -467,12 +547,11 @@ def session_h(s, dsn):
         "close": re.findall(r"OMVST HP1 CLOSE [^\n]*", text),
         "tail": [l for l in text.split("\n") if l.strip()][-12:],
     }
-    w = re.findall(r"OMVST HP1 WAITING PID=\d+ RECB=([0-9A-F]{8})", text)
-    CHECKS["h_hp1_measured"] = (bool(w) and int(w[-1], 16) & 0x80000000 != 0
-                                and bool(DATA["hp1"]["post"]))
     alive = re.search(READY + "|ENDED DUE TO ERROR", norm(s.t.screen()), re.M) is None
     DATA["hp1"]["shell_alive_after"] = alive
+    CHECKS["h_hp1_s202"], DATA["hp1"]["facts"] = hp1_result(text, alive)
     if alive:
+        clear_more(s)
         s.send("exit")
         nwait(s, READY + "|ENDED DUE TO ERROR", "h-exit", 60, fail=False)
     DATA["h_probe"] = og.probe(s, dsn, "h-ready", fail=False)
@@ -526,6 +605,7 @@ def main():
                     for _ in range(2):
                         if re.search(READY, norm(s.t.screen()), re.M):
                             break
+                        clear_more(s)
                         s.send("exit")
                         nwait(s, READY + "|exit again to end them", f"{tag}-error-exit", 60, fail=False)
                 finally:

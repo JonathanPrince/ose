@@ -7,6 +7,7 @@
 ** and returns. Built by tests/host/test_ipc.py. Design
 ** docs/research/2026-12-10-bounded-pipe-design.md §8 "Host tests". */
 #include <errno.h>
+#include <setjmp.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -382,7 +383,7 @@ static void t_close(void)
     CHECK(osp_close(p, OSP_WRITE, &OPS) == 1 && g_st.posts == 1, "close posts the waiting reader");
     p->recb = OSP_ECB_WAIT | 0x123456U;
     CHECK(osp_close(p, OSP_WRITE, &OPS) == 0 && g_st.posts == 1, "a second close: no flag, no wake");
-    CHECK(p->flags == OSP_WCLOSED, "flags %X", p->flags);
+    CHECK(p->flags == (OSP_WCLOSED | OSP_WDONE), "flags %X: closed and its wake done", p->flags);
 
     p->wecb = 0;                        /* the writer is not waiting */
     CHECK(osp_close(p, OSP_READ, &OPS) == 1 && g_st.posts == 1 && p->wecb == OSP_ECB_POSTED,
@@ -399,6 +400,21 @@ static void t_close(void)
           "FORCED: the close sets the flag and posts nobody (H-P1)");
     osp_peer(p, OSP_WRITE, &OPS);
     CHECK(g_st.posts == 0, "FORCED: no wake");
+    free(p);
+
+    /* R204-10: osp_finish completes a close interrupted after its flag */
+    p = newpipe();
+    reset();
+    osp_setf(p, OSP_WCLOSED, &OPS);     /* the flag, then an ABEND */
+    p->recb = OSP_ECB_WAIT | 0x123456U;
+    CHECK(!osp_done(p, OSP_WRITE, &OPS), "interrupted: closed, not DONE");
+    CHECK(osp_finish(p, OSP_WRITE, &OPS) == 1 && g_st.posts == 1 && osp_done(p, OSP_WRITE, &OPS),
+          "finish: the reader woken, DONE");
+    p->recb = OSP_ECB_WAIT | 0x123456U;
+    CHECK(osp_finish(p, OSP_WRITE, &OPS) == 0 && g_st.posts == 1, "finish again: nothing");
+    CHECK(osp_finish(p, OSP_READ, &OPS) == 0 && g_st.posts == 1, "finish of an open end: nothing");
+    CHECK(osp_close(p, OSP_READ, &OPS) == 1 && osp_finish(p, OSP_READ, &OPS) == 0,
+          "a complete close leaves nothing to finish");
     free(p);
 }
 
@@ -450,6 +466,13 @@ static void t_free(void *p)
     free(p);
 }
 
+static int g_dead = -1;                 /* the slot whose child has ended */
+
+static int t_alive(int slot)
+{
+    return slot != g_dead;
+}
+
 static void t_spt(void)
 {
     SPT_TAB t;
@@ -474,10 +497,10 @@ static void t_spt(void)
     osp_close(p, OSP_WRITE, &OPS);      /* the writer closed (pr_thread) */
     g_st.posts = 0;
     p->recb = OSP_ECB_WAIT | 1;         /* pretend the reader waits (no POST expected for pclose 1) */
-    CHECK(spt_reap(&t, 5, 1, &OPS) == 1 && g_st.posts == 0, "pclose 1: an end already closed, no wake");
+    CHECK(spt_reap(&t, 5, 1, t_alive, &OPS) == 1 && g_st.posts == 0, "pclose 1: an end already closed, no wake");
     CHECK(spt_live(&t) == 4, "not freed while the reader holds its end");
     p->recb = 0;
-    CHECK(spt_reap(&t, 3, 1, &OPS) == 1, "reader reaped");
+    CHECK(spt_reap(&t, 3, 1, t_alive, &OPS) == 1, "reader reaped");
     CHECK(spt_live(&t) == 3 && g_frees == 1 && t.freed == 1, "freed when both ends are done");
 
     /* pipe 1: pclose 0 with the end already closed: the peer is still woken (R204-5) */
@@ -487,14 +510,36 @@ static void t_spt(void)
     osp_setf(p, OSP_WCLOSED, &OPS);     /* pr_thread set the flag, then ABENDed before the wake */
     p->recb = OSP_ECB_WAIT | 0x000222U; /* the reader still waits */
     g_st.posts = 0;
-    CHECK(spt_reap(&t, 6, 0, &OPS) == 1 && g_st.posts == 1 && p->recb == OSP_ECB_POSTED,
+    CHECK(spt_reap(&t, 6, 0, t_alive, &OPS) == 1 && g_st.posts == 1 && p->recb == OSP_ECB_POSTED,
           "pclose 0: the reap wakes the peer of an end already closed");
     /* pclose 0 with the end still open (seam 1): close, which wakes, then the wake again (no double POST) */
     p->wecb = OSP_ECB_WAIT | 0x000333U;
     g_st.posts = 0;
-    CHECK(spt_reap(&t, 2, 0, &OPS) == 1 && g_st.posts == 1 && (p->flags & OSP_RCLOSED),
+    CHECK(spt_reap(&t, 2, 0, t_alive, &OPS) == 1 && g_st.posts == 1 && (p->flags & OSP_RCLOSED),
           "pclose 0, end open: closed and the peer woken once");
     CHECK(spt_live(&t) == 2, "pipe 1 freed");
+
+    /* R204-10 at the reap: pclose 1 but an end closed without DONE wakes a
+    ** live peer; a peer whose child has ended is never posted */
+    for (i = 0; i < 2; i++) {
+        OSE_PIPE *q2;
+        int r2, w2;
+
+        CHECK(spt_new(&t, &r2, &w2) == 0, "pipe for the reap cases");
+        spt_held(&t, r2, &q2, &end);
+        spt_give(&t, r2, 8);
+        spt_give(&t, w2, 9);
+        osp_setf(q2, OSP_WCLOSED, &OPS); /* the writer's close: flag only */
+        q2->recb = OSP_ECB_WAIT | 0x000555U;
+        g_st.posts = 0;
+        g_dead = i ? 8 : -1;             /* second time: the reader's child has ended */
+        CHECK(spt_reap(&t, 9, 1, t_alive, &OPS) == 1 && g_st.posts == (i ? 0 : 1),
+              i ? "peer ended: no POST to its (stale) ECB" : "pclose 1, not DONE: the live reader woken");
+        CHECK(i || osp_done(q2, OSP_WRITE, &OPS), "DONE after the reap's wake");
+        g_dead = -1;
+        spt_reap(&t, 8, 1, t_alive, &OPS);
+    }
+    g_st.posts = 0;
 
     /* pipe 2: a refused spawn, the shell closes both handles */
     CHECK(spt_drop(&t, rd[2], &OPS) == 0 && spt_drop(&t, wr[2], &OPS) == 0, "dropped");
@@ -510,10 +555,11 @@ static void t_spt(void)
     spt_force(&t, &OPS);
     spt_detached(&t, 1, &OPS);
     spt_detached(&t, 7, &OPS);
-    CHECK(p->flags == (OSP_FORCED | OSP_WCLOSED | OSP_RCLOSED) && g_st.posts == 0, "forced: closed, no POST");
-    spt_reap(&t, 1, 0, &OPS);
-    spt_reap(&t, 7, 0, &OPS);
-    CHECK(g_st.posts == 0 && spt_live(&t) == 0 && t.made == 4 && t.freed == 4 && g_frees == 4,
+    CHECK((p->flags & (OSP_FORCED | OSP_WCLOSED | OSP_RCLOSED)) == (OSP_FORCED | OSP_WCLOSED | OSP_RCLOSED)
+          && g_st.posts == 0, "forced: closed, no POST");
+    spt_reap(&t, 1, 0, t_alive, &OPS);
+    spt_reap(&t, 7, 0, t_alive, &OPS);
+    CHECK(g_st.posts == 0 && spt_live(&t) == 0 && t.made == 6 && t.freed == 6 && g_frees == 6,
           "forced reap wakes nobody; every object freed");
 
     g_alloc_fail = 1;
@@ -552,6 +598,15 @@ static int g_busy3;
 static int t_busy(int fd)
 {
     return fd == 3 && g_busy3;
+}
+
+static jmp_buf g_seam_jb;
+static int g_seams;
+
+static void seam_jump(void)             /* stands for ABEND U3909 caught by try() */
+{
+    g_seams++;
+    longjmp(g_seam_jb, 1);
 }
 
 static void t_opfd(void)
@@ -614,6 +669,44 @@ static void t_opfd(void)
     CHECK(g_frees == 2 && opfd_kind(4) == 0 && opfd_kind(5) == 0 && opfd_kind(1) == 0, "own pipe freed, table empty");
     CHECK(osp_check(shellp), "the shell's pipe is never freed by the child");
     free(shellp);
+
+    /* R204-10: an ABEND in close() after the flag, before the wake (the
+    ** seam), for an inherited write end and an inherited read end */
+    {
+        OSE_PIPE *pw = newpipe(), *pr = newpipe();
+
+        opfd_reset();
+        opfd_env(&env);
+        g_reg_rc = 0;
+        osp_mapinit(&m);
+        m.ent[0].kind = OSE_FDK_PIPER;
+        m.ent[0].pipe = pr;
+        m.ent[1].kind = OSE_FDK_PIPEW;
+        m.ent[1].pipe = pw;
+        g_map = &m;
+        CHECK(opfd_kind(1) == OSE_FDK_PIPEW && opfd_kind(0) == OSE_FDK_PIPER, "both inherited");
+        pw->recb = OSP_ECB_WAIT | 0x666U;           /* its reader waits */
+        pr->wecb = OSP_ECB_WAIT | 0x777U;           /* its writer waits */
+        g_st.posts = 0;
+        opfd_seam = seam_jump;
+        if (setjmp(g_seam_jb) == 0)
+            opfd_close(1);
+        if (setjmp(g_seam_jb) == 0)
+            opfd_close(0);
+        opfd_seam = 0;
+        CHECK(g_seams == 2 && g_st.posts == 0, "both closes stopped at the seam: nobody woken");
+        CHECK((pw->flags & OSP_WCLOSED) && !osp_done(pw, OSP_WRITE, &OPS)
+              && (pr->flags & OSP_RCLOSED) && !osp_done(pr, OSP_READ, &OPS), "closed, not DONE");
+        /* pr_thread's cleanup (do_pclose): the flag is set already; finish */
+        CHECK(osp_setf(pw, OSP_WCLOSED, &OPS) == 0 && osp_finish(pw, OSP_WRITE, &OPS) == 1
+              && osp_setf(pr, OSP_RCLOSED, &OPS) == 0 && osp_finish(pr, OSP_READ, &OPS) == 1
+              && g_st.posts == 2, "the cleanup wakes both peers");
+        CHECK(osp_done(pw, OSP_WRITE, &OPS) && osp_done(pr, OSP_READ, &OPS), "both DONE");
+        /* without the seam, a complete close leaves nothing for the cleanup */
+        opfd_reset();
+        free(pw);
+        free(pr);
+    }
 
     /* no map, or terminal only: no registration at all */
     opfd_reset();

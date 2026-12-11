@@ -43,7 +43,7 @@ class PureParts(unittest.TestCase):
             (tmp / "ose").mkdir()
             shutil.copy(ROOT / "src" / "libose" / "include" / "ose" / "fsconst.h", tmp / "ose" / "fsconst.h")
             exe = tmp / "test_osepipe.exe"
-            cmd = [CC, "-std=gnu99", "-Wall", "-Werror", "-I", str(tmp), "-I", str(ROOT / "src" / "ipc"),
+            cmd = [CC, "-std=gnu99", "-Wall", "-Werror", "-DOSE_PFD_SEAM", "-I", str(tmp), "-I", str(ROOT / "src" / "ipc"),
                    "-I", str(ROOT / "src" / "libose"), "-o", str(exe),
                    str(ROOT / "tests" / "host" / "c-ipc" / "test_osepipe.c"),
                    str(ROOT / "src" / "ipc" / "osepipe.c"), str(ROOT / "src" / "libose" / "osepfd.c")]
@@ -55,6 +55,53 @@ class PureParts(unittest.TestCase):
             self.assertEqual(int(m.group(2)), 0, r.stdout)
             self.assertGreaterEqual(int(m.group(1)), 100)
             self.assertEqual(r.returncode, 0, r.stdout)
+
+
+def _driver():
+    spec = importlib.util.spec_from_file_location("ipc_guest", ROOT / "tests" / "guest" / "ipc" / "ipc_guest.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class DriverOracles(unittest.TestCase):
+    """The guest driver's pass criteria (review r5: R204-11, R204-12)."""
+
+    HP1 = "\n".join([
+        " OMVST HP1 WAITING PID=2 RECB=809BDC68 RW=1",
+        " OMVST HP1 ENDED 1 RECB=809BDC68 FLAGS=16",
+        " OMVST HP1 POST TRY=202000 RECB=809BDC68",
+        " OMVST HP1 CLOSE RC=0 LIVE=0",
+    ])
+
+    def test_kept_needs_freek_and_totalk(self):
+        g = _driver()
+        self.assertTrue(g.kept((6504, 6852), (6504, 6852)))
+        self.assertFalse(g.kept((6504, 6852), (6504, 6848)))   # a 4 KiB object lost, largest block intact
+        self.assertFalse(g.kept((6504, 6852), (6500, 6852)))
+        self.assertFalse(g.kept(None, (6504, 6852)))
+        self.assertFalse(g.kept((6504, 6852), None))
+
+    def test_hp1_requires_s202_and_a_live_shell(self):
+        g = _driver()
+        self.assertTrue(g.hp1_result(self.HP1, True)[0])
+        self.assertTrue(g.hp1_result(self.HP1.replace("FLAGS=16", "FLAGS=6"), True)[0])
+        for bad in (self.HP1.replace("TRY=202000", "TRY=000000"),     # the POST succeeded
+                    self.HP1.replace("TRY=202000", "TRY=0C4000"),     # another ABEND
+                    self.HP1.replace("RECB=809BDC68 RW", "RECB=009BDC68 RW"),  # not waiting
+                    self.HP1.replace("FLAGS=16", "FLAGS=2"),          # not FORCED
+                    self.HP1.replace("POST TRY=202000 RECB=809BDC68", "POST TRY=202000 RECB=809BDC70"),
+                    self.HP1.replace("LIVE=0", "LIVE=1"),
+                    self.HP1.replace(" OMVST HP1 CLOSE RC=0 LIVE=0", "")):
+            self.assertFalse(g.hp1_result(bad, True)[0], bad)
+        self.assertFalse(g.hp1_result(self.HP1, False)[0])          # the shell ended
+
+    def test_own_cases_use_kept_and_h_check_uses_hp1_result(self):
+        text = (ROOT / "tests" / "guest" / "ipc" / "ipc_guest.py").read_text(encoding="utf-8")
+        self.assertIn('CHECKS["a_own_return"] = st == "exit status 0" and kept(b, a)', text)
+        self.assertIn('CHECKS["a_own_exit"] = st == "exit status 3" and kept(b, a)', text)
+        self.assertIn('CHECKS["h_hp1_s202"], DATA["hp1"]["facts"] = hp1_result(text, alive)', text)
+        self.assertNotIn("h_hp1_measured", text)
 
 
 class SourceRules(unittest.TestCase):
@@ -91,11 +138,34 @@ class SourceRules(unittest.TestCase):
         self.assertLess(i_wait, i_post)
 
     def test_reap_wakes_after_a_failed_cleanup(self):
-        # R204-5: with pclose 0 the peer is woken even if the end was closed
+        # R204-5, R204-10: with pclose 0, or an end closed without its DONE
+        # bit, a live peer is woken even if the end was closed
         body = _body(_code("src/ipc/osepipe.c"), "int spt_reap(")
-        i_close, i_if, i_peer = body.index("osp_close(x->p"), body.index("if (!pclose)"), body.index("osp_peer(x->p")
+        i_close = body.index("osp_close(x->p")
+        i_if = body.index("if ((!pclose || !osp_done(x->p, k + 1, o)) && peer_live(x, k, alive))")
+        i_peer = body.index("osp_peer(x->p")
         self.assertLess(i_close, i_if)
         self.assertLess(i_if, i_peer)
+
+    def test_close_sets_done_after_the_wake(self):
+        # R204-10: DONE only after the wake, in osp_close, osp_finish and
+        # libose's close (whose test seam sits between flag and wake)
+        text = _code("src/ipc/osepipe.c")
+        for fn in ("int osp_close(", "int osp_finish("):
+            body = _body(text, fn)
+            self.assertLess(body.index("osp_peer(p, end, o);"), body.index("osp_setf(p, done_bit(end), o);"))
+        close = _body(_code("src/libose/osepfd.c"), "int opfd_close(int fd)")
+        i_set, i_seam, i_fin = close.index("osp_setf(p,"), close.index("opfd_seam();"), close.index("osp_finish(p, end")
+        self.assertLess(i_set, i_seam)
+        self.assertLess(i_seam, i_fin)
+        self.assertIn("#ifdef OSE_PFD_SEAM", close)
+
+    def test_close_seam_only_in_the_test_programs(self):
+        build = (ROOT / "tests" / "guest" / "omvs" / "build.sh").read_text(encoding="utf-8")
+        for line in build.splitlines():
+            if "-o $o/OMVS " in line or "-o $o/OMVST " in line:
+                self.assertNotIn("OSE_PFD_SEAM", line)
+        self.assertIn("cc370 -O1 -DOSE_PFD_SEAM $inc -o $o/$m tests/guest/ipc/pipet.c", build)
 
     def test_registration_latch_only_on_zero(self):
         # R204-6: the latch is set only when atexit returned 0; pipe() fails
@@ -119,7 +189,7 @@ class SourceRules(unittest.TestCase):
         self.assertIn("m->pclose = code == 0;", body)
         pc = _body(text, "static int do_pclose(")
         i_h1, i_set = pc.index("m->phook == 1"), pc.index("osp_setf(")
-        i_h2, i_peer = pc.index("m->phook == 2"), pc.index("osp_peer(")
+        i_h2, i_peer = pc.index("m->phook == 2"), pc.index("osp_finish(")
         self.assertLess(i_h1, i_set)
         self.assertLess(i_set, i_h2)
         self.assertLess(i_h2, i_peer)
@@ -128,7 +198,12 @@ class SourceRules(unittest.TestCase):
     def test_reap_and_forced_end(self):
         text = _code("src/process/prspawn.c")
         reap = _body(text, "static void reap(int i)")
-        self.assertIn("spt_reap(&g_pipes, i, m->pclose == 1, osp_mvsops());", reap)
+        self.assertIn("spt_reap(&g_pipes, i, m->pclose == 1, reap_alive, reap_ops());", reap)
+        # R204-10: the reap's POST is inside try(); only toward a live child
+        self.assertIn("try(reap_post1, ecb)", _body(text, "static void reap_post("))
+        alive = _body(text, "static int reap_alive(int j)")
+        self.assertIn("PR_RUNNING", alive)
+        self.assertIn("!(m->task->termecb & PR_ECB_POSTED)", alive)
         self.assertLess(reap.index("cthread_detach"), reap.index("spt_reap"))
         self.assertLess(reap.index("spt_reap"), reap.index("free(m);"))
         end = _body(text, "int ose_end_all(void)")

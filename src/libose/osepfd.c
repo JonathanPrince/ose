@@ -21,6 +21,9 @@ static const OPFD_ENV *g_env;
 static int  g_latch;                    /* reg(opfd_term) returned 0       */
 static int  g_taken;                    /* the descriptor map was read     */
 static PFD  g_fd[OPFD_FDS];
+#ifdef OSE_PFD_SEAM
+void (*opfd_seam)(void);
+#endif
 
 void opfd_env(const OPFD_ENV *e)
 {
@@ -118,13 +121,23 @@ int opfd_close(int fd)
 {
     PFD *e = pfd(fd);
     OSE_PIPE *p;
-    int own;
+    int own, end;
 
     if (!e)
         return EBADF;
     p = e->p;
     own = e->own;
-    osp_close(p, e->kind == OSE_FDK_PIPEW ? OSP_WRITE : OSP_READ, g_env->ops);
+    end = e->kind == OSE_FDK_PIPEW ? OSP_WRITE : OSP_READ;
+    /* osp_close in its two steps: the flag, then the wake and DONE. An
+    ** ABEND between them leaves the end closed without DONE, and
+    ** pr_thread's cleanup or the reap completes it (R204-10). */
+    if (osp_setf(p, end == OSP_WRITE ? OSP_WCLOSED : OSP_RCLOSED, g_env->ops)) {
+#ifdef OSE_PFD_SEAM
+        if (opfd_seam)
+            opfd_seam();
+#endif
+        osp_finish(p, end, g_env->ops);
+    }
     memset(e, 0, sizeof *e);
     if (own && (osp_load(&p->flags, g_env->ops) & (OSP_WCLOSED | OSP_RCLOSED))
                == (OSP_WCLOSED | OSP_RCLOSED)) {

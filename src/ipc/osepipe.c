@@ -105,11 +105,33 @@ void osp_peer(OSE_PIPE *p, int end, const OSP_OPS *o)
     wake(p, end == OSP_WRITE ? &p->recb : &p->wecb, o);
 }
 
+static unsigned done_bit(int end)
+{
+    return end == OSP_WRITE ? OSP_WDONE : OSP_RDONE;
+}
+
 int osp_close(OSE_PIPE *p, int end, const OSP_OPS *o)
 {
     if (!osp_setf(p, end == OSP_WRITE ? OSP_WCLOSED : OSP_RCLOSED, o))
         return 0;
     osp_peer(p, end, o);
+    osp_setf(p, done_bit(end), o);      /* R204-10: the wake is complete */
+    return 1;
+}
+
+int osp_done(OSE_PIPE *p, int end, const OSP_OPS *o)
+{
+    return (osp_load(&p->flags, o) & done_bit(end)) != 0;
+}
+
+int osp_finish(OSE_PIPE *p, int end, const OSP_OPS *o)
+{
+    unsigned f = osp_load(&p->flags, o);
+
+    if (!(f & (end == OSP_WRITE ? OSP_WCLOSED : OSP_RCLOSED)) || (f & done_bit(end)))
+        return 0;
+    osp_peer(p, end, o);
+    osp_setf(p, done_bit(end), o);
     return 1;
 }
 
@@ -314,7 +336,15 @@ int spt_drop(SPT_TAB *t, int h, const OSP_OPS *o)
     return 0;
 }
 
-int spt_reap(SPT_TAB *t, int slot, int pclose, const OSP_OPS *o)
+/* The peer end of end k+1 is held by a child that has not ended. */
+static int peer_live(SPT_ENT *x, int k, int (*alive)(int))
+{
+    int q = 1 - k;
+
+    return x->st[q] == SPT_CHILD && alive != 0 && alive(x->slot[q]);
+}
+
+int spt_reap(SPT_TAB *t, int slot, int pclose, int (*alive)(int slot), const OSP_OPS *o)
 {
     int i, k, n = 0;
     SPT_ENT *x;
@@ -327,8 +357,10 @@ int spt_reap(SPT_TAB *t, int slot, int pclose, const OSP_OPS *o)
             if (x->st[k] != SPT_CHILD || x->slot[k] != slot)
                 continue;
             osp_close(x->p, k + 1, o);          /* a no-op when already closed */
-            if (!pclose)
-                osp_peer(x->p, k + 1, o);       /* R204-5: wake even if it was closed */
+            if ((!pclose || !osp_done(x->p, k + 1, o)) && peer_live(x, k, alive)) {
+                osp_peer(x->p, k + 1, o);       /* R204-5, R204-10: wake even if it was closed */
+                osp_setf(x->p, k == 1 ? OSP_WDONE : OSP_RDONE, o);
+            }
             x->st[k] = SPT_DONE;
             x->slot[k] = -1;
             n++;

@@ -181,6 +181,7 @@ typedef struct {
     unsigned pipes_made, pipes_freed;
     unsigned last_rwaits, last_wwaits;  /* of the last pipe freed           */
     unsigned last_left;                 /* bytes left in it when freed      */
+    int      reap_post_abends;          /* reap wakes whose POST ABENDed (caught; R204-10) */
 } PR_PSTAT;
 /* fds: 0 for the terminal, or (OSE-204) fds[0] a read-end handle and fds[1]
 ** a write-end handle of ose_pipnew; fds[2] must be 2. A successful spawn

@@ -87,6 +87,7 @@ static unsigned g_last_comp;
 static unsigned char g_scratch[OSE_ENVBLK_MAX];
 static SPT_TAB  g_pipes;                /* OSE-204: the shell's pipes      */
 static int      g_pcf;                  /* failed pipe cleanups (pclose 0) */
+static int      g_rpab;                 /* reap POSTs that ABENDed (caught) */
 
 extern int cthread_driver(void) asm("CTHREAD");    /* V(CTHREAD) */
 
@@ -235,13 +236,16 @@ static int do_call(PR_REQ *r)
 }
 
 /* OSE-204: close every inherited pipe end (design §4), on the child's task
-** after the module, so the peer wakes before the task ends. Only the call
-** that sets the closed flag wakes. Test build: U3908 at seam 1 (before
-** the flag) or seam 2 (after the flag, before the wake). */
+** after the module, so the peer wakes before the task ends. An end the
+** module closed completely has its DONE bit and wakes nobody; an end it
+** closed only up to the flag (an ABEND in close, R204-10) or not at all is
+** completed here: osp_finish wakes the peer and sets DONE. Test build:
+** U3908 at seam 1 (before the flag) or seam 2 (after the flag, before the
+** wake). */
 static int do_pclose(PR_MVS *m)
 {
     const OSP_OPS *o = osp_mvsops();
-    int fd, end;
+    int fd, end, set;
 
     for (fd = 0; fd < OSE_FDM_COUNT; fd++) {
         if (m->fdmap.ent[fd].kind == OSE_FDK_TERM)
@@ -251,13 +255,13 @@ static int do_pclose(PR_MVS *m)
         if (m->phook == 1)
             __asm__("ABEND\t3908" : : : "0", "1", "14", "15", "memory");
 #endif
-        if (!osp_setf(m->fdmap.ent[fd].pipe, end == OSP_WRITE ? OSP_WCLOSED : OSP_RCLOSED, o))
-            continue;                   /* already closed (the module or libose) */
+        set = osp_setf(m->fdmap.ent[fd].pipe, end == OSP_WRITE ? OSP_WCLOSED : OSP_RCLOSED, o);
 #ifdef OMVS_TEST_HOOKS
-        if (m->phook == 2)
+        if (set && m->phook == 2)
             __asm__("ABEND\t3908" : : : "0", "1", "14", "15", "memory");
 #endif
-        osp_peer(m->fdmap.ent[fd].pipe, end, o);
+        (void)set;
+        osp_finish(m->fdmap.ent[fd].pipe, end, o);  /* a no-op when DONE */
     }
     return 0;
 }
@@ -524,6 +528,45 @@ static void poll_ended(void)
     }
 }
 
+/* The reap's wake (R204-10): only toward a child whose task has not
+** ended (spt_reap), and the POST itself inside try(), so that an ECB that
+** went stale in between (H-P1: ABEND S202) cannot end the shell. */
+static int reap_alive(int j)
+{
+    PR_MVS *m;
+
+    if (j < 0 || j >= PR_SLOTS || g_tab.slot[j].state != PR_RUNNING)
+        return 0;
+    m = (PR_MVS *)g_tab.slot[j].mvs;
+    return m != 0 && m->task != 0 && !(m->task->termecb & PR_ECB_POSTED);
+}
+
+static int reap_post1(unsigned *ecb)
+{
+    const OSP_OPS *o = osp_mvsops();
+
+    o->post(ecb, o->ctx);
+    return 0;
+}
+
+static void reap_post(unsigned *ecb, void *ctx)
+{
+    (void)ctx;
+    if (try(reap_post1, ecb) != 0)
+        g_rpab++;
+}
+
+static const OSP_OPS *reap_ops(void)
+{
+    static OSP_OPS ops;
+
+    if (!ops.cas) {
+        ops = *osp_mvsops();
+        ops.post = reap_post;
+    }
+    return &ops;
+}
+
 static void reap(int i)
 {
     PR_SLOT *s = &g_tab.slot[i];
@@ -534,7 +577,7 @@ static void reap(int i)
     if (m->pipes) {                     /* OSE-204: the reap fallback (design §4) */
         if (m->pclose == 0 && !m->forced)
             g_pcf++;
-        spt_reap(&g_pipes, i, m->pclose == 1, osp_mvsops());
+        spt_reap(&g_pipes, i, m->pclose == 1, reap_alive, reap_ops());
     }
     cthread_delete(&m->task);
     ext_unload(s->module, &m->ext);
@@ -696,6 +739,7 @@ void ose_proc_status(PR_PSTAT *p)
     p->last_rwaits = g_pipes.last_rwaits;
     p->last_wwaits = g_pipes.last_wwaits;
     p->last_left = g_pipes.last_bytes;
+    p->reap_post_abends = g_rpab;
 }
 
 #ifdef OMVS_TEST_HOOKS

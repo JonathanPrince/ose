@@ -13,6 +13,10 @@
 **       <T> W DONE BYTES=n US=<microseconds from the first write to the close>
 **     or, when a write fails, <T> W ERR=<errno> AT=<bytes written>.
 **     abend=K: ABEND U0204 once at least K bytes are written.
+**     cseam=K: once at least K bytes are written, sleeps 2 s (the reader
+**       drains the pipe and waits), prints <T> W CSEAM AT=n and closes fd 1
+**       with libose's test seam armed: ABEND U3909 after the closed flag,
+**       before the reader is woken (R204-10).
 **   piper r [chunk=C] [sleep=S] [close=K] [abend=K] [hold=S]
 **     reads fd 0 in reads of C bytes (default 700) until read returns 0,
 **     then prints <T> SHA=... and <T> R EOF BYTES=n (or R ERR=<errno>).
@@ -21,6 +25,9 @@
 **       maclib370 IHAASCB) and the elapsed time (<T> SLEPT US=n).
 **     close=K: after K bytes, closes fd 0, sleeps 3 s and returns.
 **     abend=K: ABEND U0204 once at least K bytes are read.
+**     cseam=K: once at least K bytes are read, sleeps 2 s (the writer fills
+**       the pipe and waits), prints <T> R CSEAM AT=n and closes fd 0 with
+**       the seam armed: ABEND U3909 before the writer is woken (R204-10).
 **   hold=S (both): after the first pipe call, prints <T> GRT=<address of
 **     this program's grt->grtexit, the atexit lock, hex> and sleeps S s, so
 **     that the shell can testlock() it while this program runs (EXP-004
@@ -42,6 +49,7 @@
 #include <mvs/crt.h>
 #include <mvs/recovery.h>
 #include "omvs.h"
+#include "osepfd.h"                   /* opfd_seam (-DOSE_PFD_SEAM) */
 
 static char g_msg[OMVS_LINE_MAX + 40];
 static const char *g_tag = "PIPEW";
@@ -194,6 +202,22 @@ static void abend(void)
     __asm__("ABEND\t204" : : : "0", "1", "14", "15", "memory");
 }
 
+/* R204-10: libose's close seam (built with -DOSE_PFD_SEAM). */
+static void seam_abend(void)
+{
+    __asm__("ABEND\t3909" : : : "0", "1", "14", "15", "memory");
+}
+
+static void seam_close(int fd, const char *what, long done)
+{
+    sleep(2);
+    sprintf(g_msg, "%s %s CSEAM AT=%ld", g_tag, what, done);
+    out();
+    opfd_seam = seam_abend;
+    close(fd);
+    opfd_seam = 0;                      /* not reached */
+}
+
 static int g_held;
 
 /* After the first pipe call: the atexit lock's address, then the hold. */
@@ -225,7 +249,7 @@ static void pattern(unsigned char *p, unsigned n)
 static int writer(int argc, char **argv)
 {
     long total = opt(argc, argv, "n", 65536), at = opt(argc, argv, "abend", -1);
-    long chunk = opt(argc, argv, "chunk", 1000), done = 0, k;
+    long chunk = opt(argc, argv, "chunk", 1000), done = 0, k, cs = opt(argc, argv, "cseam", -1);
     unsigned t0 = 0, t1;
     ssize_t w;
     SHA s;
@@ -258,6 +282,8 @@ static int writer(int argc, char **argv)
             out();
             abend();
         }
+        if (cs >= 0 && done >= cs)
+            seam_close(1, "W", done);
     }
     close(1);
     t1 = tod_us();
@@ -271,6 +297,7 @@ static int reader(int argc, char **argv)
 {
     long chunk = opt(argc, argv, "chunk", 700), sl = opt(argc, argv, "sleep", 0);
     long cl = opt(argc, argv, "close", -1), at = opt(argc, argv, "abend", -1), done = 0;
+    long cs = opt(argc, argv, "cseam", -1);
     unsigned t0, t1;
     ssize_t r;
     SHA s;
@@ -312,6 +339,8 @@ static int reader(int argc, char **argv)
             out();
             abend();
         }
+        if (cs >= 0 && done >= cs)
+            seam_close(0, "R", done);
     }
     sha_out(&s);
     sprintf(g_msg, "%s R EOF BYTES=%ld", g_tag, done);

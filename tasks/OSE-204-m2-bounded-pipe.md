@@ -1,5 +1,5 @@
 # OSE-204 — M2 bounded pipe between two concurrent programs: EOF, backpressure and ABEND cleanup
-Status: REVIEW (2026-12-11, review r5: changes requested. Phase 2 implemented and guest suite passed; phase 1 VERIFIED r4. 2026-12-10: phase 1 design note written. Was BACKLOG 2026-12-05: after OSE-203 phase 1 is VERIFIED and approved)
+Status: REVIEW (2026-12-11, rework r5 done, review r6 requested; review r5: changes requested. Phase 2 implemented and guest suite passed; phase 1 VERIFIED r4. 2026-12-10: phase 1 design note written. Was BACKLOG 2026-12-05: after OSE-203 phase 1 is VERIFIED and approved)
 Milestone: M2
 Dependencies: OSE-203 (design VERIFIED and approved; prototype for the guest tests); OSE-202 (EXP-004 cleanup results)
 Owner: coordinator
@@ -66,6 +66,19 @@ On 2026-12-11 the human approved the four proposals of the phase 1 design note:
 This does not approve phase 2. Phase 2 still needs the independent review of phase 1 and the human's approval.
 
 ## Handoff
+- **Rework r5 (2026-12-11, coordinator; review request r6).** Reworks review r5 (`252de50`). Range `252de50..` this commit.
+  - **R204-10 (interrupted close):**
+    - Two flag bits, `WDONE` X'08' and `RDONE` X'10', are set only after an end's close has woken its peer (`osp_close`). An end closed without its DONE bit is a close interrupted between flag and wake.
+    - `osp_finish` completes such an end: wake, then DONE; nothing for an open or DONE end. libose's `close()` is now explicitly flag, (test seam), `osp_finish`. `pr_thread`'s cleanup sets the flag if needed and calls `osp_finish`, so the case is completed on the child's own task and `pclose` stays 1.
+    - The reap wakes the peer when `pclose` is not 1 **or** the end lacks DONE, and only if the peer end is held by a child whose slot is RUNNING and whose end ECB is not posted (`reap_alive`): an ended child, also one ended in WAIT by an asynchronous ABEND, is never posted. The reap's `POST` itself runs inside `try()` (`reap_post`), counted in `_pstatus` PS6 `RPA=`.
+    - Test seam: `opfd_seam`, compiled only with `-DOSE_PFD_SEAM`, which only PIPEW/PIPER and the host test use (source rule: not in OMVS or OMVST). PIPEW/PIPER `cseam=K`: ABEND U3909 inside `close()` after the flag, before the wake.
+    - Host: 122 checks, 0 FAIL, including both libose seams (longjmp standing for the caught ABEND), `osp_finish`, the reap with an undone end and with an ended peer. Mutations each caught: the old reap rule (2 FAIL), no live-peer check (1), no DONE bit (3), `osp_finish` never waking (6).
+    - Guest run `20261211T152912Z-1141`: `a_close_seam_w` PIPEW U3909 at 8000 bytes, PIPER EOF at exactly 8000 (pattern sha256), PIPEW `PCL=1`; `a_close_seam_r` PIPER U3909 after 4700 bytes, PIPEW `EPIPE` (errno 32); `PCF` unchanged; `RPA=0` for the session; TOTALK unchanged after both.
+  - **R204-11:** `kept(before, after)` requires FREEK **and** TOTALK at least as before; `a_own_return` and `a_own_exit` use it. Host regression: a 4 KiB TOTALK loss with the largest block intact fails.
+  - **R204-12:** `hp1_result` requires the wait bit, the same ECB after the DETACH with RCLOSED and FORCED set, `POST TRY=202000` of that ECB, `CLOSE RC=0 LIVE=0` and a live shell; the check is renamed `h_hp1_s202`. Host regression: a successful POST, another ABEND, no wait bit, no FORCED, another ECB, a live pipe, a missing close line or an ended shell each fail. Run `20261211T152912Z-1141`: true (flags now `16`, RDONE included).
+  - **Driver fixes found on the way** (no product change): run `20261211T145733Z-961` and `20261211T151159Z-661` lost the ENQ case's GRT lines (a child's lines come with the next input, before the shell's `[_echo]` reply; `flush` now starts at its input line, and `enq_case` also reads every screen since its `_pipe`), and `20261211T151159Z-661` sent `exit` into a `***` page (`clear_more` before every exit). Both runs had R204-10..12 true.
+  - **Design note:** §1 flags, §4 completed closes, the live-peer and `try()` rules for the reap (replacing "only DETACH ends a task in WAIT"), the close seam, §8 rows for R204-10..12.
+  - **Checks:** `python -I -m unittest discover -s tests/host -p "test_*.py"` RC 0, 409 tests OK; `python scripts/check_repo.py` RC 0; `git diff --check` RC 0; `sh tests/guest/omvs/build.sh` RC 0, no warnings. Guest `sh tests/guest/ipc/run.sh` run `20261211T152912Z-1141` ok=True, RC 0. Acceptance 5 after the change: M1 `OSE_TASK=OSE-204 sh tests/guest/m1/run.sh` run `20261211T154333Z-802` phase 1 and phase 2 ok, RC 0; OSE-203 `OSE_TASK=OSE-204 sh tests/guest/process/run.sh` run `20261211T155416Z-1019` ok=True, RC 0.
 - **Phase 2 (2026-12-11, coordinator; review request r5).** Range `e934af2..` this commit. Approved by review r4 under the user's instruction.
   - **Code, as the design note §2–§5:**
     - `src/ipc/osepipe.[ch]`: the 4144-byte object (48-byte header, 4096-byte ring; layout pinned by compile-time checks), the CS/WAIT/POST protocol through an ops table, the word-3 descriptor map, and the shell's pipe table (`spt_*`, limit 4). `src/ipc/osepipw.c`: the MVS ops (`__cas`, `WAIT ECB=`, `POST`).

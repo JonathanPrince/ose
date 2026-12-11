@@ -71,10 +71,11 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
             cc370 -O1 -Wall $inc -c -o /tmp/w.o $f >> $o/wall.log 2>&1
             cc370 -O1 -Wall -DOMVS_TEST_HOOKS $inc -c -o /tmp/w.o $f >> $o/wall.log 2>&1
         done
+        cc370 -O1 -Wall -DOSE_PFD_SEAM $inc -c -o /tmp/w.o src/libose/osepfd.c >> $o/wall.log 2>&1
         for f in tests/guest/omvs/omvsth.c tests/guest/omvs/envt.c src/cmds/oseenv.c src/cmds/oseenvw.c \
                  tests/guest/process/proct.c tests/guest/process/ldrct.c tests/guest/process/ctfgn.c \
                  tests/guest/ipc/pipet.c; do
-            cc370 -O1 -Wall -DOMVS_TEST_HOOKS $inc -I src/cmds -c -o /tmp/w.o $f >> $o/wall.log 2>&1
+            cc370 -O1 -Wall -DOMVS_TEST_HOOKS -DOSE_PFD_SEAM $inc -I src/cmds -c -o /tmp/w.o $f >> $o/wall.log 2>&1
         done
         cc370 -O1 $inc -o $o/OMVS $own $fs $u/client/libufs.c -flinker-output=iebcopy > $o/omvs.log 2>&1
         cc370 -O1 -DOMVS_TEST_HOOKS $inc -o $o/OMVST $own $fs tests/guest/omvs/omvsth.c $u/client/libufs.c \
@@ -95,9 +96,9 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         done
         cc370 -O1 -I $s -o $o/LDRCT tests/guest/process/ldrct.c $s/omvsexec.c $s/omvsterm.c \
             -flinker-output=iebcopy > $o/ldrct.log 2>&1
-        # OSE-204: the pipe test modules
+        # OSE-204: the pipe test modules; only they arm the libose close seam
         for m in PIPEW PIPER; do
-            cc370 -O1 $inc -o $o/$m tests/guest/ipc/pipet.c $fs $ipc $s/omvsterm.c $u/client/libufs.c \
+            cc370 -O1 -DOSE_PFD_SEAM $inc -o $o/$m tests/guest/ipc/pipet.c $fs $ipc $s/omvsterm.c $u/client/libufs.c \
                 -flinker-output=iebcopy > $o/pipe-$m.log 2>&1
         done
         cc370 -O1 -c -o /tmp/ctfgn.o tests/guest/process/ctfgn.c > $o/ctfgn.log 2>&1
