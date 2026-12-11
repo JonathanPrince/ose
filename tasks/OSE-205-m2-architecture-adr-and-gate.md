@@ -1,5 +1,5 @@
 # OSE-205 — M2 architecture ADR, measured storage budget and M2 gate review
-Status: IMPLEMENTED (2026-12-11; claimed at the human's instruction; independent high review next, then the human's M2 decision)
+Status: REVIEW (2026-12-11; review r1 changes requested: R205-1..4; ADR 0015 remains Proposed and M2 remains open)
 Milestone: M2 (gate)
 Dependencies: OSE-201, OSE-202, OSE-203, OSE-204, OSE-206 (EXP-008); ADR 0014 (accepted 2026-12-11, OSE-207)
 Owner: coordinator
@@ -58,3 +58,14 @@ Lightweight note (documentation): R0 is the OSE-201..204 evidence, linked, not c
 - Usage/cost if available: not recorded by the tool.
 
 ## Independent review and gate result
+
+### Review r1 — 2026-12-11 (`review/OSE-205-r1`)
+
+Independent high review of `82c3225..6d136fc`: **changes requested. ADR 0015 remains Proposed and M2 remains open.** The PM-A/PM-B/PM-C comparison, the PM-C direction, the M3 entry sequence and the ADR 0014 tranche check are otherwise consistent with the accepted evidence. OSE-208 and OSE-209 are correctly separate BACKLOG cards and name the current M2 interfaces.
+
+- **R205-1 (P2), `docs/research/2026-12-11-m2-comparison-and-storage-budget.md:60,65,74`; `docs/adr/0015-m2-result-process-model-and-m3-entry.md:29`; `docs/status.md:60`: the budget does not establish that storage cannot bind before all eight slots are used.** The figure below 150 KiB sums the slot estimate, an EXP-001 stack estimate from an invalid run, and four pipe objects. The note separately says that the running child module/C-runtime footprint is unmeasured and that no run exercised more than two children. Those missing per-child costs can make the 512 KiB room test refuse a spawn before the eight-slot or module-name limits. Keep the static-bookkeeping figure, but withdraw or qualify “storage is not the binding limit” until the full eight-child steady state or the missing footprint is measured.
+- **R205-2 (P2), `docs/research/2026-12-11-m2-comparison-and-storage-budget.md:62,66`; `docs/status.md:60`; `docs/research/README.md:31`: the “15–24 forced ends to the 512 KiB spawn floor” range mixes incompatible probes.** `room()` succeeds only if one contiguous 512 KiB GETMAIN succeeds (`src/process/prspawn.c:320-338`), so the relevant extrapolation is the observed largest-block loss (436 KiB per child when two were forced), giving about 15 ends and still only as an extrapolation from that two-child case. EXP-004's 280 KiB figure is total-free residue; it cannot predict when the largest block crosses the contiguous threshold. Do not present 24 as the other endpoint of the same spawn-floor estimate.
+- **R205-3 (P2), `docs/research/2026-12-11-m2-comparison-and-storage-budget.md:69`: the note assigns STARTed-STC common-storage measurements to additional TSO users.** EXP-002 measured 25 instances of `OSEXP2` started as STCs: about 1 KiB CSA and 1.6 KiB SQA each. It did not measure TSO logon cost, as the same sentence acknowledges. PM-C users do consume ASIDs, but the CSA/SQA numbers must remain an STC/PM-B comparator rather than a quantified TSO-user cost.
+- **R205-4 (P2), `docs/adr/0015-m2-result-process-model-and-m3-entry.md:17,23,33`: the ADR overstates the SQA evidence as a cost that grows with process churn or occurs “per cycle.”** EXP-002 observed 8 KiB missing after cycle 1 and 60 KiB after cycles 2 **and 3**, explicitly noting no further decrease in cycle 3 and leaving ownership and later behaviour unmeasured. The decision can cite non-return and the observed 8–60 KiB level, but not continuing growth or a per-cycle charge.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 82c3225..6d136fc` RC 0; `python -I -m unittest discover -s tests/host -p "test_*.py"` RC 0, 409 tests OK (16 skipped); changed-added-line password-value scan found 0 values. Saved OSE-201..204 evidence and the accepted experiment notes were checked; no guest run, lease, authorized execution, merge or push.
