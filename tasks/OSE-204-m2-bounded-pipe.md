@@ -72,7 +72,7 @@ This does not approve phase 2. Phase 2 still needs the independent review of pha
     - A spurious wake is absorbed by §2's re-check, and the peer is alive or normally ended, so the POST cannot meet a stale waiter.
     - The guest test now injects U3908 at both seams (before the flag; after the flag, before the wake) for both ends, four cases. The host tests cover the reap rule.
   - **R204-6 (atexit ENQ):**
-    - Pinned libc370 `atexit` locks `grtexit` through `lock`, which is an ENQ (`src/stdlib/atexit.c:14, 21`; `src/mvs/lock/@@lk.c:12-22`), and libc370's exit processing takes no lock. The note now states this one ENQ/DEQ pair per child, and the no-ENQ source rule covers direct use only.
+    - Pinned libc370 `atexit` locks `grtexit` through `lock`, which is an ENQ (`src/stdlib/atexit.c:14, 21`; `src/mvs/lock/@@lk.c:12-22`), and libc370's exit processing takes no lock. The note now states this ENQ/DEQ pair (one per registration attempt, normally one per child; corrected in rework r3, R204-9), and the no-ENQ source rule covers direct use only.
     - Guest check by the EXP-004 oracle: the shell's `testlock()` on each child's reported `grtexit` reads 0 while the child runs and after its reap.
     - Registration happens once, before any pipe end is entered or allocated, and the latch is set only on return 0. On failure `pipe()` returns `ENOMEM` with nothing allocated, and the inherited ends are not taken; `pr_thread` and the reap still close them.
   - **R204-7 (URLs):** exact file URLs in §7 and in the register rows, each marked "not pinned: rejected at desk review".
@@ -132,3 +132,12 @@ Focused high review of `26c553a..7127fe2`. **Changes requested; phase 2 remains 
 - **R204-9 (P3), `docs/research/2026-12-10-bounded-pipe-design.md:90-96,128-130,157` and this card's handoff: the stated ENQ count contradicts the specified retry path.** A failed `atexit` call still enters and leaves libc370's `lock(&grt->grtexit, 0)`, and the design deliberately leaves the latch clear so the next pipe use retries. Therefore the design can issue more than one ENQ/DEQ pair for a child. Say one pair per registration attempt (normally one successful attempt), and keep the no-held-ENQ oracle; no protocol change is required.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check 26c553a..7127fe2` RC 0; `python -I -m unittest discover -s tests/host -p "test_*.py"` RC 0, 391 tests OK (16 skipped); changed-file password-value scan found 0 values. Pinned libc370 `src/stdlib/atexit.c`, `src/mvs/lock/@@lk.c`, its lock-name helper and EXP-004's `testlock` oracle were checked. No guest, lease, authorized execution, mutation, merge or push.
+
+### Handoff — rework r3, 2026-12-11
+
+Reworks review r3 (`35f4c08`). Documents only; no tests run.
+
+- **R204-8:** every source the evaluation says was read now has a full URL, with no ellipses: the second mvslovers page (`https://github.com/orgs/mvslovers/repositories?page=2`), PortAudio `pa_memorybarrier.h`, Concurrency Kit `ck_pr.h`, `LICENSE` and `src/ck_hp.c` (cited for its Apache-2.0 notice), in the design note §7 and the reuse register. Each stays "not pinned: rejected at desk review". The manual's cache filename in the note's pins is also spelled out.
+- **R204-9:** the ENQ count is now one ENQ/DEQ pair per `atexit` registration attempt, normally one successful attempt per child; a failed attempt leaves the latch clear and the retry takes another pair. None is held after `atexit` returns. Corrected in the note §4, the ENQ test section, §7 R0, the register row and this card's rework r2 handoff. The no-held-ENQ oracle is unchanged; no protocol change.
+
+Checks: `python scripts/check_repo.py`, `git diff --check`. Review r4 requested of `35f4c08..` this commit.
