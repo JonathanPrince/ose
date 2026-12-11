@@ -30,6 +30,20 @@ Non-goals: named pipes, `select`/`poll`, signals (`SIGPIPE` is reported as `EPIP
 ## Reuse check
 Full evaluation at design time (a synchronization algorithm and buffer format beyond a trivial helper): R0 OSE and the pinned platform (libc370 lock, MVP packages), public ring-buffer implementations that compile with cc370; register rows.
 
+**Full evaluation (2026-12-11, rework r1, R204-3):** design note §7; register section "Bounded pipe ring" in `docs/research/reuse-candidates.md`.
+- **R0, selected:** libc370 `__cas` with the `WAIT`/`POST` macros.
+- **R0, rejected:** libc370 `lock()`, an ENQ that is not needed.
+- **R0, not suitable:** MVP packages; none provides an in-address-space pipe.
+- **R1:** none in the 58 mvslovers repositories. `rohr370` (concept stage) is deferred.
+- **R2/R3, rejected at desk review** from each project's primary source, not pinned:
+  - PortAudio `pa_ringbuffer`: no S/370 barrier branch, and exported names not unique in 8 characters.
+  - Concurrency Kit `ck_ring`: no S/370 `ck_pr` port.
+  - JACK2 ringbuffer: LGPL, and its fences are silently empty on other compilers.
+  - Linux kfifo: GPL and bound to kernel headers.
+  - FreeRTOS stream buffer: needs the FreeRTOS kernel.
+- **R4:** an OSE ring, proposed.
+- No candidate survived desk review, so there is no compile probe.
+
 ## Acceptance tests (commands and expected outcomes)
 1. Guest: a writer and a reader, compiled with the pinned toolchain and spawned through OSE-203, transfer a fixed binary stream of at least 10× the pipe's limit; the reader's sha256 equals the writer's.
 2. Backpressure: the writer blocks when the pipe is full and resumes; the guest test shows the writer waited (not spun) by its recorded wait count or CPU time.
@@ -52,6 +66,19 @@ On 2026-12-11 the human approved the four proposals of the phase 1 design note:
 This does not approve phase 2. Phase 2 still needs the independent review of phase 1 and the human's approval.
 
 ## Handoff
+- **Rework r1 (2026-12-11, coordinator; review request r2).** Range `7e2965a..` this commit: documents only.
+  - **R204-1 (cleanup ABEND):** design note §4.
+    - `pr_thread` records the result of its close in the slot (`pclose`, `pclose_code`).
+    - Every reap closes every inherited end still open, idempotently: only the call that sets the closed flag wakes the peer. The peer is then alive or ended, so the shell's POST never meets a stale waiter.
+    - `_pipe` reaps each child as it ends, so the fallback is not left waiting for a reap.
+    - New guest fault-injection test: hook U3908 in `pr_thread`'s close, for both the writer and the reader. It requires `pclose` 0, the peer's EOF or `EPIPE`, `PCF=1` and live pipes 0.
+  - **R204-2 (layout):** `rpid` and `wpid` added. The header is 8 + 10 × 4 = 48 bytes and the object 4144 bytes. A host test and a cc370 compile-time check pin the layout.
+  - **R204-3 (reuse):** full evaluation in §7 and the "Reuse check" section above; nine register rows.
+  - **R204-4 (child-local pipes):**
+    - A libose `atexit` terminator closes every pipe end in the child's table at `exit` or return, and frees a `pipe()` object whose ends are then closed.
+    - After a caught ABEND the object stays in the abandoned heap. The note no longer claims that it adds no residue; phase 2 measures the difference.
+    - Tests: return and `exit(3)` with a `pipe()` open (`FREEK` unchanged), and a caught ABEND with and without one (difference reported).
+  - **Tests:** none run (documents only). `python scripts/check_repo.py` RC 0; `git diff --check` RC 0.
 - **Phase 1 (2026-12-10, coordinator; review request r1).** Range `c76f964..` this commit: documents only.
   - **Design note:** `docs/research/2026-12-10-bounded-pipe-design.md`.
     - One 4144-byte object per pipe, with one reader end and one writer end, serialized by CS (libc370 `__cas`) and WAIT/POST. No ENQ, no authorized code, nothing outside the address space, so no escalation trigger applies.
