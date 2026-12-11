@@ -1203,3 +1203,7 @@ Review r2 escalated (the second failed phase-1 review); the human chose rework. 
 - exact candidate URLs are recorded.
 
 Review r3 requested.
+
+## OSE-204 phase 1 review r3 — 2026-12-11
+
+Focused high review of `26c553a..7127fe2` on `review/OSE-204-r3`: **changes requested; phase 2 remains closed.** R204-5 is closed: the failed-cleanup reap now wakes an already-closed end and the proposed tests cover both pre-flag and post-flag seams in both directions. R204-6's transient-ENQ and registration-failure design is supported by pinned libc370, but R204-9/P3 corrects its count from one pair per child to one pair per registration attempt because failures retry. R204-8/P3: several purported exact URLs still contain ellipses (including the mvslovers second page and additional PortAudio/Concurrency Kit files), so R204-7 and ADR 0012 item 3 remain open. Host 391 OK/16 skipped; repository, range and password-value checks pass. No guest, lease, authorized execution, mutation, merge or push.
