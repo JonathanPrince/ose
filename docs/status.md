@@ -1194,3 +1194,12 @@ Review r2 requested.
 ## OSE-204 phase 1 review r2 — 2026-12-11
 
 Focused high review of `7e2965a..5f19c72` on `review/OSE-204-r2`: **changes requested; phase 2 remains closed, and the second failed phase-1 review is escalated to the human.** R204-2 is closed; the substantive reuse search and child-local residue distinction are sound. R204-5/P1: if cleanup sets the closed flag then ABENDs before completing the wake, reap sees no open end and can still strand the peer; the proposed hook covers only the pre-flag case. R204-6/P2: libc370 `atexit` takes `lock()`/ENQ, contradicting the no-ENQ claim and source rule, and registration failure is unspecified. R204-7/P3: the full reuse records omit exact source URLs required by ADR 0012, although the named upstream technical rejection reasons were independently confirmed. Host 391 OK; repository, range and password-value checks pass. No guest, lease, authorized execution, mutation, merge or push.
+
+## OSE-204 phase 1 rework r2 — 2026-12-11
+
+Review r2 escalated (the second failed phase-1 review); the human chose rework. R204-5..7 addressed in the design note:
+- the reap re-wakes the peer after a failed cleanup, even for an end already marked closed;
+- libc370 `atexit`'s transient ENQ is stated and checked by the EXP-004 oracle, and a failed registration fails `pipe()` cleanly;
+- exact candidate URLs are recorded.
+
+Review r3 requested.

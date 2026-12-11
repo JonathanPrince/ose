@@ -9,12 +9,12 @@
 ## Summary of the design
 
 1. **One object per pipe**, in the address space's shared storage: a header and a 4096-byte ring. Exactly **one reader end and one writer end**; there is no `dup` and no `fork`, so neither end can be held twice.
-2. **Serialization by compare-and-swap and WAIT/POST**, no ENQ and no lock: the writer alone advances the write counter, the reader alone the read counter, each with `CS` (libc370 `__cas`). Each side waits on its own ECB, and only its peer posts it. No authorized code, nothing outside the address space.
+2. **Serialization by compare-and-swap and WAIT/POST**, no ENQ and no lock in the pipe protocol (libose's one `atexit` registration takes a transient libc370 ENQ, §4): the writer alone advances the write counter, the reader alone the read counter, each with `CS` (libc370 `__cas`). Each side waits on its own ECB, and only its peer posts it. No authorized code, nothing outside the address space.
 3. **Semantics:** `read` blocks while the pipe is empty and a writer is open, and returns 0 (EOF) after the last byte once the writer end is closed. `write` blocks while the ring is full, and fails with `EPIPE` once the reader end is closed. `close` marks the end closed and wakes the peer.
 4. **Cleanup on every end of a child, in three layers** (§4):
    - libose's terminator closes every pipe end in the child's own table at `exit` or return from `main`, the ends of its own `pipe()`s included.
    - OSE-203's thread function closes the inherited ends after the module returns or its ABEND is caught by `try()`, inside a second `try()`, and records the result in the slot.
-   - The shell closes, at the reap, every inherited end still open, and at the forced end (S13E) after DETACH RC 0.
+   - The shell, at the reap, closes every inherited end still open and, after a failed `pr_thread` cleanup, wakes the peer of every inherited end even if it is already closed. At the forced end (S13E) it closes the ends after DETACH RC 0.
    The shell frees a pipe once both ends are closed and every child that held an end is reaped.
 5. **Children reach their pipes** through a third word of the parameter list OSE-203 already builds: a descriptor map for fds 0–2. libose's `read`, `write` and `close` serve those fds from the map, and `pipe()` leaves the ENOSYS stub list for in-program pipes.
 6. **Shell side (prototype):** no pipeline syntax (M4). A test-build built-in connects two children through one pipe; `ose_spawn` takes a pipe end in `fds[]`.
@@ -86,14 +86,27 @@ read(p, buf, n):
 ### Who closes a child's ends
 Every close is idempotent on the object: it sets `WCLOSED` or `RCLOSED` with CS only if not yet set, and only the call that set it wakes the peer. So the layers below may overlap without harm.
 - **The child's own `close`** (libose), at any time.
-- **libose's terminator** (review R204-4). libose registers it with `atexit` the first time a pipe end enters its table, as it already does for its UFSD session (`ose_fs_term`, `osefs.c:92-95`). At `exit(n)` or return from `main` it closes every pipe end in the table: the inherited fds 0–2 and the ends of the child's own `pipe()`s. A `pipe()` object whose both ends are then closed is freed. A child's own pipe has both ends in that one task (children cannot spawn), so no other task waits on it.
+- **libose's terminator** (reviews R204-4, R204-6). At `exit(n)` or return from `main` it closes every pipe end in the table: the inherited fds 0–2 and the ends of the child's own `pipe()`s. A `pipe()` object whose both ends are then closed is freed. A child's own pipe has both ends in that one task (children cannot spawn), so no other task waits on it.
+  - **Registration:** libose calls `atexit` once, before the first pipe end enters its table: before it takes the inherited ends from the descriptor map, and before `pipe()` allocates anything. The "registered" latch is set **only when `atexit` returned 0**.
+  - **If registration fails** (nonzero return), nothing has been allocated or entered:
+    - `pipe()` fails with `ENOMEM`;
+    - the inherited ends are not taken, so fds 0–2 stay `EBADF` in libose, the latch stays clear, and the next pipe use retries;
+    - `pr_thread`'s close and the reap fallback still close the inherited ends, so the peer is not stranded.
+    (`osefs.c:92-95` sets its latch whatever `atexit` returns; the pipe code does not copy that, and the UFSD latch is left as it is, outside this card.)
+  - **The transient ENQ:** pinned libc370 `atexit` takes `lock(&grt->grtexit, 0)` and releases it with `unlock` (`src/stdlib/atexit.c:14, 21`). `lock` is an ENQ (`src/mvs/lock/@@lk.c:12-22`; QNAME `CLIBLOCK`, scope STEP, `tests/experiments/exp4/exp4c.c:7`), on a resource name derived from the child's own `grtexit`. So **one ENQ/DEQ pair per child**, at registration. Exit processing takes no lock: `src/mvs/crt/@@exit.c` and `src/stdlib/@exit.c` contain no `lock` call.
 - **OSE-203's thread function** (`pr_thread`, the shell's code running on the child's task, OSE-203 §1), after `try()` returns, whatever the module did: return, `exit(n)`, or an ABEND caught by `try()` (U0042 and S0C4 are caught, OSE-203 phase 2 findings).
   - It closes every pipe end in the slot's descriptor map; after a normal end the terminator has usually closed them already. This is POSIX "a process's descriptors close when it ends", and it runs **before** the task ends, so the peer wakes without the shell.
   - It runs inside its own `try()`, so an ABEND there is caught and cannot reach the accepted outside-`try()` case (OSE-203 card, human decision, option a).
   - **It records the result in the slot** (review R204-1): `pclose` 1 when every inherited end was closed, 0 when its `try()` caught an ABEND, with the completion code in `pclose_code`. The slot's own storage is the shell's (OSE-203 §3), so the record survives the task.
-- **The shell at every reap** (review R204-1, the fallback). After DETACH and before freeing anything, the reap closes every end in the slot's descriptor map that is still open. That is a no-op after a successful `pr_thread` close. After a failed one, it is the close that did not happen, and it wakes the peer.
+- **The shell at every reap** (reviews R204-1, R204-5, the fallback). After DETACH and before freeing anything:
+  - **`pclose` 1:** `pr_thread` closed every inherited end and woke each peer. The reap closes any end still open, which is a no-op here, and does nothing else.
+  - **`pclose` 0** (`pr_thread`'s cleanup ABENDed or never ran): for every inherited end in the slot's map, the reap closes it if still open, and **then wakes its peer whether or not the end was already closed**.
+    - This covers a failure after the closed flag was set but before the wake: the flag is already set, so the close does nothing, but the wake still happens.
+    - A spurious wake is harmless: the protocol of §2 re-checks after every wake-up, so the peer finds data, EOF, `EPIPE` or nothing and waits again.
+    - The wake is `wake()` of §2: CS from 0 to posted, `POST` only if the wait bit is set, nothing if already posted.
   - The peer is then either still RUNNING, and so alive and waiting on a valid ECB, or ended. A task that ended normally is not in WAIT; only DETACH ends a task in WAIT, and only `ose_end_all` DETACHes a live task, after setting `FORCED`. So the shell's `POST` never meets a stale waiter (H-P1).
   - The reap counts failed cleanups (`_pstatus` `PCF=`).
+  - **The seams** of a failed `pr_thread` cleanup for one end are: before the flag is set, after the flag is set and before the wake, and after the wake. The reap's close-then-wake covers all three. Phase 2 tests the first two for both ends (§8).
 - **The shell at the forced end**, for a child it ended (S13E: second `exit`, recovery, fatal end; OSE-203 §4), after DETACH returns 0 (review R203-13): it sets the child's ends closed. It wakes no task: `ose_end_all` ends **every** child, so no live peer is left to wake (§4, "Stale waiter").
 - **What bounds the wait after a failed cleanup:** the peer waits until the shell reaps the failed child. The `_pipe` built-in (§5) therefore reaps its two children **as each ends** (`ose_waitpid(-1)` in a loop until both are reaped), so the fallback runs as soon as the failed child's task has ended. A `wait` with no pid does the same. A pipe child in the background, with the shell at its prompt, is not offered by the prototype (`_pipe` is a foreground built-in), so no case leaves the fallback waiting for a reap that is not coming.
 - **Module returned with its own subtasks still attached (SA03):** the module returned, so `pr_thread` closed the ends before the task ended.
@@ -112,7 +125,12 @@ Every close is idempotent on the object: it sets `WCLOSED` or `RCLOSED` with CS 
 - **Phase 2 test H-P1** (test build only, once): a reader waiting, the shell's `_endall`, and a writer hook that posts the stale ECB after `FORCED` would have been checked. It records what POST does, so that the comment above stops being a hypothesis.
 
 ### Storage and resources afterwards
-- **No ENQ** is taken, so none can be left: acceptance 4's ENQ item holds by construction. The source rule test checks that `src/ipc/` issues no `ENQ` and calls no libc370 `lock()` (the ENQ EXP-004 probed with `testlock()`, `tests/experiments/exp4/analyze.py:32`).
+- **ENQs** (review R204-6):
+  - The pipe protocol takes none. A source rule test checks that `src/ipc/` and libose's pipe code issue no `ENQ` and call no libc370 `lock()` **directly**.
+  - The one ENQ on a pipe path is libc370's, inside `atexit`: an ENQ/DEQ pair per child at registration (§4, "libose's terminator"). It is released by its own `unlock`, and in any case by MVS at the child's end (EXP-004: ENQs no longer held after every end tested).
+  - **Guest check (the EXP-004 oracle):** EXP-004's parent called `testlock()` on the child's lock resource from another task: 4 while the child held it, 0 once it was released (`tests/experiments/exp4/exp4d.c:27, 67`; `analyze.py:32`).
+    - The same here. Each pipe child prints the address of its `grtexit`, from which libc370 derives the resource name (`@@lk.c:20`).
+    - The test-build shell then calls `testlock()` on that address twice: while the child runs after its first pipe use, and after the reap. Both must read 0, for the normal, ABEND and failed-cleanup cases.
 - **Pipe storage:** freed by the shell at the reap that leaves no slot holding an end and both ends closed. `_pstatus` reports live pipes and bytes; the guest test checks that both return to 0 after every case.
 - **Shell pipes** are the shell's storage, freed by the shell at the reap whatever the child's end, so they add nothing to a child's residue.
 - **A child's own `pipe()` after a caught ABEND** (review R204-4): `try()` returns into `pr_thread`, the module's runtime is abandoned, and libose's terminator does not run. The object (4144 bytes) stays in the child's heap.
@@ -136,12 +154,17 @@ Every close is idempotent on the object: it sets `WCLOSED` or `RCLOSED` with CS 
 
 ## 7. Reuse check (ADR 0012)
 - **R0, OSE:** OSE-203's process table, parameter list and `pr_thread` (extended), libose's descriptor table (extended with a kind and a pipe pointer).
-- **R0, pinned platform:** libc370 `fcde4e88` `__cas` (`src/s370/@@cas.c`), `ecb_post`/`cthread_post` (`src/mvs/ecb/@@ecbpst.c`, plain `POST`), `cthread_wait` (`src/mvs/thread/@@ctwait.c`, `WAIT` then a CS clear). **Selected:** `__cas` and the `POST`/`WAIT` macros (maclib370 `POST.macro`, `WAIT.macro`). `cthread_wait`'s clear-after-wait is not the protocol of §2 (it clears after waking, which is right only for a single event); OSE issues `WAIT` directly. libc370 `lock()` is an ENQ (EXP-004) and is not needed.
+- **R0, pinned platform:** libc370 `fcde4e88` `__cas` (`src/s370/@@cas.c`), `ecb_post`/`cthread_post` (`src/mvs/ecb/@@ecbpst.c`, plain `POST`), `cthread_wait` (`src/mvs/thread/@@ctwait.c`, `WAIT` then a CS clear). **Selected:** `__cas` and the `POST`/`WAIT` macros (maclib370 `POST.macro`, `WAIT.macro`). `cthread_wait`'s clear-after-wait is not the protocol of §2 (it clears after waking, which is right only for a single event); OSE issues `WAIT` directly. libc370 `lock()` is an ENQ (EXP-004) and is not used by the pipe protocol; libose's `atexit` registration uses it indirectly, once per child (§4, review R204-6).
 - **R0, MVP packages in the lock:** none provides an in-address-space pipe (by name and description). Not selected.
-- **R1, the mvslovers organisation** (`https://github.com/orgs/mvslovers/repositories`, both pages, 58 repositories, read 2026-12-11): no repository is described as a pipe, ring-buffer, queue or inter-task IPC library. Two are near:
+- **R1, the mvslovers organisation** (`https://github.com/orgs/mvslovers/repositories` and `…?page=2`, 58 repositories, read 2026-12-11): no repository is described as a pipe, ring-buffer, queue or inter-task IPC library. Two are near:
   - `rohr370`, "a pipeline processor for MVS 3.8j modelled on CMS Pipelines (concept stage)": a stage-pipeline program, not an inter-task byte pipe, and at concept stage. Deferred.
   - `mqtt370`, an MQTT client and broker: a network protocol. Not relevant.
-- **R2/R3, public portable rings** (full evaluation; read at each project's default branch on 2026-12-11, not pinned: every candidate was rejected at desk review from primary source, which ADR 0012 item 3 allows).
+- **R2/R3, public portable rings** (full evaluation; read at each project's default branch on 2026-12-11). **Not pinned: rejected at desk review**, from primary source, which ADR 0012 item 3 allows. Exact files read:
+  - PortAudio: `https://raw.githubusercontent.com/PortAudio/portaudio/master/src/common/pa_ringbuffer.c`, `…/master/src/common/pa_memorybarrier.h` (repository `https://github.com/PortAudio/portaudio`).
+  - Concurrency Kit: `https://raw.githubusercontent.com/concurrencykit/ck/master/include/ck_ring.h`, `…/master/include/ck_pr.h`, `…/master/LICENSE`, and the directory `https://github.com/concurrencykit/ck/tree/master/include/gcc`.
+  - JACK2: `https://raw.githubusercontent.com/jackaudio/jack2/develop/common/ringbuffer.c` (repository `https://github.com/jackaudio/jack2`).
+  - Linux: `https://raw.githubusercontent.com/torvalds/linux/master/include/linux/kfifo.h` (repository `https://github.com/torvalds/linux`).
+  - FreeRTOS: `https://raw.githubusercontent.com/FreeRTOS/FreeRTOS-Kernel/main/stream_buffer.c` (repository `https://github.com/FreeRTOS/FreeRTOS-Kernel`).
   - **PortAudio `pa_ringbuffer.c`** (MIT-style header, "Permission is hereby granted, free of charge"): the closest fit.
     - It is a single-reader single-writer ring with a power-of-2 size.
     - Its barriers come from `pa_memorybarrier.h`, which has branches only for Apple, GCC ≥ 4.1 builtins, older GCC on PowerPC/x86, and MSVC/Borland. Any other compiler gets `#error Memory barriers are not defined on this system`, unless `ALLOW_SMP_DANGERS` makes the barriers empty, which is unsafe on the guest's two processors.
@@ -163,7 +186,7 @@ Every close is idempotent on the object: it sets `WCLOSED` or `RCLOSED` with CS 
 
 **Code:** `src/ipc/osepipe.{h,c}` (pure C ring and state machine with injected `wait`/`wake`, host-tested), `src/ipc/osepipew.c` (MVS `WAIT`/`POST`/CS), libose descriptor kinds and `pipe()`, `src/process/` (descriptor map word, `pr_thread` close and its `pclose` record, the reap fallback close, forced close, `FORCED`, free at reap, `_pstatus` pipe counts and `PCF=`), libose's terminator, the shell's test-build `_pipe`.
 
-**Host tests:** the object layout (48-byte header, 4144 bytes); ring arithmetic across the 2^32 wrap; EOF only after the last byte; `EPIPE` before and after a partial write; close idempotent, and only the setting call wakes; the reap fallback closes only ends still open; wake-up protocol with a stub that interleaves the peer between check, clear and re-check; map parse (eye, count, kinds); env import unaffected by a third word.
+**Host tests:** the object layout (48-byte header, 4144 bytes); ring arithmetic across the 2^32 wrap; EOF only after the last byte; `EPIPE` before and after a partial write; close idempotent, and only the setting call wakes; the reap with `pclose` 1 closes only ends still open, and with `pclose` 0 closes and then wakes every inherited end's peer, also for an end already closed; a spurious wake is absorbed by the re-check; libose's terminator registration: a failing `atexit` stub makes `pipe()` return `ENOMEM` with nothing allocated, leaves the latch clear, and a later call retries; wake-up protocol with a stub that interleaves the peer between check, clear and re-check; map parse (eye, count, kinds); env import unaffected by a third word.
 
 **Guest tests** (`tests/guest/ipc/`, lease; two test modules PIPEW and PIPER, linked with libose, compiled with the pinned toolchain):
 
@@ -173,7 +196,8 @@ Every close is idempotent on the object: it sets `WCLOSED` or `RCLOSED` with CS 
 | 2 | PIPER sleeps 5 s first: PIPEW's `wwaits` > 0, and `ASCBEJST` grows by less than a stated bound over the sleep (§2). |
 | 3 | EOF: PIPER reports read returning 0 exactly after 65536 bytes. EPIPE: PIPER reads 4 KiB and closes; PIPEW reports `EPIPE`. |
 | 4 | PIPEW ABENDs U0204 after 20 KiB: PIPER gets EOF after the published bytes and ends. PIPER ABENDs: PIPEW gets `EPIPE`. A forced end (`_endall`) with both blocked. After each: live pipes 0 and pipe bytes 0 in `_pstatus`, and the shell's free private area (OSE-203's `FREEK` probe) back to its level before the case, apart from the documented abnormal-end residue (EXP-004). |
-| 4, R204-1 | Failed cleanup: a test hook makes `pr_thread`'s close ABEND (U3908) before it sets `WCLOSED`, while PIPER waits for data. Required: the slot records `pclose` 0 and U3908; `_pipe` reaps PIPEW; the reap closes the write end; PIPER gets EOF and ends; `PCF=1`; live pipes 0. The symmetric case for PIPER, with PIPEW then getting `EPIPE`. |
+| 4, R204-1, R204-5 | Failed cleanup, four cases. A test hook makes `pr_thread`'s close ABEND (U3908) at one of two seams: **before** it sets the closed flag, or **after** setting it and before the wake. Each seam is tested for PIPEW (PIPER waiting for data) and for PIPER (PIPEW waiting for room). Required in each case: the slot records `pclose` 0 and U3908; `_pipe` reaps the failed child; the reap closes (first seam) or finds closed (second seam) the end and wakes the peer; PIPER gets EOF, or PIPEW `EPIPE`, and ends; `PCF=1`; live pipes 0. |
+| 4, R204-6 | ENQ: the shell's `testlock()` on each pipe child's reported `grtexit` reads 0 while the child runs after its first pipe use, and after its reap, in the normal, ABEND and failed-cleanup cases (EXP-004 oracle, §4). |
 | H-P1 | The stale-waiter POST, test build only, once (§4). |
 | in-program | A child's own `pipe()`: write 4 KiB, read it back, EOF after closing the write end, `EPIPE` after closing the read end. |
 | R204-4 | A child that returns, and one that calls `exit(3)`, each with a `pipe()` still open: the terminator closes and frees it, and `FREEK` after the reap equals `FREEK` before the spawn. A child that ABENDs (caught) with a `pipe()` open, against the same child without one: the residue difference is reported (§4). |

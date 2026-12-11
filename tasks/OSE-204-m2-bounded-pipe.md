@@ -66,6 +66,17 @@ On 2026-12-11 the human approved the four proposals of the phase 1 design note:
 This does not approve phase 2. Phase 2 still needs the independent review of phase 1 and the human's approval.
 
 ## Handoff
+- **Rework r2 (2026-12-11, coordinator; review request r3).** After review r2's escalation (the second failed phase-1 review), the human chose on 2026-12-11 to continue with rework r2. Range `26c553a..` this commit: documents only.
+  - **R204-5 (wake after the flag):** design note §4.
+    - With `pclose` 0, the reap closes every inherited end still open and then wakes its peer **whether or not the end was already closed**. That covers a failure after the flag was set and before the wake.
+    - A spurious wake is absorbed by §2's re-check, and the peer is alive or normally ended, so the POST cannot meet a stale waiter.
+    - The guest test now injects U3908 at both seams (before the flag; after the flag, before the wake) for both ends, four cases. The host tests cover the reap rule.
+  - **R204-6 (atexit ENQ):**
+    - Pinned libc370 `atexit` locks `grtexit` through `lock`, which is an ENQ (`src/stdlib/atexit.c:14, 21`; `src/mvs/lock/@@lk.c:12-22`), and libc370's exit processing takes no lock. The note now states this one ENQ/DEQ pair per child, and the no-ENQ source rule covers direct use only.
+    - Guest check by the EXP-004 oracle: the shell's `testlock()` on each child's reported `grtexit` reads 0 while the child runs and after its reap.
+    - Registration happens once, before any pipe end is entered or allocated, and the latch is set only on return 0. On failure `pipe()` returns `ENOMEM` with nothing allocated, and the inherited ends are not taken; `pr_thread` and the reap still close them.
+  - **R204-7 (URLs):** exact file URLs in §7 and in the register rows, each marked "not pinned: rejected at desk review".
+  - **Tests:** none run (documents only). `python scripts/check_repo.py` RC 0; `git diff --check` RC 0.
 - **Rework r1 (2026-12-11, coordinator; review request r2).** Range `7e2965a..` this commit: documents only.
   - **R204-1 (cleanup ABEND):** design note §4.
     - `pr_thread` records the result of its close in the slot (`pclose`, `pclose_code`).
