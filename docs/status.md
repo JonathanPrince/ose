@@ -1176,3 +1176,7 @@ Design note `docs/research/2026-12-10-bounded-pipe-design.md` on `task/OSE-204-m
 - `pipe()` in libose.
 
 No authorized code and no ENQ. One hypothesis (H-P1, POST of a DETACHed waiter's ECB) is avoided by design and measured in phase 2. Review r1 requested.
+
+## OSE-204 phase 1 review r1 — 2026-12-11
+
+Independent high review of `c76f964..84bf0e5` on `review/OSE-204-r1`: **changes requested; phase 2 remains closed.** R204-1/P1: an ABEND caught by the proposed second cleanup `try()` has no recorded failure or ordinary-reap fallback, so the peer can remain in WAIT instead of receiving EOF/EPIPE. R204-2/P2: the listed fields form a 40-byte header and 4136-byte object, not 48/4144. R204-3/P2: the mandatory ADR-0012 full public-candidate evaluation and register rows are absent. R204-4/P2: child-local `pipe()` objects are not reachable by `pr_thread`, so unclosed ends lack a process-termination cleanup contract and the abnormal-residue claim is too strong. WAIT/POST, CS and the three-word parameter-list basis otherwise match the pins. Host 391 OK; repository, range and password-value checks pass. No guest, lease, authorized execution, mutation, merge or push.
