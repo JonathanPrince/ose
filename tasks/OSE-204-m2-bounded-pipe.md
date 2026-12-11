@@ -1,5 +1,5 @@
 # OSE-204 — M2 bounded pipe between two concurrent programs: EOF, backpressure and ABEND cleanup
-Status: REVIEW (2026-12-11, rework r5 done, review r6 requested; review r5: changes requested. Phase 2 implemented and guest suite passed; phase 1 VERIFIED r4. 2026-12-10: phase 1 design note written. Was BACKLOG 2026-12-05: after OSE-203 phase 1 is VERIFIED and approved)
+Status: VERIFIED (2026-12-11, phase 2 review r6; R204-10..12 closed. Phase 2 implemented and guest suite passed; phase 1 VERIFIED r4. 2026-12-10: phase 1 design note written. Was BACKLOG 2026-12-05: after OSE-203 phase 1 is VERIFIED and approved)
 Milestone: M2
 Dependencies: OSE-203 (design VERIFIED and approved; prototype for the guest tests); OSE-202 (EXP-004 cleanup results)
 Owner: coordinator
@@ -193,3 +193,14 @@ Independent high review of phase 2, `e934af2..aa60069`: **changes requested; pha
 - **R204-12 (P2), `tests/guest/ipc/ipc_guest.py:459-477`: the H-P1 pass criterion does not require the observation that resolves H-P1.** It accepts any `OMVST HP1 POST` line and does not require `TRY=202000`, the expected end/flags and close state, or `shell_alive_after`. Thus POST success, a different ABEND, or a dead shell can still make `h_hp1_measured` true while the note and handoff continue to state S202 with continuation. Parse and require the stated outcome. The saved run itself does contain `TRY=202000`, flags 6, `RC=0 LIVE=0`, and a live shell, so this is an oracle gap rather than a contradiction in the recorded observation.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check e934af2..aa60069` RC 0; `python -I -m unittest discover -s tests/host -p "test_*.py"` RC 0, 404 tests OK (16 skipped); changed-added-line password-value scan found 0 values. Saved guest run `20261211T125421Z-1940` and its `result.json` were inspected; no guest rerun, lease, authorized execution, merge or push. Two sandboxed Python attempts were invalid environment runs (MSYS/Windows process creation was denied); the full suite was repeated outside that sandbox and is the recorded result.
+
+### Review r6 — 2026-12-11 (`review/OSE-204-r6`)
+
+Focused high review of `252de50..929431a`: **VERIFIED. R204-10, R204-11 and R204-12 are closed; phase 2 has independent high review.**
+
+- **R204-10 closed:** `WDONE`/`RDONE` distinguish a completed close from the post-flag/pre-wake seam. Both libose and process cleanup finish an incomplete close. Reap performs the fallback wake only for a peer whose process slot is still running and whose termination ECB is not posted; the actual `POST` is inside libc370 `try()`, so the live-check race cannot escape into the shell. The new C and host regressions cover live and ended peers, and the test-build-only U3909 seams cover both directions. Saved run `20261211T152912Z-1141` shows exact-prefix EOF and `EPIPE`, `PCL=1`, live pipes 0 and `RPA=0`.
+- **R204-11 closed:** the return and `exit(3)` storage criterion now requires both `FREEK` and `TOTALK` not to fall, with a regression that rejects a total-free loss. The saved run records `[6500,6848]` before and after both cases.
+- **R204-12 closed:** `hp1_result` requires the waiter bit, the same ECB, `RCLOSED|FORCED`, `TRY=202000`, close RC 0, live pipes 0 and a still-live shell. Its regressions reject each weakened observation independently. Saved run `20261211T152912Z-1141` meets the criterion with flags `16` (`RCLOSED|FORCED|RDONE`).
+- The saved M1 run `20261211T154333Z-802` passes both phases. Saved process run `20261211T155416Z-1019` passes its required checks; its sole false `p_abend_outside` is the recorded expected deviation and is not new to this range. New build hashes agree across all three runs.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 252de50..929431a` RC 0; `python -I -m unittest discover -s tests/host -p "test_*.py"` RC 0, 409 tests OK (16 skipped); changed-added-line password-value scan found 0 values. No guest rerun, lease, authorized execution, merge or push.
