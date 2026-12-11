@@ -1,5 +1,5 @@
 # OSE-204 — M2 bounded pipe between two concurrent programs: EOF, backpressure and ABEND cleanup
-Status: REVIEW (2026-12-10, coordinator: phase 1 design note written; independent high review requested. Was BACKLOG 2026-12-05: after OSE-203 phase 1 is VERIFIED and approved)
+Status: REVIEW (2026-12-11, coordinator: phase 2 implemented, guest suite passed; independent high review requested. Phase 1 VERIFIED r4. 2026-12-10: phase 1 design note written. Was BACKLOG 2026-12-05: after OSE-203 phase 1 is VERIFIED and approved)
 Milestone: M2
 Dependencies: OSE-203 (design VERIFIED and approved; prototype for the guest tests); OSE-202 (EXP-004 cleanup results)
 Owner: coordinator
@@ -66,6 +66,25 @@ On 2026-12-11 the human approved the four proposals of the phase 1 design note:
 This does not approve phase 2. Phase 2 still needs the independent review of phase 1 and the human's approval.
 
 ## Handoff
+- **Phase 2 (2026-12-11, coordinator; review request r5).** Range `e934af2..` this commit. Approved by review r4 under the user's instruction.
+  - **Code, as the design note §2–§5:**
+    - `src/ipc/osepipe.[ch]`: the 4144-byte object (48-byte header, 4096-byte ring; layout pinned by compile-time checks), the CS/WAIT/POST protocol through an ops table, the word-3 descriptor map, and the shell's pipe table (`spt_*`, limit 4). `src/ipc/osepipw.c`: the MVS ops (`__cas`, `WAIT ECB=`, `POST`).
+    - `src/libose/osepfd.[ch]`: libose's pipe descriptors, the `atexit` terminator with the registration latch (R204-6), import of inherited ends for fds 0–2. `osefs.c`: `pipe()` and pipe dispatch in `read`, `write`, `close`, `isatty`, `lseek` (`ESPIPE`), `fstat` (`S_IFIFO`); `pipe` left the stub list.
+    - `src/process/`: `ose_spawn` takes pipe-end handles in `fds[0]`/`fds[1]` and passes the map as word 3; `pr_thread`'s second `try()` records `pclose`/`pclose_code`; the reap fallback with the R204-5 wake; `FORCED` before `ose_end_all`'s first DETACH; status fields (`_pstatus` PS5/PS6).
+  - **Outside the card's allowed files (for the reviewer):** `src/omvs/omvs.c` and `omvsreg.c` (test-build only: `_pipe`, `_pipehook`, `_testlock`, `_hp1`, `OMVST PCLOSE` lines, PS5/PS6, `/bin/pipew` and `/bin/piper`; `quoted()` also accepts `'`, because s3270 `String()` breaks on embedded `"`), `tests/guest/omvs/build.sh` (builds PIPEW/PIPER and adds `src/ipc` to the shell), and the OSE-203 driver `tests/guest/process/process_guest.py`: its `pstatus()` matched an earlier `_pstatus` still on screen once PS5/PS6 moved the paging (run `20261211T131806Z-569`, `q_calibration`/`q_hc4_differs` False on stale values; the real values on the next screens were correct), and its attention step sent `wait` into a `***` page (run `20261211T133301Z-1188`). Now anchored on the last `_pstatus` input line, with no extra command (an extra mark delayed it past a 6 s child), and `***` cleared before `wait`. No product change.
+  - **Guest, leased disposable volumes restored from `h009-base-20261127t165549z-1614`:**
+    - `sh tests/guest/ipc/run.sh` (volume `ose-g204-a`): run `20261211T125421Z-1940` **ok=True**, driver RC 0, every required check True. Earlier runs `20261211T120953Z-1255`, `20261211T121725Z-628`, `20261211T122352Z-83` and `20261211T124022Z-1947` failed on driver defects (quoting, page anchors, `re.M`, the exit path, the abnormal-case count, the self test's capture), each fixed in the driver; no product failure was found.
+    - Acceptance 1: 64 KiB (16× the ring), sha256 equal on both sides. Throughput measured 0.62–1.11 MiB/s across runs (STCK, 64 KiB).
+    - Acceptance 2: with the reader asleep 5 s the writer WAITed 3 times; the address space's CPU (ASCBEJST) grew 9821 µs over the sleep (bound 1 s).
+    - Acceptance 3: EOF after 65536 bytes; `EPIPE` (errno 32) after the reader closed; in-program `pipe()`: data, EOF, `EPIPE`, `fstat` `S_IFIFO` size 4096, `lseek` `ESPIPE`.
+    - Acceptance 4: writer U0204 at 20000 bytes → reader EOF at 20000; reader U0204 → writer `EPIPE`; `_endall` with both blocked → S13E, both reaped; the four U3908 seams (R204-1/R204-5) → `PCL=0 PCC=000F44`, the peer's EOF/`EPIPE`, `PCF=4`. After every case live pipes 0 and pipe bytes 0. Free subpool 0 (TOTALK) unchanged after every case but the forced one: 524 KiB lower after `_endall` of two children (bound 280 KiB per abnormal end, EXP-004), largest block 872 KiB lower. ENQ: `testlock` on each child's `grtexit` 0 during and after, for normal, ABEND and failed-cleanup cases.
+    - R204-4: a `pipe()` left open at return and at `exit(3)`: FREEK and TOTALK unchanged. A caught ABEND with and without an open `pipe()`: 0 KiB difference (one run).
+    - **H-P1 observed:** a POST of the DETACHed reader's ECB (wait bit still set, flags `6`) ended in ABEND S202, caught (`TRY=202000`); the shell continued. Same in four runs. Design note §4 updated.
+    - JSCBAUTH clear at READY; shutdown clean.
+  - **Acceptance 5:** M1 `OSE_TASK=OSE-204 sh tests/guest/m1/run.sh` run `20261211T130751Z-343` phase 1 and phase 2 ok, RC 0. OSE-203 `OSE_TASK=OSE-204 sh tests/guest/process/run.sh` run `20261211T134829Z-1238` ok=True, RC 0 (the recorded `p_abend_outside` DEVIATION unchanged).
+  - **Host:** `test_osepipe` 106 checks 0 FAIL (stub WAIT/POST, CS interleavings, registration failure; mutations of the re-check, the R204-5 wake and the latch each caught). `python -I -m unittest discover -s tests/host -p "test_*.py"` RC 0, 404 tests OK. `python scripts/check_repo.py` RC 0; `git diff --check` RC 0. Build `sh tests/guest/omvs/build.sh` with no warnings.
+  - **Not done:** pipeline syntax (M4, human decision 3); the storage budget is OSE-205's.
+  - **Next:** independent high review of phase 2, then the human.
 - **Rework r2 (2026-12-11, coordinator; review request r3).** After review r2's escalation (the second failed phase-1 review), the human chose on 2026-12-11 to continue with rework r2. Range `26c553a..` this commit: documents only.
   - **R204-5 (wake after the flag):** design note §4.
     - With `pclose` 0, the reap closes every inherited end still open and then wakes its peer **whether or not the end was already closed**. That covers a failure after the flag was set and before the wake.

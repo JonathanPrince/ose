@@ -24,7 +24,10 @@ int     unlink(const char *path);
 char   *getcwd(char *buf, size_t size);    /* buf must not be NULL */
 int     chdir(const char *path);
 int     fsync(int fd);                      /* 0: writes are synchronous */
-int     isatty(int fd);                     /* 0: ENOTTY on a UFS file, EBADF otherwise */
+int     isatty(int fd);                     /* 0: ENOTTY on a UFS file or a pipe, EBADF otherwise */
+/* OSE-204: fds[0] the read end, fds[1] the write end of a 4096-byte pipe
+** in this program (osepfd.c); 0, or -1 with EMFILE or ENOMEM. */
+int     pipe(int fds[2]);
 
 /* Declared, not supported: -1 and errno ENOSYS (osestub.c, review R102-2) */
 #define F_OK 0
@@ -33,7 +36,6 @@ int     isatty(int fd);                     /* 0: ENOTTY on a UFS file, EBADF ot
 #define R_OK 4
 int     dup(int fd);
 int     dup2(int fd, int fd2);
-int     pipe(int fds[2]);
 int     ftruncate(int fd, off_t len);
 int     access(const char *path, int mode);
 int     chown(const char *path, uid_t uid, gid_t gid);

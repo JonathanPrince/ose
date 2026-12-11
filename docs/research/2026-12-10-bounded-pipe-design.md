@@ -119,10 +119,11 @@ Every close is idempotent on the object: it sets `WCLOSED` or `RCLOSED` with CS 
 | Reader returns, exits, or ABENDs (caught) | Writer's pending and later writes fail with `EPIPE` (or return the count already written). |
 | Shell ends both (S13E) | Both are DETACHed; nothing is woken. |
 
-### Stale waiter (hypothesis H-P1, a phase 2 test)
+### Stale waiter (H-P1, observed in phase 2)
 - If a task is DETACHed while it WAITs on its ECB, the ECB keeps its wait bit. The manual does not say what a later `POST` of that ECB does (POST txt:8324-8333 only describes the bits). **Hypothesis H-P1:** such a POST ABENDs the poster.
 - **The design never needs that POST:** only `ose_end_all` DETACHes a live child, and it ends every child. Before its first DETACH it sets `FORCED` on every shell pipe with CS. `wake()` checks `FORCED` and does not post. The remaining window (a peer that passed the check just before `FORCED` was set and posts after its peer's DETACH) is inside the module's `try()` or `pr_thread`'s second `try()`, so an ABEND there is caught, and the task is DETACHed next anyway.
 - **Phase 2 test H-P1** (test build only, once): a reader waiting, the shell's `_endall`, and a writer hook that posts the stale ECB after `FORCED` would have been checked. It records what POST does, so that the comment above stops being a hypothesis.
+- **Observed (phase 2, runs `20261211T120953Z-1255`, `20261211T121725Z-628`, `20261211T124022Z-1947` and `20261211T125421Z-1940`, the same each time; run `20261211T122352Z-83` did not reach it):** the reader's ECB at `809BDC68` held the wait bit; after the DETACH it was unchanged and the pipe's flags were `6` (RCLOSED|FORCED). The shell's `POST` of it then ended in **ABEND S202**, caught by `try()` (`TRY=202000`); the shell stayed alive and closed the pipe (`LIVE=0`). H-P1 holds: such a POST ABENDs the poster. Evidence: `artifacts/evidence/ose-204/guest/runs/20261211T125421Z-1940/`.
 
 ### Storage and resources afterwards
 - **ENQs** (review R204-6):
@@ -136,6 +137,7 @@ Every close is idempotent on the object: it sets `WCLOSED` or `RCLOSED` with CS 
 - **A child's own `pipe()` after a caught ABEND** (review R204-4): `try()` returns into `pr_thread`, the module's runtime is abandoned, and libose's terminator does not run. The object (4144 bytes) stays in the child's heap.
   - That heap is the storage EXP-004 found unreleased after an abnormal end: 24–280 KiB of subpool 0 residue per end, measured without pipes (OSE-203 §5).
   - **The design does not claim that the object adds nothing.** Phase 2 measures the residue of one caught ABEND with and without an open `pipe()` (OSE-203's `FREEK` probe) and reports the difference.
+  - **Measured (phase 2, run `20261211T125421Z-1940`):** 0 KiB with the `pipe()` open and 0 KiB without (largest free block 6504 KiB both times; total free 8 KiB lower after the first ABEND, unchanged after the second). Every caught-ABEND case with shell pipes also left 0 KiB. The forced end of two blocked children (`_endall`, S13E) lowered the total free subpool 0 by 524 KiB and the largest block by 872 KiB, within EXP-004's 280 KiB per abnormal end.
   - Nothing can reclaim it without freeing the abandoned runtime's storage, which OSE-203 leaves to H-R1 (`SZERO=NO`, deferred).
 - **After a normal end** (return or `exit`), the terminator frees the object. EXP-004 also found no subpool 0 residue after a clean return. The guest test checks both with a child that returns, and one that calls `exit(3)`, with a `pipe()` still open.
 
@@ -206,7 +208,7 @@ Every close is idempotent on the object: it sets `WCLOSED` or `RCLOSED` with CS 
 **Measurements for OSE-205:** bytes per pipe (object size, reported), throughput (STCK bracketing of the 64 KiB transfer; MiB/s), and the cleanup results above.
 
 ## Not settled here
-- H-P1 (stale-waiter POST) is a hypothesis until its phase 2 test.
-- The residue a child's own open `pipe()` adds to a caught ABEND is measured in phase 2, not claimed here (§4).
+- H-P1 is settled by phase 2: a POST of a DETACHed waiter's ECB ends in ABEND S202 (§4).
+- The residue a child's own open `pipe()` adds to a caught ABEND measured 0 KiB in one phase 2 run (§4); one run is not a bound.
 - The ring size (4096), the shell limit (4 pipes), the test-build `_pipe` built-in and EOF for a reader whose writer ABENDed were approved by the human on 2026-12-11 (card, "Human decision"). OSE-205's storage budget may still revisit the first two.
 - Whether the shell itself should ever hold a pipe end for reading or writing (a built-in in a pipeline) is M4.

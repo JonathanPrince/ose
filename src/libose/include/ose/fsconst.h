@@ -23,8 +23,10 @@
 #define S_IFMT      0170000
 #define S_IFDIR     0040000
 #define S_IFREG     0100000
+#define S_IFIFO     0010000         /* OSE-204: a pipe end (fstat) */
 #define S_ISDIR(m)  (((m) & S_IFMT) == S_IFDIR)
 #define S_ISREG(m)  (((m) & S_IFMT) == S_IFREG)
+#define S_ISFIFO(m) (((m) & S_IFMT) == S_IFIFO)
 #define S_IRWXU     0700
 #define S_IRUSR     0400
 #define S_IWUSR     0200

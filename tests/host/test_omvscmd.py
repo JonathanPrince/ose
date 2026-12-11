@@ -32,7 +32,8 @@ external_functions = _tl._external_functions
 SHELL = ["src/omvs/" + f for f in ("omvs.c", "omvsline.c", "omvsreg.c", "omvsexec.c", "omvsargs.c",
                                    "omvsenv.c", "omvscmd.c", "omvsterm.c", "omvsauth.c")]
 SHELL += ["src/process/" + f for f in ("prargv.c", "prenv.c", "prbind.c", "prstat.c", "prtab.c", "prspawn.c")]
-FS = ["src/libose/osefs.c", "src/libose/osemap.c", "src/libose/osestub.c"]
+SHELL += ["src/ipc/osepipe.c", "src/ipc/osepipw.c"]     # OSE-204
+FS = ["src/libose/osefs.c", "src/libose/osemap.c", "src/libose/osestub.c", "src/libose/osepfd.c"]
 TEST_ONLY = ["tests/guest/omvs/omvsth.c"]
 ENVT = ["tests/guest/omvs/envt.c", "src/cmds/oseenv.c", "src/cmds/oseenvw.c", "src/omvs/omvsterm.c"]
 

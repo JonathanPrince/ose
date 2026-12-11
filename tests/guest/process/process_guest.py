@@ -170,7 +170,15 @@ def mark(s, label):
 
 
 def pstatus(s, label):
-    scr = cmd(s, "_pstatus", label, r"OMVST PS4 RBSTAB=\w+ RBCDE=\w+ END")
+    # Only output after the last "_pstatus" input line shown: since OSE-204
+    # _pstatus prints six lines, and an earlier _pstatus still on the screen
+    # matched while the new one waited behind "***" (OSE-204 run
+    # 20261211T131806Z-569, q_pstatus_3). No extra command: session P times
+    # two children against it (run 20261211T133301Z-1188).
+    last = r"^_pstatus\s*$(?![\s\S]*^_pstatus\s*$)"
+    scr = cmd(s, "_pstatus", label, last + r"[\s\S]*?OMVST PS4 RBSTAB=\w+ RBCDE=\w+ END")
+    m = list(re.finditer(r"^_pstatus\s*$", scr, re.M))
+    scr = scr[m[-1].end():] if m else scr
     p1 = re.findall(r"OMVST PS1 CH=(\d+) RUN=(\d+) ABN=(\d+) PID=(\d+) DRC=(-?\d+)", scr)
     p2 = re.findall(r"OMVST PS2 LATCH=(\d+) WHY=(\d+) IDRC=(\w+) IDS=(\d+) COMP=(\w+)", scr)
     p3 = re.findall(r"OMVST PS3 DRV=(\w+) BCDE=(\w+) LDRV=(\w+) SHL=(\w+)", scr)
@@ -303,6 +311,11 @@ def session_p(s, dsn):
     # R203-4: attention during wait
     pid = spawn(s, "proct 10 0 Q", "p_spawn_attn")
     if pid:
+        for _ in range(3):              # "wait" must reach the shell, not a "***" (run 20261211T133301Z-1188)
+            if not re.search(MORE, s.t.screen(), re.M):
+                break
+            s.t.do("Enter()")
+            time.sleep(2)
         s.send("wait $!")
         time.sleep(4)
         s.t.do("PA(1)")

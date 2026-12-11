@@ -40,6 +40,8 @@ static const REGENT registry[] = {
     {"/bin/envt", "ENVT"},          /* prints getenv() results; OSE-104 acceptance 4 */
     {"/bin/proct", "PROCT"},        /* OSE-203: waits, prints argv/env, ends by mode */
     {"/bin/procu", "PROCU"},        /* OSE-203: the same, a second module name */
+    {"/bin/pipew", "PIPEW"},        /* OSE-204: pipe writer, self and own tests */
+    {"/bin/piper", "PIPER"},        /* OSE-204: pipe reader */
 #endif
     {0, 0}
 };

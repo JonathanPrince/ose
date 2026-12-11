@@ -121,6 +121,11 @@ typedef struct {
                                            system code << 12 | user code   */
     unsigned ecb;                       /* the raw ECB                      */
     int      from_ecb;                  /* 1: the ECB's code won            */
+    int      pclose;                    /* OSE-204, pr_thread's close of the
+                                           inherited pipe ends: 1 done, 0 its
+                                           try() caught an ABEND, -1 no pipe
+                                           ends or not reached             */
+    unsigned pclose_code;               /* try()'s code when pclose is 0    */
 } PR_EXIT;
 #define PR_ECB_POSTED 0x40000000U
 /* Returns the wait status, or -1 if the ECB is not posted. */
@@ -170,9 +175,25 @@ typedef struct {
     unsigned last_drv;                  /* H-C4 value of the last child     */
     unsigned last_rbcde, last_rbstab;   /* H-C5 oracle (test build)         */
     unsigned last_comp;                 /* completion code of the last end  */
+    int      pipes;                     /* OSE-204: shell pipes not freed   */
+    unsigned pipe_bytes;                /* bytes in them                    */
+    int      pcf;                       /* failed pipe cleanups (pclose 0)  */
+    unsigned pipes_made, pipes_freed;
+    unsigned last_rwaits, last_wwaits;  /* of the last pipe freed           */
+    unsigned last_left;                 /* bytes left in it when freed      */
 } PR_PSTAT;
+/* fds: 0 for the terminal, or (OSE-204) fds[0] a read-end handle and fds[1]
+** a write-end handle of ose_pipnew; fds[2] must be 2. A successful spawn
+** consumes the handles it was given; a refused one leaves them with the
+** shell. 0 or an errno value (ENOTSUP: another descriptor; EBADF: a
+** handle the shell no longer holds). */
 int  ose_spawn(int *pid, const char *path, char *const argv[], char *const envp[],
                const char *cwd, const int fds[3]);
+/* OSE-204 shell pipes (src/ipc/osepipe.h): a new pipe's two handles; 0,
+** EMFILE (4 pipes live) or ENOMEM. ose_pipcls closes a handle the shell
+** still holds (EBADF otherwise), waking a peer already running. */
+int  ose_pipnew(int *rd, int *wr);
+int  ose_pipcls(int h);
 /* pid > 0 or -1 for any child; options 0 or PR_WNOHANG. Returns the reaped
 ** pid, 0 (WNOHANG, none ended), or -1 with errno ECHILD. */
 int  ose_waitpid(int pid, int *status, int options, PR_EXIT *info);
@@ -185,6 +206,13 @@ const char *ose_why_spawn(void);           /* detail of the last refusal */
 void ose_proc_status(PR_PSTAT *p);
 #ifdef OMVS_TEST_HOOKS
 void ose_test_hook(int n);
+/* OSE-204, one-shot for the next spawn that is given end (1 read, 2
+** write): pr_thread's close of the inherited ends ABENDs U3908 at seam 1
+** (before it sets the closed flag) or 2 (after setting it, before the
+** wake). Design §4, reviews R204-1, R204-5. */
+void ose_phook(int seam, int end);
+/* The pipe object of a handle the shell still holds, or 0 (H-P1 test). */
+void *ose_pipobj(int h);
 #endif
 
 #endif
