@@ -1,5 +1,5 @@
 # OSE-205 — M2 architecture ADR, measured storage budget and M2 gate review
-Status: REVIEW (2026-12-11; review r1 changes requested: R205-1..4, reworked in r1 rework; review r2 requested; ADR 0015 remains Proposed and M2 remains open)
+Status: VERIFIED (2026-12-11; focused review r2 closed R205-1..4; ADR 0015 remains Proposed and the human's M2 decision is next)
 Milestone: M2 (gate)
 Dependencies: OSE-201, OSE-202, OSE-203, OSE-204, OSE-206 (EXP-008); ADR 0014 (accepted 2026-12-11, OSE-207)
 Owner: coordinator
@@ -75,3 +75,15 @@ Independent high review of `82c3225..6d136fc`: **changes requested. ADR 0015 rem
 - **R205-4 (P2), `docs/adr/0015-m2-result-process-model-and-m3-entry.md:17,23,33`: the ADR overstates the SQA evidence as a cost that grows with process churn or occurs “per cycle.”** EXP-002 observed 8 KiB missing after cycle 1 and 60 KiB after cycles 2 **and 3**, explicitly noting no further decrease in cycle 3 and leaving ownership and later behaviour unmeasured. The decision can cite non-return and the observed 8–60 KiB level, but not continuing growth or a per-cycle charge.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check 82c3225..6d136fc` RC 0; `python -I -m unittest discover -s tests/host -p "test_*.py"` RC 0, 409 tests OK (16 skipped); changed-added-line password-value scan found 0 values. Saved OSE-201..204 evidence and the accepted experiment notes were checked; no guest run, lease, authorized execution, merge or push.
+
+### Review r2 — 2026-12-11 (`review/OSE-205-r2`)
+
+Focused high review of `c76ef15..ed9d135`: **VERIFIED. R205-1 through R205-4 are closed. ADR 0015 remains Proposed; the human's M2 decision is next.**
+
+- **R205-1 closed:** the sub-150 KiB figure is now explicitly static bookkeeping assembled from a design estimate, an invalid-run stack figure and constants. The note, ADR decision 6 and gate table all leave the running child module/runtime footprint and the first binding limit open; no run beyond two children is implied.
+- **R205-2 closed:** the spawn-floor forecast now uses only the largest-block loss relevant to the contiguous 512 KiB GETMAIN. About 15 ends is clearly an extrapolation from one two-child forced case. EXP-004's total-free figure is separated and supplies no second floor estimate.
+- **R205-3 closed:** EXP-002's CSA/SQA figures are identified as measurements of minimal started tasks and retained only as a PM-B comparator. A TSO user's common-storage cost is explicitly unmeasured; only its ASID use is asserted.
+- **R205-4 closed:** the note and ADR give the observed sequence—8 KiB missing after cycle 1, 60 KiB after cycles 2 and 3, no further cycle-3 decrease—and leave later behaviour and ownership unmeasured. No current claim says the loss grows with each churn or is a per-cycle charge.
+- No unrelated meaning changed. The rework is confined to the ADR, budget note/index, gate/status records and task ledger; the accepted PM-C direction, M3 entry requirements and OSE-208/209 cards are unchanged.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check c76ef15..ed9d135` RC 0; `python -I -m unittest discover -s tests/host -p "test_*.py"` RC 0, 409 tests OK (16 skipped); changed-added-line password-value scan found 0 values. No guest run, lease, authorized execution, merge or push.
