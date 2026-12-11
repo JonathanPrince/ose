@@ -93,11 +93,11 @@ Merged to main after independent review (2026-11-26):
 | OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | BACKLOG (after OSE-203 design) | high, high review and human | — |
 | OSE-205 | M2 architecture ADR, storage budget, gate review | BACKLOG (after OSE-201..204) | high, high review and human (M2 gate) | — |
 | OSE-206 | M2 experiment EXP-008: task key isolation in one address space | MERGED (2026-12-07 as `ab462ad`; review r2 `cdf73b9`; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
-| OSE-207 | Functionality-led utilities proposal (ADR 0014) | IMPLEMENTED (proposal; independent high review and human decision next) | high and human | coordinator |
+| OSE-207 | Functionality-led utilities proposal (ADR 0014) | REVIEW (proposal; independent high review and human decision next) | high and human | coordinator |
 
 ## Decisions needed from the human
 Open for delivery policy:
-- **ADR 0014 / OSE-207:** decide whether to keep the native shell through 0.1 and make small external utilities the primary functionality track as interfaces mature. The proposal retains M-5, M2/M3 and privileged/security review gates; OSE-205 would select the first stream-only tranche after acceptance.
+- **ADR 0014 / OSE-207:** decide whether to keep the native shell through 0.1 and make small external utilities the primary functionality track as interfaces mature. The proposal retains M-5, M2/M3 and privileged/security review gates. It records that the first stream-only utilities are not ready at M2: separate libose terminal-descriptor and production foreground-pipeline cards must pass first. Acceptance explicitly moves production pipeline syntax earlier than OSE-204's M4 timing decision without changing its pipe design.
 
 Resolved for M2 (2026-12-05, human):
 - **OSE-202 A1, A3 approved in advance**, including writing and running the EXP-004 step 5 CSA helper; no second approval needed. Independent review of the helper before it runs still applies.
