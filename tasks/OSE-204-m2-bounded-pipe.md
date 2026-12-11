@@ -42,6 +42,15 @@ Full evaluation at design time (a synchronization algorithm and buffer format be
 - A reader or writer that can hang forever after its peer's ABEND, with no supported fix: stop and report.
 - Two failed reviews: escalate to the human.
 
+## Human decision (phase 1 proposals)
+On 2026-12-11 the human approved the four proposals of the phase 1 design note:
+1. Ring size 4096 bytes.
+2. A shell limit of 4 pipes.
+3. A test-build `_pipe` built-in instead of pipeline syntax (pipeline syntax stays M4).
+4. A reader whose writer ABENDs gets EOF; the ABEND shows only in the writer's wait status.
+
+This does not approve phase 2. Phase 2 still needs the independent review of phase 1 and the human's approval.
+
 ## Handoff
 - **Phase 1 (2026-12-10, coordinator; review request r1).** Range `c76f964..` this commit: documents only.
   - **Design note:** `docs/research/2026-12-10-bounded-pipe-design.md`.

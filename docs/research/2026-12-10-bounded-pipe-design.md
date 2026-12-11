@@ -141,5 +141,5 @@ read(p, buf, n):
 
 ## Not settled here
 - H-P1 (stale-waiter POST) is a hypothesis until its phase 2 test.
-- The ring size (4096) and shell limit (4 pipes) are proposals; OSE-205's storage budget may change them.
+- The ring size (4096), the shell limit (4 pipes), the test-build `_pipe` built-in and EOF for a reader whose writer ABENDed were approved by the human on 2026-12-11 (card, "Human decision"). OSE-205's storage budget may still revisit the first two.
 - Whether the shell itself should ever hold a pipe end for reading or writing (a built-in in a pipeline) is M4.
