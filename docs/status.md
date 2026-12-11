@@ -1190,3 +1190,7 @@ R204-1..4 addressed in the design note:
 - a libose terminator cleans up a child's own pipes, and the residue after a caught ABEND is measured, not claimed.
 
 Review r2 requested.
+
+## OSE-204 phase 1 review r2 — 2026-12-11
+
+Focused high review of `7e2965a..5f19c72` on `review/OSE-204-r2`: **changes requested; phase 2 remains closed, and the second failed phase-1 review is escalated to the human.** R204-2 is closed; the substantive reuse search and child-local residue distinction are sound. R204-5/P1: if cleanup sets the closed flag then ABENDs before completing the wake, reap sees no open end and can still strand the peer; the proposed hook covers only the pre-flag case. R204-6/P2: libc370 `atexit` takes `lock()`/ENQ, contradicting the no-ENQ claim and source rule, and registration failure is unspecified. R204-7/P3: the full reuse records omit exact source URLs required by ADR 0012, although the named upstream technical rejection reasons were independently confirmed. Host 391 OK; repository, range and password-value checks pass. No guest, lease, authorized execution, mutation, merge or push.
