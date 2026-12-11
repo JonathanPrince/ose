@@ -37,7 +37,12 @@
 **   check that the parent is a directory first (ENOTDIR).
 ** - stat: st_uid/st_gid 0 (UFSD keeps names), st_dev 0, one time for all
 **   three; mode as UFSD reports it (files 0644, directories 0755).
-** - descriptors 0-2 are not UFS files: every call on them gives EBADF.
+** - descriptors 0-2 are not UFS files: every call on them gives EBADF,
+**   unless the program was started with pipe ends for them (OSE-204).
+** Pipes (OSE-204, osepfd.c, src/ipc/osepipe.c): read, write, close, isatty,
+** lseek and fstat on a pipe end, and pipe(), never open a UFSD session, so
+** an unauthorized program can use them. lseek gives ESPIPE, isatty 0 with
+** ENOTTY, fstat S_IFIFO and the bytes in the pipe.
 ** Not thread-safe: one task uses the layer at a time.
 */
 #include <errno.h>
@@ -45,6 +50,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <mvs/apf.h>
+#include <mvs/crt.h>
+#include <ext/array.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <dirent.h>
@@ -52,6 +59,7 @@
 #include <ose/fs.h>
 #include "libufs.h"
 #include "osemap.h"
+#include "osepfd.h"
 
 typedef struct {
     UFSFILE *fp;                    /* NULL: slot free */
@@ -77,6 +85,67 @@ static int fail(int e)
 {
     errno = e;
     return -1;
+}
+
+/* ---------------------------------------------------------------- pipes */
+
+/* The descriptor map: word 3 of the R1 list this program was called with
+** (libc370 keeps the words in grt->grtptrs, src/cmds/oseenv.c), or 0. */
+static const void *pipe_map(void)
+{
+    CLIBGRT *grt = __grtget();
+
+    if (!grt || !grt->grtptrs || arraycount(&grt->grtptrs) < 3)
+        return 0;
+    return arrayget(&grt->grtptrs, 3);
+}
+
+static void *pipe_alloc(unsigned long n)
+{
+    return malloc(n);
+}
+
+static void pipe_release(void *p)
+{
+    free(p);
+}
+
+static OPFD_ENV g_penv;
+
+/* Install the MVS hooks once; then fd's pipe kind (osepfd.h), 0 if none. */
+static int pipe_kind(int fd)
+{
+    if (!g_penv.ops) {
+        g_penv.reg = atexit;
+        g_penv.map = pipe_map;
+        g_penv.alloc = pipe_alloc;
+        g_penv.release = pipe_release;
+        g_penv.ops = osp_mvsops();
+        opfd_env(&g_penv);
+    }
+    return opfd_kind(fd);
+}
+
+/* 1 if fd is a UFS file of this layer (pipe() must not take it). */
+static int file_busy(int fd)
+{
+    return g_files[fd - OSE_FD_FIRST].fp != 0 || g_files[fd - OSE_FD_FIRST].broken;
+}
+
+static ssize_t pipe_rc(long r)
+{
+    return r < 0 ? (ssize_t)fail((int)-r) : (ssize_t)r;
+}
+
+int pipe(int fds[2])
+{
+    int e;
+
+    if (!fds)
+        return fail(EINVAL);
+    pipe_kind(-1);                  /* hooks only */
+    e = opfd_pipe(fds, file_busy);
+    return e ? fail(e) : 0;
 }
 
 /* Open the session on first use; 0 or an errno value. */
@@ -235,7 +304,7 @@ int open(const char *path, int flags, ...)
     if (!exists && (e = parent_is_dir(abs)) != 0)
         return fail(e);
     for (i = 0; i < OSE_OPEN_MAX; i++)
-        if (!g_files[i].fp && !g_files[i].broken)
+        if (!g_files[i].fp && !g_files[i].broken && !pipe_kind(OSE_FD_FIRST + i))
             break;
     if (i == OSE_OPEN_MAX)
         return fail(EMFILE);
@@ -251,8 +320,13 @@ int open(const char *path, int flags, ...)
 
 int close(int fd)
 {
-    OFILE *o = ofile(fd);
+    OFILE *o;
 
+    if (pipe_kind(fd)) {
+        int e = opfd_close(fd);
+        return e ? fail(e) : 0;
+    }
+    o = ofile(fd);
     if (!o)
         return fail(EBADF);
     if (o->fp)
@@ -263,9 +337,12 @@ int close(int fd)
 
 ssize_t read(int fd, void *buf, size_t n)
 {
-    OFILE *o = ofile(fd);
+    OFILE *o;
     UINT32 got;
 
+    if (pipe_kind(fd))
+        return pipe_rc(opfd_read(fd, buf, n));
+    o = ofile(fd);
     if (!o || o->write)
         return fail(EBADF);
     if (o->broken)
@@ -299,7 +376,9 @@ int fsync(int fd)
 ** every other call on them. */
 int isatty(int fd)
 {
-    if (!ofile(fd))
+    if (pipe_kind(fd))
+        errno = ENOTTY;
+    else if (!ofile(fd))
         errno = EBADF;
     else
         errno = ENOTTY;
@@ -313,9 +392,12 @@ int creat(const char *path, mode_t mode)
 
 ssize_t write(int fd, const void *buf, size_t n)
 {
-    OFILE *o = ofile(fd);
+    OFILE *o;
     UINT32 got;
 
+    if (pipe_kind(fd))
+        return pipe_rc(opfd_write(fd, buf, n));
+    o = ofile(fd);
     if (!o || !o->write)
         return fail(EBADF);
     if (n == 0)
@@ -348,11 +430,14 @@ static int skip(OFILE *o, long n)
 
 off_t lseek(int fd, off_t offset, int whence)
 {
-    OFILE *o = ofile(fd);
+    OFILE *o;
     UFSDLIST st;
     long size = 0, target;
     int e;
 
+    if (pipe_kind(fd))
+        return fail(ESPIPE);
+    o = ofile(fd);
     if (!o)
         return fail(EBADF);
     if (o->broken)
@@ -422,10 +507,20 @@ int stat(const char *path, struct stat *st)
 
 int fstat(int fd, struct stat *st)
 {
-    OFILE *o = ofile(fd);
+    OFILE *o;
     UFSDLIST l;
     int e;
 
+    if (pipe_kind(fd)) {
+        if (!st)
+            return fail(EINVAL);
+        memset(st, 0, sizeof *st);
+        st->st_mode = S_IFIFO | 0600;
+        st->st_nlink = 1;
+        st->st_size = (off_t)opfd_size(fd);
+        return 0;
+    }
+    o = ofile(fd);
     if (!o)
         return fail(EBADF);
     if (!st)

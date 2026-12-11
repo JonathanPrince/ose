@@ -14,6 +14,8 @@
 #   LDRCT    OSE-203 collision setup: LOADs the foreign CTHREAD, calls OMVST
 #   CTHREAD  OSE-203 foreign thread driver: libc370's driver linked as a
 #            module of its own (test library only)
+#   PIPEW, PIPER  OSE-204 pipe test command (one source, two names),
+#            linked with the OSE file layer and the pipe (src/ipc)
 # OMVS and OMVST include the OSE-102 file layer (src/libose) and libufs
 # from the pinned UFSD source (OSE-104 built-ins). The OSE sources are
 # compiled once more with -Wall alone; any warning fails the build.
@@ -60,15 +62,20 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         # OSE-203: the process prototype (src/process)
         p=src/process
         own="$own $p/prargv.c $p/prenv.c $p/prbind.c $p/prstat.c $p/prtab.c $p/prspawn.c"
-        fs="src/libose/osefs.c src/libose/osemap.c src/libose/osestub.c"
+        # OSE-204: the bounded pipe (src/ipc) and libose pipe descriptors
+        ipc="src/ipc/osepipe.c src/ipc/osepipw.c"
+        own="$own $ipc"
+        fs="src/libose/osefs.c src/libose/osemap.c src/libose/osestub.c src/libose/osepfd.c"
         # warnings: the OSE sources alone, both builds; none allowed
         for f in $own $fs; do
             cc370 -O1 -Wall $inc -c -o /tmp/w.o $f >> $o/wall.log 2>&1
             cc370 -O1 -Wall -DOMVS_TEST_HOOKS $inc -c -o /tmp/w.o $f >> $o/wall.log 2>&1
         done
+        cc370 -O1 -Wall -DOSE_PFD_SEAM $inc -c -o /tmp/w.o src/libose/osepfd.c >> $o/wall.log 2>&1
         for f in tests/guest/omvs/omvsth.c tests/guest/omvs/envt.c src/cmds/oseenv.c src/cmds/oseenvw.c \
-                 tests/guest/process/proct.c tests/guest/process/ldrct.c tests/guest/process/ctfgn.c; do
-            cc370 -O1 -Wall -DOMVS_TEST_HOOKS $inc -I src/cmds -c -o /tmp/w.o $f >> $o/wall.log 2>&1
+                 tests/guest/process/proct.c tests/guest/process/ldrct.c tests/guest/process/ctfgn.c \
+                 tests/guest/ipc/pipet.c; do
+            cc370 -O1 -Wall -DOMVS_TEST_HOOKS -DOSE_PFD_SEAM $inc -I src/cmds -c -o /tmp/w.o $f >> $o/wall.log 2>&1
         done
         cc370 -O1 $inc -o $o/OMVS $own $fs $u/client/libufs.c -flinker-output=iebcopy > $o/omvs.log 2>&1
         cc370 -O1 -DOMVS_TEST_HOOKS $inc -o $o/OMVST $own $fs tests/guest/omvs/omvsth.c $u/client/libufs.c \
@@ -89,18 +96,23 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         done
         cc370 -O1 -I $s -o $o/LDRCT tests/guest/process/ldrct.c $s/omvsexec.c $s/omvsterm.c \
             -flinker-output=iebcopy > $o/ldrct.log 2>&1
+        # OSE-204: the pipe test modules; only they arm the libose close seam
+        for m in PIPEW PIPER; do
+            cc370 -O1 -DOSE_PFD_SEAM $inc -o $o/$m tests/guest/ipc/pipet.c $fs $ipc $s/omvsterm.c $u/client/libufs.c \
+                -flinker-output=iebcopy > $o/pipe-$m.log 2>&1
+        done
         cc370 -O1 -c -o /tmp/ctfgn.o tests/guest/process/ctfgn.c > $o/ctfgn.log 2>&1
         ld370 -o $o/CTHREAD --name CTHREAD --entry CTHREAD -L artifacts/toolchain/cc370/lib -l c \
             /tmp/ctfgn.o -iebcopy --map $o/cthread.map >> $o/ctfgn.log 2>&1
         ld370 --pack $o/OMVS.iebcopy $o/OMVST.iebcopy $o/OSEJSCB.iebcopy $o/HELLO.iebcopy \
             $o/ABENDT.iebcopy $o/ENVT.iebcopy $o/PROCT.iebcopy $o/PROCU.iebcopy $o/LDRCT.iebcopy \
-            $o/CTHREAD.iebcopy -o $o/OSELOAD -xmit > $o/pack.log 2>&1
+            $o/CTHREAD.iebcopy $o/PIPEW.iebcopy $o/PIPER.iebcopy -o $o/OSELOAD -xmit > $o/pack.log 2>&1
         # assembler listing of the terminal adapter, for review of the SVC 93/96 code
         cc370 -O1 -S -o $o/omvsterm.s $s/omvsterm.c
         as370 -a=$o/omvsterm.lst -o $o/omvsterm.o $o/omvsterm.s > $o/as370.log 2>&1
         sha256sum $o/OMVS $o/OMVST $o/OSEJSCB $o/HELLO $o/ABENDT $o/ENVT $o/PROCT $o/PROCU $o/LDRCT \
-            $o/CTHREAD $o/OSELOAD.xmit > $o/sha256.txt
-        for m in OMVS OMVST OSEJSCB HELLO ABENDT ENVT PROCT PROCU LDRCT CTHREAD; do
+            $o/CTHREAD $o/PIPEW $o/PIPER $o/OSELOAD.xmit > $o/sha256.txt
+        for m in OMVS OMVST OSEJSCB HELLO ABENDT ENVT PROCT PROCU LDRCT CTHREAD PIPEW PIPER; do
             file370 -v $o/$m > $o/file370-$m.txt
         done
     ' || { cat "$OUT"/*.log >&2 2>/dev/null; die "build failed (see $OUT/*.log)"; }

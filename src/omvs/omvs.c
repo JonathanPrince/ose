@@ -84,12 +84,24 @@
 **              5 the next forced end ABENDs U3907 where it would DETACH
 **   _spawnlit  OSE-203 R203-9: two spawns with literal envp/cwd arrays
 **   _endall    OSE-203: end (S13E) and reap every child now
+**   _pipe [-b] 'W args' 'R args'  OSE-204 (or double quotes): one pipe; R is spawned with
+**              its read end as fd 0, then W with its write end as fd 1;
+**              both are reaped as each ends (as `wait`), unless -b: then
+**              the shell returns to the prompt and `wait` reaps them
+**   _pipehook S E  OSE-204, one-shot: pr_thread's close of the next
+**              child given end E (r or w) ABENDs U3908 at seam S (1
+**              before the closed flag, 2 after it, before the wake)
+**   _testlock A  OSE-204: testlock() (EXP-004 oracle) on address A, hex
+**   _hp1       OSE-204 H-P1, once, last: a reader waits, the shell ends
+**              it (DETACH), then POSTs its ECB directly and reports
+**              what the POST did
 ** The OMVS build treats `_` lines as unknown commands.
 */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <mvs/link.h>
+#include <mvs/lock.h>
 #include <mvs/recovery.h>
 #include <ose/fs.h>
 #include <ose/fsconst.h>
@@ -97,6 +109,7 @@
 #include "omvs.h"
 #include "../cmds/oseenv.h"
 #include "../process/process.h"
+#include "../ipc/osepipe.h"
 
 #define BANNER1 "OMVS (OSE-101 skeleton) - SINGLE-USER LAB ONLY."
 #define BANNER2 "Not a multi-user or secure system. Type exit to return to TSO."
@@ -127,6 +140,11 @@ static char    *g_envp[SH_ENV_MAX + 1];
 
 static void run_line(const char *line);
 static int  end_children(void);
+static void build_env(void);
+#ifdef OMVS_TEST_HOOKS
+static void run_pipe(const char *arg);
+static void run_hp1(void);
+#endif
 
 static void say(const char *text)
 {
@@ -223,6 +241,12 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
         term_put(msg);
         sprintf(msg, "OMVST PS4 RBSTAB=%02X RBCDE=%06X END", p.last_rbstab & 0xFFU, p.last_rbcde);
         term_put(msg);
+        sprintf(msg, "OMVST PS5 PIPES=%d BYTES=%u PCF=%d MADE=%u FREED=%u", p.pipes, p.pipe_bytes, p.pcf,
+                p.pipes_made, p.pipes_freed);
+        term_put(msg);
+        sprintf(msg, "OMVST PS6 LRW=%u LWW=%u LEFT=%u RPA=%d END", p.last_rwaits, p.last_wwaits, p.last_left,
+                p.reap_post_abends);
+        term_put(msg);
     } else if (strcmp(arg, "_spawnlit") == 0) {
         /* R203-9: explicit envp and cwd through ose_spawn, not the shell's
         ** table; the arrays are changed after the first spawn */
@@ -243,6 +267,18 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
         term_put(msg);
     } else if (strcmp(arg, "_endall") == 0) {
         sayn("OMVST ENDALL %d", end_children(), 0, 0);
+    } else if (strncmp(arg, "_pipe ", 6) == 0) {
+        run_pipe(arg + 6);
+    } else if (strncmp(arg, "_pipehook ", 10) == 0 && arg[11] == ' ') {
+        ose_phook(arg[10] - '0', arg[12] == 'w' ? 2 : 1);
+        sprintf(msg, "OMVST PIPEHOOK %c %c", arg[10], arg[12]);
+        term_put(msg);
+    } else if (strncmp(arg, "_testlock ", 10) == 0) {
+        unsigned a = (unsigned)strtoul(arg + 10, 0, 16);
+        sprintf(msg, "OMVST TESTLOCK %08X RC=%d", a, testlock((void *)a, LOCK_EXC));
+        term_put(msg);
+    } else if (strcmp(arg, "_hp1") == 0) {
+        run_hp1();
     } else if (strncmp(arg, "_childhook ", 11) == 0) {
         ose_test_hook(arg[11] - '0');
         sayn("OMVST CHILDHOOK %d", arg[11] - '0', 0, 0);
@@ -472,6 +508,12 @@ static void report_end(int pid, const PR_EXIT *e)
         g_status = e->rc & 0xFF;
     }
     say(msg);
+#ifdef OMVS_TEST_HOOKS
+    if (e->pclose != -1) {              /* OSE-204: pr_thread's close of the pipe ends */
+        sprintf(msg, "OMVST PCLOSE %d PCL=%d PCC=%06X", pid, e->pclose, e->pclose_code & 0xFFFFFFU);
+        say(msg);
+    }
+#endif
     if (auth_jscb())                    /* after every reap (design §2) */
         proc_fatal("omvs: SECURITY: JSCBAUTH was set when the process ended.");
 }
@@ -524,6 +566,20 @@ static void run_wait(char *args)
     g_after_wait = 1;
 }
 
+/* The shell's variables as a child's envp (g_envp). */
+static void build_env(void)
+{
+    const char *name, *value;
+    int i, n = sh_env_count();
+
+    for (i = 0; i < n && i < SH_ENV_MAX; i++) {
+        name = sh_env_entry(i, &value);
+        sprintf(g_envtext[i], "%s=%s", name, value);
+        g_envp[i] = g_envtext[i];
+    }
+    g_envp[i] = 0;
+}
+
 /* `cmd args &`: start a registered module as a process (OSE-203). The
 ** words are split as for a built-in; the environment is the shell's
 ** variables and PWD its working directory (ose_spawn's envp and cwd). */
@@ -531,8 +587,7 @@ static void run_background(const char *line)
 {
     char buf[OMVS_LINE_MAX + 1], msg[OMVS_LINE_MAX + 120], cwd[OSE_PATH_MAX + 1];
     char *argv[PR_ARGS_MAX + 3];
-    const char *name, *value;
-    int argc, i, n, pid, rc;
+    int argc, pid, rc;
 
     strncpy(buf, line, OMVS_LINE_MAX);
     buf[OMVS_LINE_MAX] = '\0';
@@ -551,13 +606,7 @@ static void run_background(const char *line)
     }
     if (auth_end())                     /* never start a child authorized */
         fatal_end(1, attn_off());
-    n = sh_env_count();
-    for (i = 0; i < n && i < SH_ENV_MAX; i++) {
-        name = sh_env_entry(i, &value);
-        sprintf(g_envtext[i], "%s=%s", name, value);
-        g_envp[i] = g_envtext[i];
-    }
-    g_envp[i] = 0;
+    build_env();
     rc = ose_spawn(&pid, argv[0], argv, g_envp, getcwd(cwd, sizeof cwd), 0);
     if (rc) {
         sprintf(msg, "omvs: %.200s: not started: %s", argv[0], ose_why_spawn());
@@ -569,6 +618,152 @@ static void run_background(const char *line)
     sayn("[%d]", pid, 0, 0);
     g_status = 0;
 }
+
+#ifdef OMVS_TEST_HOOKS
+/* OSE-204 test built-ins. Copy the next "..." or '...' of *pp into out
+** (the guest driver types single quotes: s3270 String() takes a double
+** quote as its own delimiter); 0 or -1. */
+static int quoted(const char **pp, char *out, unsigned size)
+{
+    const char *p = *pp, *e;
+
+    while (*p == ' ')
+        p++;
+    if (*p != '"' && *p != '\'')
+        return -1;
+    e = strchr(p + 1, *p);
+    if (!e || (unsigned)(e - p - 1) >= size)
+        return -1;
+    memcpy(out, p + 1, (unsigned)(e - p - 1));
+    out[e - p - 1] = '\0';
+    *pp = e + 1;
+    return 0;
+}
+
+/* Spawn the command in line with fds {fd0, fd1, 2}; 0 or an errno value. */
+static int spawn_end(char *line, int fd0, int fd1, int *pid)
+{
+    char *argv[PR_ARGS_MAX + 3], cwd[OSE_PATH_MAX + 1], msg[OMVS_LINE_MAX + 120];
+    int fds[3], argc, rc;
+
+    argc = sh_split(line, argv, PR_ARGS_MAX + 2);
+    if (argc <= 0) {
+        say("omvs: _pipe: a command is empty or its quotes are not closed");
+        return EINVAL;
+    }
+    fds[0] = fd0;
+    fds[1] = fd1;
+    fds[2] = 2;
+    rc = ose_spawn(pid, argv[0], argv, g_envp, getcwd(cwd, sizeof cwd), fds);
+    if (rc) {
+        sprintf(msg, "omvs: %.100s: not started: %s", argv[0], ose_why_spawn());
+        say(msg);
+    }
+    return rc;
+}
+
+/* _pipe [-b] "W args" "R args" (design §5): R first, so that a refused R
+** leaves no writer; a refused W closes the write end, and R sees EOF. */
+static void run_pipe(const char *arg)
+{
+    char w[OMVS_LINE_MAX + 1], r[OMVS_LINE_MAX + 1], msg[160];
+    int bg = 0, rd, wr, pr = 0, pw = 0, rc, got, st, left;
+    PR_EXIT e;
+    PR_PSTAT p;
+
+    while (*arg == ' ')
+        arg++;
+    if (strncmp(arg, "-b ", 3) == 0) {
+        bg = 1;
+        arg += 3;
+    }
+    if (quoted(&arg, w, sizeof w) || quoted(&arg, r, sizeof r)) {
+        say("omvs: usage: _pipe [-b] \"W args\" \"R args\"");
+        g_status = 2;
+        return;
+    }
+    if (auth_end())                     /* never start a child authorized */
+        fatal_end(1, attn_off());
+    build_env();
+    rc = ose_pipnew(&rd, &wr);
+    if (rc) {
+        sayn("OMVST PIPE NEW RC=%d", rc, 0, 0);
+        g_status = 1;
+        return;
+    }
+    if (spawn_end(r, rd, 1, &pr) != 0) {
+        ose_pipcls(rd);
+        ose_pipcls(wr);
+        g_status = 126;
+        return;
+    }
+    if (spawn_end(w, 0, wr, &pw) != 0) {
+        ose_pipcls(wr);
+        pw = 0;
+    }
+    sayn("OMVST PIPE W=%d R=%d", pw, pr, 0);
+    g_last_bg = pr;
+    g_status = 0;
+    if (bg)
+        return;
+    left = pw ? 2 : 1;
+    while (left > 0) {                  /* reap each as it ends (design §4) */
+        got = ose_waitpid(-1, &st, 0, &e);
+        if (got <= 0)
+            break;
+        report_end(got, &e);
+        if (got == pr || got == pw)
+            left--;
+    }
+    ose_proc_status(&p);
+    sprintf(msg, "OMVST PIPE DONE RW=%u WW=%u LEFT=%u LIVE=%d", p.last_rwaits, p.last_wwaits,
+            p.last_left, p.pipes);
+    say(msg);
+    g_after_wait = 1;
+}
+
+static int do_post(void *ecb)
+{
+    __asm__("POST\t(%0),0" : : "r"(ecb) : "0", "1", "14", "15", "memory");
+    return 0;
+}
+
+/* H-P1 (design §4 "Stale waiter"): what a POST does to the ECB of a task
+** DETACHed while it waited. The shell keeps the write end, so the object
+** outlives the reader's reap; the POST bypasses osp_peer's FORCED check on
+** purpose and runs under try(). */
+static void run_hp1(void)
+{
+    char line[] = "piper r", msg[120];
+    int rd, wr, pr = 0, i, n, code;
+    OSE_PIPE *p;
+
+    if (ose_pipnew(&rd, &wr) != 0) {
+        say("OMVST HP1 NOPIPE");
+        return;
+    }
+    if (auth_end())
+        fatal_end(1, attn_off());
+    build_env();
+    if (spawn_end(line, rd, 1, &pr) != 0) {
+        ose_pipcls(rd);
+        ose_pipcls(wr);
+        return;
+    }
+    p = (OSE_PIPE *)ose_pipobj(wr);
+    for (i = 0; i < 30 && !(p->recb & OSP_ECB_WAIT); i++)
+        sleep(1);
+    sprintf(msg, "OMVST HP1 WAITING PID=%d RECB=%08X RW=%u", pr, p->recb, p->rwaits);
+    say(msg);
+    n = end_children();
+    sprintf(msg, "OMVST HP1 ENDED %d RECB=%08X FLAGS=%X", n, p->recb, p->flags);
+    say(msg);
+    code = try(do_post, (void *)&p->recb);
+    sprintf(msg, "OMVST HP1 POST TRY=%06X RECB=%08X", (unsigned)code & 0xFFFFFFU, p->recb);
+    say(msg);
+    sayn("OMVST HP1 CLOSE RC=%d LIVE=%d", ose_pipcls(wr), ose_children(), 0);
+}
+#endif
 
 /* 1 if the line ends with a lone `&` (removed from line). */
 static int strip_amp(char *line)

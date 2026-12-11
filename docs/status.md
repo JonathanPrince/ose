@@ -90,8 +90,8 @@ Merged to main after independent review (2026-11-26):
 | OSE-201 | M2 experiments without authorized code: EXP-001, 003, 005, 006 | MERGED (2026-12-07 as `30abf48`; review r4 `e6fe6f4`; rework r3 for review r3; run `20261205T135938Z-332`; EXP-001 invalid by its storage rule) | standard → high, high independent review | coordinator |
 | OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | MERGED (2026-12-07 as `d268027`; review r9 `b7a0c53`; EXP-002 invalid by its rule, EXP-004 pass as calibrated, step 5 CSA finding; findings note `docs/research/2026-12-07-m2-experiments-start-and-recovery.md`) | high, high review and human | coordinator |
 | OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | MERGED (2026-12-10 as `32a21a6`; phase 1 and phase 2 VERIFIED (r4, r7); guest run 20261210T105213Z-488 34/34; accepted limit: a child ABEND outside try() ends the shell; deferred: H-I1, SA03, H-R1, H-A1) | high, high review and human | coordinator |
-| OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | REVIEW (on `task/OSE-204-m2-bounded-pipe`: phase 1 VERIFIED r4; phase 2 `aa60069`, guest run `20261211T125421Z-1940` passed; review r5 requested) | high, high review and human | coordinator |
-| OSE-205 | M2 architecture ADR, storage budget, gate review; proposes the ADR 0014 enabling cards | BACKLOG (after OSE-201..204) | high, high review and human (M2 gate) | — |
+| OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | MERGED (2026-12-11; phase 1 VERIFIED r4, phase 2 VERIFIED r6; R204-10..12 closed; guest run `20261211T152912Z-1141`, M1 `20261211T154333Z-802` and OSE-203 `20261211T155416Z-1019` pass) | high, high review and human | coordinator |
+| OSE-205 | M2 architecture ADR, storage budget, gate review; proposes the ADR 0014 enabling cards | BACKLOG (OSE-201..204 merged; ready to claim when released) | high, high review and human (M2 gate) | — |
 | OSE-206 | M2 experiment EXP-008: task key isolation in one address space | MERGED (2026-12-07 as `ab462ad`; review r2 `cdf73b9`; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
 | OSE-207 | Functionality-led utilities proposal (ADR 0014) | MERGED (2026-12-11 as `8284359`; ADR 0014 Accepted by the human, no separate independent review) | high and human | coordinator |
 
@@ -140,7 +140,7 @@ Resolved 2026-11-26:
 2. OSE-203 phase 2 (2026-12-09): the human approved phase 2, ADR 0013 (Accepted) and the authorization rule after review r4 VERIFIED phase 1. Next: `src/process/`, host tests, then guest tests under a lease; the H-C3 collision gate with the H-C5 oracle decides whether spawn opens.
    OSE-203 phase 2 merged 2026-12-10 as `32a21a6` after review r7 VERIFIED.
 3. Next: OSE-204 (bounded pipe), then OSE-205 (ADR, storage budget, M2 gate).
-   OSE-204 phase 2 committed 2026-12-11 (`aa60069`); guest, M1 and OSE-203 suites pass; review r5 requested.
+   OSE-204 merged 2026-12-11 after phase 2 review r6 VERIFIED (R204-10..12 closed). Next: OSE-205.
 4. ADR 0014 accepted 2026-12-11 (OSE-207). After OSE-205, the planned order is: the libose terminal-descriptor card and the production foreground-pipeline card (each its own review), then the first stream-only utility cards under ADR 0012; path-aware utilities wait for M-5 and the unauthorized libose/UFSD client path. The human releases each card to READY.
 4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
 
@@ -1171,3 +1171,63 @@ Review r7 requested.
 
 Focused high review of `b378b94..57e78c7` on `review/OSE-203-r7`: **VERIFIED; R203-17 is closed and phase 2 has independent high review.** Hook 5 now ABENDs U3907 after the slot is marked forced and before DETACH, with no invented return code. Saved run `20261210T105213Z-488` shows outer recovery, the still-recorded child, refusal to reissue DETACH, fatal end before `fs_close`, clear JSCBAUTH and 34/34 required checks with clean shutdown. Focused process 8 OK; full host 391 OK/16 skipped; repository, range and password-value checks pass. No guest rerun, lease, authorized execution, mutation, merge or push. Human merge/release ownership and the accepted/deferred limits remain unchanged.
 - Board (coordinator, 2026-12-10): OSE-203 phase 2 merged to main as `32a21a6` on the human's instruction; main pushed. OSE-204 next.
+
+## OSE-204 phase 1 — 2026-12-10
+
+Design note `docs/research/2026-12-10-bounded-pipe-design.md` on `task/OSE-204-m2-bounded-pipe`:
+- one CS/WAIT/POST ring per pipe in the address space;
+- EOF, backpressure and EPIPE semantics;
+- the cleanup of a child's ends by `pr_thread` after `try()`, or by the shell after DETACH RC 0;
+- a descriptor map as the third parameter-list word;
+- `pipe()` in libose.
+
+No authorized code and no ENQ. One hypothesis (H-P1, POST of a DETACHed waiter's ECB) is avoided by design and measured in phase 2. Review r1 requested.
+
+## OSE-204 phase 1 review r1 — 2026-12-11
+
+Independent high review of `c76f964..84bf0e5` on `review/OSE-204-r1`: **changes requested; phase 2 remains closed.** R204-1/P1: an ABEND caught by the proposed second cleanup `try()` has no recorded failure or ordinary-reap fallback, so the peer can remain in WAIT instead of receiving EOF/EPIPE. R204-2/P2: the listed fields form a 40-byte header and 4136-byte object, not 48/4144. R204-3/P2: the mandatory ADR-0012 full public-candidate evaluation and register rows are absent. R204-4/P2: child-local `pipe()` objects are not reachable by `pr_thread`, so unclosed ends lack a process-termination cleanup contract and the abnormal-residue claim is too strong. WAIT/POST, CS and the three-word parameter-list basis otherwise match the pins. Host 391 OK; repository, range and password-value checks pass. No guest, lease, authorized execution, mutation, merge or push.
+
+## OSE-204 phase 1 rework r1 — 2026-12-11
+
+R204-1..4 addressed in the design note:
+- the reap closes any inherited end still open after a failed `pr_thread` cleanup, with a fault-injection test;
+- the header is 48 bytes and the object 4144, pinned by tests;
+- the full ADR 0012 evaluation is done, with register rows;
+- a libose terminator cleans up a child's own pipes, and the residue after a caught ABEND is measured, not claimed.
+
+Review r2 requested.
+
+## OSE-204 phase 1 review r2 — 2026-12-11
+
+Focused high review of `7e2965a..5f19c72` on `review/OSE-204-r2`: **changes requested; phase 2 remains closed, and the second failed phase-1 review is escalated to the human.** R204-2 is closed; the substantive reuse search and child-local residue distinction are sound. R204-5/P1: if cleanup sets the closed flag then ABENDs before completing the wake, reap sees no open end and can still strand the peer; the proposed hook covers only the pre-flag case. R204-6/P2: libc370 `atexit` takes `lock()`/ENQ, contradicting the no-ENQ claim and source rule, and registration failure is unspecified. R204-7/P3: the full reuse records omit exact source URLs required by ADR 0012, although the named upstream technical rejection reasons were independently confirmed. Host 391 OK; repository, range and password-value checks pass. No guest, lease, authorized execution, mutation, merge or push.
+
+## OSE-204 phase 1 rework r2 — 2026-12-11
+
+Review r2 escalated (the second failed phase-1 review); the human chose rework. R204-5..7 addressed in the design note:
+- the reap re-wakes the peer after a failed cleanup, even for an end already marked closed;
+- libc370 `atexit`'s transient ENQ is stated and checked by the EXP-004 oracle, and a failed registration fails `pipe()` cleanly;
+- exact candidate URLs are recorded.
+
+Review r3 requested.
+
+## OSE-204 phase 1 review r3 — 2026-12-11
+
+Focused high review of `26c553a..7127fe2` on `review/OSE-204-r3`: **changes requested; phase 2 remains closed.** R204-5 is closed: the failed-cleanup reap now wakes an already-closed end and the proposed tests cover both pre-flag and post-flag seams in both directions. R204-6's transient-ENQ and registration-failure design is supported by pinned libc370, but R204-9/P3 corrects its count from one pair per child to one pair per registration attempt because failures retry. R204-8/P3: several purported exact URLs still contain ellipses (including the mvslovers second page and additional PortAudio/Concurrency Kit files), so R204-7 and ADR 0012 item 3 remain open. Host 391 OK/16 skipped; repository, range and password-value checks pass. No guest, lease, authorized execution, mutation, merge or push.
+
+## OSE-204 phase 1 rework r3 — 2026-12-11
+
+Documents only; no tests run. R204-8: every cited source URL is spelled out in full (second mvslovers page, PortAudio, Concurrency Kit files). R204-9: the ENQ count is one ENQ/DEQ pair per `atexit` registration attempt, normally one per child; the oracle is unchanged.
+
+Review r4 requested.
+
+## OSE-204 phase 1 review r4 — 2026-12-11
+
+Focused high review of `35f4c08..2dbeadd` on `review/OSE-204-r4`: **VERIFIED.** R204-8 is closed: every cited source now has a complete, resolving URL and retains the not-pinned/desk-rejected qualification. R204-9 is closed: the ENQ count is consistently per `atexit` registration attempt and matches pinned libc370 plus the specified retry. No other meaning changed; only the five expected documents changed. Host 391 OK/16 skipped; repository, range and password-value checks pass. Phase 1 now has independent high review. Under the user's explicit instruction that phase 2 opens when r4 passes and the reviewer approves it, the reviewer approves phase 2 to proceed; human merge/release ownership and all lease/card limits remain. No guest, lease, authorized execution, mutation, merge or push.
+
+## OSE-204 phase 2 review r5 — 2026-12-11
+
+Independent high review of `e934af2..aa60069` on `review/OSE-204-r5`: **changes requested; phase 2 is not verified.** R204-10/P1: an inherited end explicitly closed by a child can ABEND after setting its closed flag and before waking its peer; process cleanup then records success and reap omits the fallback wake, so the peer can remain in WAIT. R204-11/P2: the return/exit local-pipe storage criteria check only FREEK despite claiming and recording TOTALK. R204-12/P2: the H-P1 criterion requires only a POST line, not S202 and continued shell operation. Saved run `20261211T125421Z-1940` does contain the claimed successful storage and H-P1 observations. Host 404 OK/16 skipped; repository, range and changed-added-line password-value checks pass. No guest rerun, lease, authorized execution, merge or push.
+
+## OSE-204 phase 2 review r6 — 2026-12-11
+
+Focused high review of `252de50..929431a` on `review/OSE-204-r6`: **VERIFIED.** R204-10 is closed: completed-close bits, live-peer validation and a `try()`-wrapped fallback POST cover the interrupted explicit-close seam without posting a known ended peer; symmetric saved guest seams reach exact-prefix EOF and `EPIPE`, with `PCL=1`, live pipes 0 and `RPA=0`. R204-11 is closed: both FREEK and TOTALK are enforced. R204-12 is closed: the H-P1 oracle requires the wait bit, matching ECB, RCLOSED|FORCED, S202, completed close and a live shell. Saved IPC run `20261211T152912Z-1141`, M1 run `20261211T154333Z-802` and process run `20261211T155416Z-1019` support the handoff and share the new build hashes. Host 409 OK/16 skipped; repository, range and changed-added-line password-value checks pass. No guest rerun, lease, authorized execution, merge or push.

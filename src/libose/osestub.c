@@ -5,7 +5,7 @@
 ** each call below exists, links, and fails with -1 (NULL for fdopen) and
 ** errno ENOSYS, instead of failing to compile or link. UFSD 1.5.2 has no
 ** rename, link, chmod, chown, utime, truncate or access (OSE-005 U-8); the
-** layer has no descriptor sharing (dup), no pipes, and no bridge between
+** layer has no descriptor sharing (dup) and no bridge between
 ** libc370 FILE streams and its descriptors (fdopen, fileno).
 **
 ** umask is not a stub: POSIX defines no error for it. It keeps the mask and
@@ -29,7 +29,6 @@ static int nosys(void)
 
 int dup(int fd) { (void)fd; return nosys(); }
 int dup2(int fd, int fd2) { (void)fd; (void)fd2; return nosys(); }
-int pipe(int fds[2]) { (void)fds; return nosys(); }
 int ftruncate(int fd, off_t len) { (void)fd; (void)len; return nosys(); }
 int access(const char *path, int mode) { (void)path; (void)mode; return nosys(); }
 int chown(const char *path, uid_t uid, gid_t gid) { (void)path; (void)uid; (void)gid; return nosys(); }

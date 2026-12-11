@@ -22,6 +22,8 @@ int pr_status(unsigned ecb, const PR_REQ *r, PR_EXIT *e)
     e->comp = 0;
     e->ecb = ecb;
     e->from_ecb = 0;
+    e->pclose = -1;                     /* set by the MVS part (OSE-204) */
+    e->pclose_code = 0;
     if (!(ecb & PR_ECB_POSTED))
         return -1;
     if (code != 0 || !r->done) {

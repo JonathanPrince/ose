@@ -22,6 +22,15 @@
 ** ose_end_all() DETACHes live children without STAE=YES (S13E, EXP-004
 ** end 4) and reaps every child.
 **
+** Pipes (OSE-204, docs/research/2026-12-10-bounded-pipe-design.md §4-§5):
+** ose_spawn takes pipe-end handles in fds[0]/fds[1] and passes them in a
+** descriptor map, word 3 of the R1 list. pr_thread closes the inherited
+** ends after the module, inside a second try(), and records the result
+** (pclose); the reap closes any end still open and, when pclose is not 1,
+** wakes every peer even of an end already closed (R204-1, R204-5).
+** ose_end_all sets FORCED on every pipe before its first DETACH, and marks
+** a DETACHed child's ends closed without waking anyone (H-P1).
+**
 ** Children run unauthorized and have no file access (design §5). The shell
 ** (omvs.c) opens no SVC 244 window while ose_children() > 0 (design §2).
 */
@@ -34,6 +43,7 @@
 #include <mvs/thread.h>
 #include "../omvs/omvs.h"
 #include "../cmds/oseenv.h"
+#include "../ipc/osepipe.h"
 #include "process.h"
 
 #define A24(x) ((unsigned)(x) & 0x00FFFFFFU)
@@ -46,7 +56,7 @@ typedef struct {
 
 typedef struct {
     PR_PARMAREA  parm;
-    unsigned     plist[2];
+    unsigned     plist[3];
     PR_REQ       req;
     CTHDTASK    *task;
     EXTRES       ext;
@@ -55,6 +65,11 @@ typedef struct {
     unsigned     rbcde;
     int          forced;                /* ose_end_all reached its DETACH  */
     int          detach_rc;
+    int          pipes;                 /* OSE-204: the map has a pipe end */
+    int          pclose;                /* 1 closed, 0 ABENDed, -1 not reached */
+    unsigned     pclose_code;           /* try()'s code when pclose is 0   */
+    int          phook;                 /* test build: U3908 seam, or 0    */
+    OSE_FDMAP    fdmap;                 /* word 3 (OSE-204, design §5)     */
     unsigned char env[OSE_ENVBLK_MAX];
 } PR_MVS;
 
@@ -70,17 +85,32 @@ static int      g_detach_rc = -1;       /* ose_end_all's last DETACH RC    */
 static unsigned g_last_rbcde, g_last_rbstab, g_last_drv; /* last child's  */
 static unsigned g_last_comp;
 static unsigned char g_scratch[OSE_ENVBLK_MAX];
+static SPT_TAB  g_pipes;                /* OSE-204: the shell's pipes      */
+static int      g_pcf;                  /* failed pipe cleanups (pclose 0) */
+static int      g_rpab;                 /* reap POSTs that ABENDed (caught) */
 
 extern int cthread_driver(void) asm("CTHREAD");    /* V(CTHREAD) */
 
 #ifdef OMVS_TEST_HOOKS
 static int g_hook;                      /* one-shot, see ose_test_hook    */
+static int g_phook_seam, g_phook_end;   /* one-shot, see ose_phook         */
 #endif
+
+static void *pipe_alloc(unsigned long n)
+{
+    return calloc(1, n);              /* the shell's subpool 0, as the slots */
+}
+
+static void pipe_release(void *p)
+{
+    free(p);
+}
 
 static void init(void)
 {
     if (!g_init) {
         prt_init(&g_tab);
+        spt_init(&g_pipes, pipe_alloc, pipe_release);
         g_init = 1;
     }
 }
@@ -205,6 +235,37 @@ static int do_call(PR_REQ *r)
     return 0;
 }
 
+/* OSE-204: close every inherited pipe end (design §4), on the child's task
+** after the module, so the peer wakes before the task ends. An end the
+** module closed completely has its DONE bit and wakes nobody; an end it
+** closed only up to the flag (an ABEND in close, R204-10) or not at all is
+** completed here: osp_finish wakes the peer and sets DONE. Test build:
+** U3908 at seam 1 (before the flag) or seam 2 (after the flag, before the
+** wake). */
+static int do_pclose(PR_MVS *m)
+{
+    const OSP_OPS *o = osp_mvsops();
+    int fd, end, set;
+
+    for (fd = 0; fd < OSE_FDM_COUNT; fd++) {
+        if (m->fdmap.ent[fd].kind == OSE_FDK_TERM)
+            continue;
+        end = m->fdmap.ent[fd].kind == OSE_FDK_PIPEW ? OSP_WRITE : OSP_READ;
+#ifdef OMVS_TEST_HOOKS
+        if (m->phook == 1)
+            __asm__("ABEND\t3908" : : : "0", "1", "14", "15", "memory");
+#endif
+        set = osp_setf(m->fdmap.ent[fd].pipe, end == OSP_WRITE ? OSP_WCLOSED : OSP_RCLOSED, o);
+#ifdef OMVS_TEST_HOOKS
+        if (set && m->phook == 2)
+            __asm__("ABEND\t3908" : : : "0", "1", "14", "15", "memory");
+#endif
+        (void)set;
+        osp_finish(m->fdmap.ent[fd].pipe, end, o);  /* a no-op when DONE */
+    }
+    return 0;
+}
+
 static int pr_thread(void *arg1, void *arg2)
 {
     PR_MVS *m = (PR_MVS *)arg1;
@@ -245,6 +306,12 @@ static int pr_thread(void *arg1, void *arg2)
 #endif
     m->req.try_rc = try(do_call, &m->req);
     m->req.done = 1;
+    if (m->pipes) {                     /* OSE-204: a second try() (design §4) */
+        int code = try(do_pclose, m);
+
+        m->pclose_code = (unsigned)code;
+        m->pclose = code == 0;
+    }
     return 0;
 }
 
@@ -290,14 +357,28 @@ int ose_spawn(int *pid, const char *path, char *const argv[], char *const envp[]
     void *dcb, *epa;
     PR_MVS *m;
     PR_BINDOPS ops;
-    int rc, envlen, i, why, err;
+    OSE_PIPE *pp[2] = {0, 0};
+    int rc, envlen, i, why, err, k, end;
 
     init();
     *pid = 0;
     g_why[0] = '\0';
-    /* 1. inputs: no side effect */
-    if (fds && (fds[0] != 0 || fds[1] != 1 || fds[2] != 2))
-        return refuse(ENOTSUP, "descriptors other than the terminal");
+    /* 1. inputs: no side effect. fds[0] the terminal or a read end the
+    ** shell holds, fds[1] the terminal or a write end (OSE-204) */
+    if (fds) {
+        if (fds[2] != 2)
+            return refuse(ENOTSUP, "descriptors other than the terminal");
+        for (k = 0; k < 2; k++) {
+            if (fds[k] == k)
+                continue;
+            if (fds[k] < OSP_HBASE)
+                return refuse(ENOTSUP, "descriptors other than the terminal or a pipe");
+            if (!spt_held(&g_pipes, fds[k], &pp[k], &end))
+                return refuse(EBADF, "a pipe end the shell no longer holds");
+            if (end != (k == 0 ? OSP_READ : OSP_WRITE))
+                return refuse(ENOTSUP, "fd 0 must be a read end and fd 1 a write end");
+        }
+    }
     rc = pr_argv_parm(argv, text, &len);
     if (rc)
         return refuse(rc, rc == E2BIG ? "more than 49 words or 100 characters" : "a word contains a double quote");
@@ -359,6 +440,24 @@ int ose_spawn(int *pid, const char *path, char *const argv[], char *const envp[]
     memcpy(m->env, g_scratch, (unsigned)envlen);
     m->plist[0] = (unsigned)&m->parm;
     m->plist[1] = (unsigned)m->env | 0x80000000U;
+    m->pclose = -1;
+    osp_mapinit(&m->fdmap);             /* written once, before the ATTACH */
+    for (k = 0; k < 2; k++)
+        if (pp[k]) {
+            m->fdmap.ent[k].kind = k == 0 ? OSE_FDK_PIPER : OSE_FDK_PIPEW;
+            m->fdmap.ent[k].pipe = pp[k];
+            m->pipes = 1;
+        }
+    if (m->pipes) {                     /* word 3: A(map)+X'80' (design §5) */
+        m->plist[1] = (unsigned)m->env;
+        m->plist[2] = (unsigned)&m->fdmap | 0x80000000U;
+    }
+#ifdef OMVS_TEST_HOOKS
+    if (g_phook_seam && pp[g_phook_end == OSP_WRITE]) {
+        m->phook = g_phook_seam;
+        g_phook_seam = 0;
+    }
+#endif
     m->req.epa = epa;
     m->req.plist = m->plist;
     m->req.rc = -1;
@@ -378,7 +477,27 @@ int ose_spawn(int *pid, const char *path, char *const argv[], char *const envp[]
     }
     prt_set(&g_tab, i, PR_RUNNING);
     *pid = g_last_pid = g_tab.slot[i].pid;
+    for (k = 0; k < 2; k++)             /* consumed: the child holds them now */
+        if (pp[k]) {
+            spt_give(&g_pipes, fds[k], i);
+            if (k == 0)
+                pp[k]->rpid = *pid;
+            else
+                pp[k]->wpid = *pid;
+        }
     return 0;
+}
+
+int ose_pipnew(int *rd, int *wr)
+{
+    init();
+    return spt_new(&g_pipes, rd, wr);
+}
+
+int ose_pipcls(int h)
+{
+    init();
+    return spt_drop(&g_pipes, h, osp_mvsops());
 }
 
 /* ---- wait and reap */
@@ -397,6 +516,8 @@ static void poll_ended(void)
         if (!(m->task->termecb & PR_ECB_POSTED))
             continue;
         s->status = pr_status(m->task->termecb, &m->req, &s->end);
+        s->end.pclose = m->pipes ? m->pclose : -1;
+        s->end.pclose_code = m->pclose_code;
         if (s->end.how == PR_END_ABEND)
             g_abnormal++;
         g_last_comp = s->end.comp;
@@ -407,6 +528,45 @@ static void poll_ended(void)
     }
 }
 
+/* The reap's wake (R204-10): only toward a child whose task has not
+** ended (spt_reap), and the POST itself inside try(), so that an ECB that
+** went stale in between (H-P1: ABEND S202) cannot end the shell. */
+static int reap_alive(int j)
+{
+    PR_MVS *m;
+
+    if (j < 0 || j >= PR_SLOTS || g_tab.slot[j].state != PR_RUNNING)
+        return 0;
+    m = (PR_MVS *)g_tab.slot[j].mvs;
+    return m != 0 && m->task != 0 && !(m->task->termecb & PR_ECB_POSTED);
+}
+
+static int reap_post1(unsigned *ecb)
+{
+    const OSP_OPS *o = osp_mvsops();
+
+    o->post(ecb, o->ctx);
+    return 0;
+}
+
+static void reap_post(unsigned *ecb, void *ctx)
+{
+    (void)ctx;
+    if (try(reap_post1, ecb) != 0)
+        g_rpab++;
+}
+
+static const OSP_OPS *reap_ops(void)
+{
+    static OSP_OPS ops;
+
+    if (!ops.cas) {
+        ops = *osp_mvsops();
+        ops.post = reap_post;
+    }
+    return &ops;
+}
+
 static void reap(int i)
 {
     PR_SLOT *s = &g_tab.slot[i];
@@ -414,6 +574,11 @@ static void reap(int i)
 
     if (!m->forced || m->detach_rc != 0)   /* not DETACHed by ose_end_all */
         m->detach_rc = cthread_detach(m->task);
+    if (m->pipes) {                     /* OSE-204: the reap fallback (design §4) */
+        if (m->pclose == 0 && !m->forced)
+            g_pcf++;
+        spt_reap(&g_pipes, i, m->pclose == 1, reap_alive, reap_ops());
+    }
     cthread_delete(&m->task);
     ext_unload(s->module, &m->ext);
     free(m);
@@ -497,6 +662,8 @@ int ose_end_all(void)
 
     init();
     poll_ended();
+    if (prt_count(&g_tab, PR_RUNNING) > 0)
+        spt_force(&g_pipes, osp_mvsops());  /* OSE-204: nobody posts from here on */
     for (i = 0; i < PR_SLOTS; i++) {
         if (g_tab.slot[i].state != PR_RUNNING)
             continue;
@@ -525,6 +692,7 @@ int ose_end_all(void)
             continue;
         }
         m->task->tcb = 0;               /* gone: cthread_detach must not repeat it */
+        spt_detached(&g_pipes, i, osp_mvsops());   /* closed, no wake (FORCED) */
         if (!(m->task->termecb & PR_ECB_POSTED))
             m->task->termecb = PR_ECB_POSTED | 0x13E000U;   /* not posted: record S13E */
         n++;
@@ -563,6 +731,15 @@ void ose_proc_status(PR_PSTAT *p)
     p->last_rbcde = g_last_rbcde;
     p->last_rbstab = g_last_rbstab;
     p->last_comp = g_last_comp;
+    p->pipes = spt_live(&g_pipes);
+    p->pipe_bytes = spt_bytes(&g_pipes, osp_mvsops());
+    p->pcf = g_pcf;
+    p->pipes_made = g_pipes.made;
+    p->pipes_freed = g_pipes.freed;
+    p->last_rwaits = g_pipes.last_rwaits;
+    p->last_wwaits = g_pipes.last_wwaits;
+    p->last_left = g_pipes.last_bytes;
+    p->reap_post_abends = g_rpab;
 }
 
 #ifdef OMVS_TEST_HOOKS
@@ -574,5 +751,19 @@ void ose_proc_status(PR_PSTAT *p)
 void ose_test_hook(int n)
 {
     g_hook = n;
+}
+
+void ose_phook(int seam, int end)
+{
+    g_phook_seam = seam;
+    g_phook_end = end;
+}
+
+void *ose_pipobj(int h)
+{
+    OSE_PIPE *p = 0;
+
+    init();
+    return spt_held(&g_pipes, h, &p, 0) ? p : 0;
 }
 #endif
