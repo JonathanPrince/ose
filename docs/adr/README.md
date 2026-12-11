@@ -22,6 +22,7 @@
 | [0011](0011-identity-approach-m5-trusted-entry.md) | Identity approach: M-5 OSE user SVC, fail closed on no ACEE; no implementation while P-4..P-6 are open | Accepted 2026-12-02 |
 | [0012](0012-reuse-of-public-software.md) | Reuse before building: lightweight/full checks, R0 first then evidence-based candidate choice, MVS 3.8j fit, trusted-surface and licence obligations | Accepted 2026-12-03 (OSE-018) |
 | [0013](0013-process-prototype-spawn-wait-exit.md) | Process prototype: spawn, wait and exit as subtasks of the lab shell (PM-C); verified copy via libc370 `CTHREAD`; no SVC 244 window while a child lives | Accepted |
+| [0014](0014-functionality-led-utilities.md) | Functionality-led delivery: keep the native shell, deliver small utilities as interfaces mature, retain M-5/security/review gates | Proposed |
 
 Architecture ADRs 0009–0011 (process model, UFSD reuse, identity) were proposed by OSE-010 from M0 evidence and accepted at the M0b gate. The service ABI follows OSE-017; its design and implementation gates remain separate.
 
