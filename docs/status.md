@@ -90,14 +90,14 @@ Merged to main after independent review (2026-11-26):
 | OSE-201 | M2 experiments without authorized code: EXP-001, 003, 005, 006 | MERGED (2026-12-07 as `30abf48`; review r4 `e6fe6f4`; rework r3 for review r3; run `20261205T135938Z-332`; EXP-001 invalid by its storage rule) | standard → high, high independent review | coordinator |
 | OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | MERGED (2026-12-07 as `d268027`; review r9 `b7a0c53`; EXP-002 invalid by its rule, EXP-004 pass as calibrated, step 5 CSA finding; findings note `docs/research/2026-12-07-m2-experiments-start-and-recovery.md`) | high, high review and human | coordinator |
 | OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | MERGED (2026-12-10 as `32a21a6`; phase 1 and phase 2 VERIFIED (r4, r7); guest run 20261210T105213Z-488 34/34; accepted limit: a child ABEND outside try() ends the shell; deferred: H-I1, SA03, H-R1, H-A1) | high, high review and human | coordinator |
-| OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | BACKLOG (after OSE-203 design) | high, high review and human | — |
-| OSE-205 | M2 architecture ADR, storage budget, gate review | BACKLOG (after OSE-201..204) | high, high review and human (M2 gate) | — |
+| OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | REVIEW (on `task/OSE-204-m2-bounded-pipe`: phase 1 VERIFIED r4; phase 2 `aa60069`, guest run `20261211T125421Z-1940` passed; review r5 requested) | high, high review and human | coordinator |
+| OSE-205 | M2 architecture ADR, storage budget, gate review; proposes the ADR 0014 enabling cards | BACKLOG (after OSE-201..204) | high, high review and human (M2 gate) | — |
 | OSE-206 | M2 experiment EXP-008: task key isolation in one address space | MERGED (2026-12-07 as `ab462ad`; review r2 `cdf73b9`; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
-| OSE-207 | Functionality-led utilities proposal (ADR 0014) | REVIEW (proposal; independent high review and human decision next) | high and human | coordinator |
+| OSE-207 | Functionality-led utilities proposal (ADR 0014) | MERGED (2026-12-11 as `8284359`; ADR 0014 Accepted by the human, no separate independent review) | high and human | coordinator |
 
 ## Decisions needed from the human
-Open for delivery policy:
-- **ADR 0014 / OSE-207:** decide whether to keep the native shell through 0.1 and make small external utilities the primary functionality track as interfaces mature. The proposal retains M-5, M2/M3 and privileged/security review gates. It records that the first stream-only utilities are not ready at M2: separate libose terminal-descriptor and production foreground-pipeline cards must pass first. Acceptance explicitly moves production pipeline syntax earlier than OSE-204's M4 timing decision without changing its pipe design.
+Resolved for delivery policy (2026-12-11, human):
+- **ADR 0014 / OSE-207 Accepted** (merged as `8284359`). The native shell stays through 0.1; small external utilities, each on its own card, are the primary functionality track as interfaces mature; M-5, M2/M3, privileged-code and security-review gates are unchanged. Production foreground-pipeline syntax may land before M4 on its own reviewed card, superseding only the timing in OSE-204's human decision 3; OSE-204's pipe design is unchanged. Stream-only utilities wait for two enabling cards (libose terminal descriptors for fds 0–1; production foreground pipelines), which OSE-205 proposes. Spec §5's M4 row stays the integration and compatibility gate.
 
 Resolved for M2 (2026-12-05, human):
 - **OSE-202 A1, A3 approved in advance**, including writing and running the EXP-004 step 5 CSA helper; no second approval needed. Independent review of the helper before it runs still applies.
@@ -140,6 +140,8 @@ Resolved 2026-11-26:
 2. OSE-203 phase 2 (2026-12-09): the human approved phase 2, ADR 0013 (Accepted) and the authorization rule after review r4 VERIFIED phase 1. Next: `src/process/`, host tests, then guest tests under a lease; the H-C3 collision gate with the H-C5 oracle decides whether spawn opens.
    OSE-203 phase 2 merged 2026-12-10 as `32a21a6` after review r7 VERIFIED.
 3. Next: OSE-204 (bounded pipe), then OSE-205 (ADR, storage budget, M2 gate).
+   OSE-204 phase 2 committed 2026-12-11 (`aa60069`); guest, M1 and OSE-203 suites pass; review r5 requested.
+4. ADR 0014 accepted 2026-12-11 (OSE-207). After OSE-205, the planned order is: the libose terminal-descriptor card and the production foreground-pipeline card (each its own review), then the first stream-only utility cards under ADR 0012; path-aware utilities wait for M-5 and the unauthorized libose/UFSD client path. The human releases each card to READY.
 4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
 
 ## Review log

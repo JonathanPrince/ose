@@ -1,5 +1,5 @@
 # 0014 — Functionality-led utilities on the native shell
-Status: Proposed
+Status: Accepted (2026-12-11, project owner; merged as `8284359` at the human's instruction, without a separate independent review)
 Date: 2026-12-11
 Deciders: project owner (human)
 Supersedes / superseded by: —

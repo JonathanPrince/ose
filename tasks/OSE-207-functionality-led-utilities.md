@@ -1,5 +1,5 @@
 # OSE-207 — Functionality-led utilities proposal
-Status: REVIEW (proposal; awaits independent review and human decision)
+Status: MERGED (2026-12-11 as `8284359`; ADR 0014 Accepted by the human)
 Milestone: M2 planning / M4 delivery policy
 Dependencies: OSE-018, OSE-019; informs OSE-205
 Owner: coordinator
@@ -60,3 +60,5 @@ Lightweight documentation/planning note:
 - Usage/cost if available: local-only; figures unavailable.
 
 ## Independent review and gate result
+### Human decision — 2026-12-11
+The coordinator's review comments on `9a004e4` (no input path in the first tranche; supersession of the OSE-204 pipeline-timing decision; per-utility cards; card status) were incorporated by the human in `6c78ad4`. The human then instructed the merge and acceptance: ADR 0014 is **Accepted**, merged as `8284359`. No separate independent high review was run; acceptance 9 is closed by the human's decision. OSE-205 now records the two enabling cards (ADR 0014 item 8). Documents only; `python scripts/check_repo.py` RC 0 and `git diff --check` RC 0 at the merge.
