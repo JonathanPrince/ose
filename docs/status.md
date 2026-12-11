@@ -1213,3 +1213,7 @@ Focused high review of `26c553a..7127fe2` on `review/OSE-204-r3`: **changes requ
 Documents only; no tests run. R204-8: every cited source URL is spelled out in full (second mvslovers page, PortAudio, Concurrency Kit files). R204-9: the ENQ count is one ENQ/DEQ pair per `atexit` registration attempt, normally one per child; the oracle is unchanged.
 
 Review r4 requested.
+
+## OSE-204 phase 1 review r4 — 2026-12-11
+
+Focused high review of `35f4c08..2dbeadd` on `review/OSE-204-r4`: **VERIFIED.** R204-8 is closed: every cited source now has a complete, resolving URL and retains the not-pinned/desk-rejected qualification. R204-9 is closed: the ENQ count is consistently per `atexit` registration attempt and matches pinned libc370 plus the specified retry. No other meaning changed; only the five expected documents changed. Host 391 OK/16 skipped; repository, range and password-value checks pass. Phase 1 now has independent high review. Under the user's explicit instruction that phase 2 opens when r4 passes and the reviewer approves it, the reviewer approves phase 2 to proceed; human merge/release ownership and all lease/card limits remain. No guest, lease, authorized execution, mutation, merge or push.

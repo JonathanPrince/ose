@@ -141,3 +141,13 @@ Reworks review r3 (`35f4c08`). Documents only; no tests run.
 - **R204-9:** the ENQ count is now one ENQ/DEQ pair per `atexit` registration attempt, normally one successful attempt per child; a failed attempt leaves the latch clear and the retry takes another pair. None is held after `atexit` returns. Corrected in the note §4, the ENQ test section, §7 R0, the register row and this card's rework r2 handoff. The no-held-ENQ oracle is unchanged; no protocol change.
 
 Checks: `python scripts/check_repo.py`, `git diff --check`. Review r4 requested of `35f4c08..` this commit.
+
+### Review r4 — 2026-12-11 (`review/OSE-204-r4`)
+
+Focused high review of `35f4c08..2dbeadd`: **VERIFIED. Phase 1 has independent high review. Under the user's explicit instruction that phase 2 opens when r4 passes and the reviewer approves it, the reviewer approves phase 2 to proceed.** Human ownership of merges and releases, the lease rules and every card limit remain unchanged.
+
+- **R204-8 closed:** every source named as read now has a complete URL in the design note and candidate register, including mvslovers page 2 and the additional PortAudio and Concurrency Kit files. The raw source URLs resolve to the cited files; the two GitHub HTML URLs not handled by the browser checker returned HTTP 200. The records retain the not-pinned/desk-rejected qualification required by ADR 0012.
+- **R204-9 closed:** the design consistently states one libc370 ENQ/DEQ pair per `atexit` registration attempt, normally one successful attempt per child, with another pair on a retry after failure. This matches pinned `src/stdlib/atexit.c` and the latch/retry contract. The no-held-ENQ oracle remains appropriate.
+- No other meaning changed. The range is documents only and contains exactly the five expected files.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 35f4c08..2dbeadd` RC 0; `python -I -m unittest discover -s tests/host -p "test_*.py"` RC 0, 391 tests OK (16 skipped); changed-line password-value scan found 0 values. No guest, lease, authorized execution, mutation, merge or push.
