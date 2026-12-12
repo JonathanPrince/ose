@@ -1268,3 +1268,7 @@ Focused high review of `979ec8e..df1a8d7` on `review/OSE-208-r3`: **changes requ
 ## OSE-208 phase 1 review r4 — 2026-12-12
 
 Focused high review of `7a85f67..0f2cb89` on `review/OSE-208-r4`: **VERIFIED; R208-7 closed and phase 1 has independent high review.** The explicit suppression → Ctrl-D translation → newline order produces every tabled result, and the handoff limits exact z/OS agreement to those forms while retaining the documented divergences. The stale “after the two steps” table heading is editorial and non-blocking. Host 409 OK; repository, range, scope and changed-added-line password-value checks pass. No guest run, lease, authorized execution, code mutation, merge or push. Phase 2 awaits explicit human approval.
+
+## OSE-208 phase 2 review r5 — 2026-12-12
+
+Independent high review of `2ead642..58121cb` on `review/OSE-208-r5`: **changes requested; phase 2 is not VERIFIED.** R208-8/P2: T-B1's `b1_output` measurement passes on any long `k` run and does not require its claimed empty line, exact 300-byte/chunk result or X'25' case; both the author and independent results have `x25_line: null` while reporting true. R208-9/P3: three compatibility rows still say the guest suite was not run. The code/design, ABI, pinned TGET/TPUT use and handoff findings 1–4 otherwise check out. Independent guest run `20261212T220617Z-10241` passed 22/22 and clean shutdown; host 425, repository, range and password checks pass. Lease released; no authorized execution, shared guest mutation, merge or push.
