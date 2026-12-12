@@ -1260,3 +1260,7 @@ Independent high review of `764e81a..ff6332a` on `review/OSE-208-r1`: **changes 
 ## OSE-208 phase 1 review r2 — 2026-12-12
 
 Focused high review of `c1df4d8..65ccbe0` on `review/OSE-208-r2`: **changes requested; phase 2 remains closed.** R208-1..5 are closed. R208-6/P2: the unreviewed D1 carry-over says `¢d` suppresses the newline and makes `¢d¢` fall under the raw-final-escape rule, but IBM's current z/OS UNIX User's Guide says escape-character input `¢d` still gets a newline and uses `¢d¢` to enter only Ctrl-D. The state machine/tests must distinguish `¢d`, `¢d¢`, and their text-prefixed forms, or the divergence needs explicit human approval. OSE-210's future screen boundary is otherwise compatible. Host 409 OK; repository, both range checks, scope and changed-added-line password-value checks pass. No guest run, lease, authorized execution, code mutation, merge or push.
+
+## OSE-208 phase 1 review r3 — 2026-12-12
+
+Focused high review of `979ec8e..df1a8d7` on `review/OSE-208-r3`: **changes requested; phase 2 remains closed.** R208-6's outcome table and planned tests now match the cited z/OS Ctrl-D/newline forms. R208-7/P2: the prose algorithm appends newline before testing whether the result ends in `¢d`, so it cannot produce that table; make the suppression/translation/append order implementable and qualify the handoff's “exactly” claim against the note's three documented limits. Host 409 OK; repository, range, scope and changed-added-line password-value checks pass. No guest run, lease, authorized execution, code mutation, merge or push.
