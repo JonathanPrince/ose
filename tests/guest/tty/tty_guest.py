@@ -125,7 +125,7 @@ CHECKS, DATA = {}, {}
 
 
 def field(text, pattern):
-    m = re.findall(pattern, text)
+    m = re.findall(pattern, text, re.M)   # ^/$ are line anchors (run 20261212T184011Z-1897)
     return m[-1] if m else None
 
 
@@ -162,8 +162,12 @@ def fg(s, line, label, timeout=60):
     return int(pid) if pid else None
 
 
+_ENDED = [""]                           # text shown up to the child's end
+
+
 def ended(s, pid, label, timeout=60):
     scr = _nwait(s, rf"^\s*\[{pid}\] [^\n]*$", label, timeout) or ""
+    _ENDED[0] = scr
     return field(scr, rf"^\s*\[{pid}\] ([^\n]*)$")
 
 
@@ -325,8 +329,15 @@ def case_b1(s):
 
 
 def drain_text(s, label, want):
+    """The text shown up to the child's end (ended()), plus, only if want is
+    not in it yet, what later input brings (ig.flush shows only output after
+    its first _echo; a _fg child's lines are already shown by then: run
+    20261212T184011Z-1897)."""
+    prior = _ENDED[0]
+    if re.search(want, prior, re.M):
+        return prior
     try:
-        return ig.flush(s, label, want)
+        return prior + "\n" + ig.flush(s, label, "(?m)" + want)
     except Exception as e:  # noqa: BLE001
         DATA[label + "_error"] = str(e)[:200]
         return ""
@@ -427,6 +438,25 @@ def _spawn(s, line, label):
     return None
 
 
+FORCED_PS = r"OMVST PS1 CH=(\d+) RUN=\d+ ABN=\d+ PID=\d+ DRC=(-?\d+)[\s\S]*?OMVST PS2 [^\n]*COMP=(\w+)"
+
+
+def forced_case(s, line, label):
+    """A NULL child ended by _endall (S13E): ENDALL 1, then no child, DETACH
+    RC 0, completion 13E000, and no pipe close reported for it."""
+    pid = _spawn(s, line, label)
+    if pid is None:
+        return False
+    time.sleep(3)
+    text = ig.run(s, "_endall", label + "-end", r"OMVST ENDALL \d+", 90)
+    n = field(text, r"OMVST ENDALL (\d+)")
+    ps = ig.run(s, "_pstatus", label + "-ps", r"OMVST PS6 LRW=\d+ LWW=\d+ LEFT=\d+ RPA=\d+ END")
+    m = field(ps, FORCED_PS)
+    pcl = re.search(rf"OMVST PCLOSE {pid} ", text) is not None
+    DATA[label] = {"endall": n, "ps": m, "pclose_line": pcl}
+    return n == "1" and m is not None and m[0] == "0" and m[1] == "0" and m[2] == "13E000" and not pcl
+
+
 def case_null(s):
     p0 = ig.pstatus(s, "null_ps0")
     DATA["null_ps0"] = p0
@@ -462,7 +492,9 @@ def case_null(s):
     CHECKS["null_freek"] = ig.kept(k0, k1)
     DATA["null_freek"] = [k0, k1]
     CHECKS["null_abend"] = one("proct 1 U42 U", "null_u42", r"ended by ABEND U0042$")[0]
-    CHECKS["null_forced"] = one("proct 60 0 K", "null_kill", r"ended by", end="_endall")[0]
+    # _endall prints only OMVST ENDALL n, no "[pid] ..." line (omvs.c end_children):
+    # judged as OSE-203 p_s13e does, from _pstatus (run 20261212T185236Z-4478)
+    CHECKS["null_forced"] = forced_case(s, "proct 60 0 K", "null_kill")
     p3 = ig.pstatus(s, "null_ps3")
     CHECKS["null_tables_after"] = (p3 is not None and p3["children"] == 0 and p3["pipes"] == 0
                                    and p0 is not None and p3["made"] == p0["made"])

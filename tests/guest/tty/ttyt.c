@@ -28,6 +28,7 @@
 **                       M0=<st_mode octal or -1>
 */
 #include <errno.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -249,7 +250,15 @@ static int do_probe(void)
 
 int main(int argc, char **argv)
 {
-    const char *mode = argc > 1 ? argv[1] : "";
+    /* TSO CALL passes the parameter in upper case (run
+    ** 20261212T184011Z-1897): compare the mode in lower case. */
+    char mode[16];
+    const char *a = argc > 1 ? argv[1] : "";
+    int i;
+
+    for (i = 0; a[i] && i < (int)sizeof mode - 1; i++)
+        mode[i] = (char)tolower((unsigned char)a[i]);
+    mode[i] = 0;
 
     if (strcmp(mode, "echo") == 0)
         return do_echo(arg_n(argc, argv, 1));

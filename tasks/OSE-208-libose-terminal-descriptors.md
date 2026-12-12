@@ -1,5 +1,5 @@
 # OSE-208 — libose terminal descriptors: fds 0–1 to TGET/TPUT when they are not pipes
-Status: CLAIMED (phase 2 in progress; 2026-12-12: phase 1 VERIFIED by review r4 `2806f3b`; phase 2 approved by the human 2026-12-12; code and host tests done, guest run not yet done: Docker was not running)
+Status: IMPLEMENTED (phase 2, 2026-12-12: code, host and guest tests done; guest run of record `20261212T190137Z-4664` 22/22; OSE-203, OSE-204 and M1 suites pass; awaiting independent high review)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -99,7 +99,7 @@ Full evaluation at phase 1 (it defines user-visible I/O semantics). R0: `omvster
 ### Human decision — 2026-12-12
 - Phase 2 approved ("Approve phase 2 and start 210 phase 1").
 
-### Phase 2 — 2026-12-12 (coordinator, in progress)
+### Phase 2 — 2026-12-12 (coordinator)
 - **Changed files:**
   - `src/libose/osetfd.c`/`osetfd.h` (new, pure C): the terminal layer of design §2–§3. It has the ops table `{reg, map, tget, tput}`, the D1 rule in its three steps, the H-T2 continuation (`OTFD_RC_LONG` 12, an assumption until T-L1), the 255-byte line buffers, the flush before TGET, write-through while `atexit` fails, the §3 failure table, and the `OSE_TFD_SEAM` test seam `otfd_failput`.
   - `src/libose/osetfdw.c` (new): the two SVC 93 sequences from `omvsterm.c`, with TPUT option X'08' (HOLD).
@@ -119,7 +119,17 @@ Full evaluation at phase 1 (it defines user-visible I/O semantics). R0: `omvster
   2. **H-T2's return code** is assumed to be 12 with a full buffer; any other RC still gives `EIO`. T-L1 measures it, and the constant is changed if the guest shows another value.
   3. **`_spawnnull`**, a test-build hook not named in the note, is the only way to call `ose_spawn` with `OSE_SPAWN_NULL` in `fds[1]` (R208-3's refusal test).
 - **Commands so far:** host C drivers `test_osetfd` (86/0) and `test_osepipe` (147/0) built with `gcc -std=gnu99 -Wall -Werror`; `osetfd.c` also builds without the seam. Python suites `test_libose`, `test_ipc`, `test_omvscmd`, `test_omvsreg` and `test_tty_guest` OK. Full host suite `python -I -m unittest discover -s tests/host -p "test_*.py"`: Ran 421, 1 failure, RC 1: `test_platform_vendor` R16_4 ran `check_repo` and rejected this card's Status word `IN` (it must be one of the card statuses); Status changed to `CLAIMED`, then `check_repo` RC 0 and `test_platform_vendor` alone Ran 20 OK, RC 0 (the other 420 tests passed in the full run). **Not run:** the cc370 build (`tests/guest/omvs/build.sh`) and every guest test (`tests/guest/tty/run.sh`, and the OSE-203, OSE-204 and M1 suites rerun), because Docker Desktop was not running. No lease was taken, no guest was changed and no authorized code was executed.
-- **Next action:** with Docker running: `sh tests/guest/omvs/build.sh` (cc370, `-Wall` clean), then `sh tests/guest/tty/run.sh` under a lease on `ose-g208-a`, then the OSE-203 (`tests/guest/process/run.sh`), OSE-204 (`tests/guest/ipc/run.sh`) and M1 suites. Record H-T1..H-T7 here, then request the independent high review.
+- **Guest runs** (`sh tests/guest/tty/run.sh`, lease on the disposable `ose-g208-a`, baseline `h009-base-20261127t165549z-1614` restored each time; evidence `artifacts/evidence/ose-208/guest/runs/<run>/`, passwords redacted; every lease released and no container left):
+  - The cc370 build inside `run.sh` (`tests/guest/omvs/build.sh`) had no warning or error line; OMVS `158db952…`, OMVST `ceb13cad…` (`artifacts/evidence/ose-101/build/sha256.txt`).
+  - Run `20261212T184011Z-1897`: `ok=False`. The code behaved as designed in the saved screens, but **three driver/test-program defects** hid it: (1) `field()` matched `^…$` without `re.M`, so every `[pid] status` was `null`; (2) `drain_text()` used `ig.flush`, which keeps only output after its first `_echo`, while a `_fg` child's lines were already shown; (3) TSO CALL upper-cases the parameter (`PROBE`), so TTYT printed its usage in T-N1 (b). Fixed in `tty_guest.py` and `ttyt.c` (case-insensitive mode) with host regression tests in `test_tty_guest.py` (`Oracle`).
+  - Run `20261212T185236Z-4478`: `ok=False`, 21/22: only `null_forced`. **Driver defect (4):** `_endall` prints only `OMVST ENDALL n` (`omvs.c` `end_children`), not a `[pid]` line; the check now uses `_pstatus` as OSE-203's `p_s13e` does (no child, DETACH RC 0, completion `13E000`, no PCLOSE line). That run's own `_pstatus` already showed `CH=0 DRC=0 COMP=13E000`.
+  - **Run of record `20261212T190137Z-4664`: `ok=True`, 22/22 required, driver RC 0.**
+- **Hypotheses (run of record):** H-T1 true (attention ends a child's TGET: `read` -1 `EINTR`); **H-T2 true with RC 12** (a 301-byte line read as 255 then 46 bytes, last RC 12: finding 2's constant stands); **H-T3 false** (finding 4); H-T4 true; H-T5 true; H-T6 true (P1 W1 P2 W2 P3 W3 in order); H-T7 true (typed `¢` arrives as X'4A'). Measured: T-B1 input and output recorded; free private area 7368 KiB before and after a `NULL` child that returns (no loss).
+- **Found in the guest run (for the reviewer):**
+  4. **H-T3 is false.** Attention during a stream of TPUT WAIT,HOLD made one TPUT fail: the flood wrote 59 lines and one `write` returned -1 `EIO` (design §3 failure rule); the child then ended with status 0 and the shell took the next command (`a2_alive` true). The TPUT return code was not captured. Options: keep `EIO` (as built and as §3 says for a failed TPUT), or map that RC to `EINTR` like attention in TGET (H-T1) once a run records it. No code changed for this.
+- **Regression suites** (each under its own lease and disposable volume, same baseline): OSE-203 `tests/guest/process/run.sh` run `20261212T191001Z-4821` `ok=True` RC 0; OSE-204 `tests/guest/ipc/run.sh` run `20261212T192207Z-4965` `ok=True` RC 0; M1 `tests/guest/m1/run.sh` run `20261212T193547Z-5106` phase 1 and phase 2 `ok=True` RC 0.
+- **Not run:** nothing planned for phase 2 remains unrun. No authorized code was added; no shared guest was changed.
+- **Next action:** independent high review of phase 2 (`2ead642..` this commit), including findings 1–4.
 
 ## Independent review and gate result
 

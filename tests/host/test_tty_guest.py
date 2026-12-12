@@ -70,5 +70,37 @@ class Probe(unittest.TestCase):
             self.assertIn(h, g.MEASURED)
 
 
+class Oracle(unittest.TestCase):
+    """Regressions from guest run 20261212T184011Z-1897 (driver bugs)."""
+    SCREEN = "_fg 'ttyt mix'\n OMVST FG 8\n P1\n W1\n TTYT MIX DONE\n [8] exit status 0\n $"
+
+    def test_field_anchors_are_per_line(self):
+        g = _driver()
+        self.assertEqual(g.field(self.SCREEN, r"^\s*\[8\] ([^\n]*)$"), "exit status 0")
+
+    def test_drain_text_uses_text_shown_before_the_end(self):
+        g = _driver()
+        g._ENDED[0] = self.SCREEN
+
+        class NoFlush:
+            def flush(self, *a, **k):
+                raise AssertionError("flush must not run when want is already shown")
+        old, g.ig = g.ig, NoFlush()
+        try:
+            self.assertEqual(g.drain_text(None, "x", r"^\s*P1\s*$"), self.SCREEN)
+        finally:
+            g.ig = old
+
+    def test_forced_pstatus_pattern(self):
+        g = _driver()
+        ps = (" OMVST PS1 CH=0 RUN=0 ABN=1 PID=12 DRC=0\n"
+              " OMVST PS2 LATCH=0 WHY=0 IDRC=0 IDS=0 COMP=13E000\n")
+        self.assertEqual(g.field(ps, g.FORCED_PS), ("0", "0", "13E000"))
+
+    def test_ttyt_mode_is_case_insensitive(self):
+        src = (ROOT / "tests" / "guest" / "tty" / "ttyt.c").read_text(encoding="utf-8")
+        self.assertIn("tolower((unsigned char)a[i])", src)
+
+
 if __name__ == "__main__":
     unittest.main()
