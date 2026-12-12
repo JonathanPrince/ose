@@ -16,7 +16,9 @@
 4. **Only a foreground child gets the terminal as fd 0** (decision D2, recommended option (a)): a child started with `&` gets an fd 0 that reads end of file at once, as POSIX shells do for asynchronous lists without job control. So two tasks never issue a libose TGET at the same time, and H-I1 is not needed for libose.
 5. **Attention ends a terminal `read` with `EINTR`** if the child's TGET ends with RC 8 (hypothesis H-T1, guest test T-A1). libose installs no STAX exit.
 6. **End of input, as z/OS OMVS enters Ctrl-D:** the escape character (`¢`, X'4A') followed by `d` or `D` at the end of an input line is Ctrl-D. With POSIX canonical-input meaning: on an empty line `read` returns 0 (end of file); after text, the text is delivered without a newline. A line ending in the escape character alone is delivered without its newline (decision D1, accepted 2026-12-12 and aligned with z/OS OMVS; §2).
-7. **libc370 stdio is not bridged** (unchanged non-goal). Mixing is safe at line granularity only; the rule is stated in §6.
+7. **libc370 stdio is not bridged** (unchanged non-goal). Do not mix the two layers within one line; whether complete lines keep program order across the layers is hypothesis H-T6 (§6).
+8. **Only the shell's map gives fds 0–2 a terminal.** A program with no descriptor map (batch, a direct TSO CALL) keeps fds 0–2 closed, as today (§7, R208-4).
+9. **A failed TPUT is reported** by the call that caused it, or, when it happens at a later flush, by the next `write` or `close` of that descriptor; a partial line still held at an ABEND is lost (§3).
 
 ## 1. What exists today
 
@@ -54,13 +56,23 @@
 
 ## 3. Writing fds 1 and 2 to the terminal
 
-**Call:** TPUT EDIT,WAIT,HOLD (option X'08'), as libc370 does (E-9). HOLD makes the task wait until the line has been written, so lines from libose and from libc370 stdio leave in the order the calls were made (§6). The shell's own TPUT has no HOLD (E-5); that is not changed.
+**Call:** TPUT EDIT,WAIT,HOLD (option X'08'), the options libc370 uses (E-9). What the pinned sources establish is only that the option bit exists and is encoded (`TPUT.macro:62-65, 123-131`) and that libc370 sets it (it discards the TPUT return code, `@@fflush.c:273-303`). **Hypothesis H-T5:** HOLD makes the issuing task wait until the line has been written to the terminal. It is chosen because it is libc370's choice and gives the best chance of the ordering of §6; T-E1 and T-M1 settle it, and if HOLD shows no effect or a cost (for example a slower child), the phase 2 handoff records the result and the option is reconsidered at review. The shell's own TPUT has no HOLD (E-5); that is not changed.
 
 - **Line buffer:** 255 bytes per descriptor (fds 1 and 2 separately). `write` copies bytes in; each X'15' ends a line, which is sent as one TPUT without the X'15'. X'25' is an ordinary byte.
 - **Empty line:** a TPUT of length 0 is not observed; libose sends one blank (X'40'). Test T-B1 checks both.
 - **Full buffer:** 255 bytes without a newline are sent as one line. TSO line mode cannot continue a line on the next TPUT, so a long line appears broken into 255-byte lines. Documented limit.
 - **Partial line flushed:** before a terminal `read(0)`, on `close(1)`/`close(2)`, and at program end by an `atexit` terminator (registered on the first buffered byte; if `atexit` fails, that descriptor writes each call through at once instead of buffering, so nothing can be lost at the end).
-- **Result:** `write` returns n once the bytes are copied into the buffer or sent. A TPUT nonzero RC: -1 `EIO` for that call (bytes of that line are lost; the RC is kept for diagnostics). **Hypothesis H-T3:** attention during TPUT WAIT,HOLD does not end the TPUT with an error; test T-A2.
+- **Result of `write`:** n once all n bytes are copied into the buffer or sent. **Hypothesis H-T3:** attention during TPUT WAIT,HOLD does not end the TPUT with an error; test T-A2.
+- **TPUT failure** (any nonzero RC; the RC is kept for the test build's diagnostics). The bytes of the failed line, including bytes buffered by earlier calls, are discarded: TSO line mode has no way to resend part of a line, and a retry could show a line twice. Then, by the place where the TPUT was issued:
+
+| Flush site | Result |
+|---|---|
+| Inside `write` (a newline or a full buffer) | Bytes of this call after the failed line are not consumed. The call returns the number of this call's bytes consumed **before** the failed line, if any; otherwise -1 `EIO`. This is POSIX's partial-write rule. |
+| Before a terminal `read(0)` (fd 1, then fd 2, each flushed independently) | The `read` goes on and issues its TGET: input does not depend on output. The failure is kept as a **pending error** on that descriptor. |
+| `close(1)`/`close(2)` | The descriptor is freed in any case. `close` returns -1 `EIO` if this flush or an earlier pending error failed, else 0. POSIX leaves the descriptor's state unspecified after `EIO`; libose frees it. |
+| The next `write` on a descriptor with a pending error | Returns -1 `EIO` and consumes nothing; the pending error is cleared, so the call after it proceeds normally. |
+| The `atexit` terminator (normal program end) | Fds 1 and 2 are flushed in that order. A failure cannot be reported: there is no caller left. Documented limit. |
+| ABEND, or an end that skips `atexit` (S13E from the shell) | Nothing is flushed. A partial line held in the buffer is lost. Documented limit: a program that must not lose its last line ends it with a newline, which sends it at once. |
 - `isatty(1)`/`isatty(2)` 1; `fstat` `S_IFCHR`; `read(1)` `EBADF`.
 
 **fd 2 (decision D3).** ADR 0014 names fds 0–1. `ose_spawn` always passes `fds[2]` as the terminal (E-3), so giving fd 2 the same write path costs one more 255-byte buffer and no format change. **Recommended:** include fd 2, write only. The alternative is to leave `write(2)` `EBADF`, which forces utilities to use libc370 `stderr` for errors and `write` for data.
@@ -71,7 +83,7 @@
 - **Hypothesis H-T1:** with the shell's `CVTBRET` exit established and a child's TGET outstanding, attention ends the child's TGET with RC 8, as it ends the shell's (E-7). Then `read(0)` returns `EINTR`. A utility that does not retry ends, which is the intended effect of PA1.
 - **Then the shell:** the shell is in `ose_waitpid` (foreground child). After the child ends, its existing `g_after_wait` rule absorbs RC 8 from the first prompt TGET if TSO still holds the attention pending (E-7). Whether the attention is consumed by the child's TGET or stays pending is part of T-A1; both outcomes leave the shell at its prompt.
 - **If H-T1 is false** (the child's TGET keeps waiting): attention is absorbed by `CVTBRET`, the child keeps reading, and the user must enter a line; no hang beyond that. This is the same limit as `wait` (OSE-203 R203-4) and is recorded, not escalated. The card's escalation applies only if T-A1 shows the session hanging or corrupted.
-- **Test T-A1:** a foreground `_pipe` stage (test build) in `read(0)`; PA1; record the child's `read` result and errno, the shell's next TGET RC and the prompt.
+- **Test T-A1:** a child started with the test-build `_fg` hook (§7) in `read(0)`; PA1; record the child's `read` result and errno, the shell's next TGET RC and the prompt.
 
 ## 5. Two children and the terminal (H-I1)
 
@@ -85,22 +97,38 @@ H-I1 (OSE-203) asks whether two tasks issuing TGET at once corrupt the session. 
 | (b) | A pipe whose write end the shell closes right after the spawn: `read` returns 0. | One of the shell's 4 live pipes (4144 bytes, OSE-204) per background child until it is reaped, so at most 4 background children and then no `_pipe`. No format change. | `src/omvs/omvs.c` only |
 | (c) | Unchanged: the terminal, and H-I1 must be tested and its result accepted first. | A guest test (background child reading while the shell prompts) whose failure mode may be session corruption. | none |
 
+**D2 (a) contract** (accepted by the human; review R208-3 asked for it in full before phase 2):
+- **Caller sentinel.** `process.h` gains `#define OSE_SPAWN_NULL (-2)`. It is accepted in `fds[0]` only. In `fds[1]` it gives `ENOTSUP` (a null output is outside this card), and `fds[2]` stays the terminal (`2`), as today (E-3). The sentinel is distinct from the map's kind value (`OSE_FDK_NULL` 3) and from every fd number and pipe handle (`OSP_HBASE` 1000 and up). The existing check `fds[k] < OSP_HBASE` → `ENOTSUP` runs after the sentinel test, so no other negative value is accepted.
+- **Map format.** `osepipe.h` gains `OSE_FDK_NULL = 3`, whose `pipe` is always 0, and the eye `OSEFDM02`. The shell writes `OSEFDM02` **only** when an entry is `NULL`; every other map stays `OSEFDM01`, byte for byte as today. A map can therefore never be an `OSEFDM01` with kind 3.
+- **Validation (`osp_mapget`).** Under `OSEFDM01`, kinds 0–2 are read exactly as today and kind 3 gives -1. Under `OSEFDM02`, kinds 0–3 are accepted; kind 3 requires `pipe == 0` (otherwise -1) and is never passed to `osp_check`. Any other eye or count gives -1, as today.
+- **Backward compatibility.** A program linked with the current libose, given an `OSEFDM02` map, rejects the eye and sees no map: fds 0–2 are `EBADF`. That is safe: no pointer is followed. Its fd 1 is still the terminal for libc370 `printf`, but `write(1)` fails, whereas today it reaches a pipe. Programs are rebuilt with the new libose. In the repository these are the guest test programs and the OSE-104 commands, all rebuilt by `make`. The phase 2 handoff lists any program not rebuilt.
+- **Every consumer of the map:**
+  - `do_pclose` (`prspawn.c:245-265`) changes from "skip `TERM`" to "act only on `PIPE_R`/`PIPE_W`". A `NULL` entry, and any value it does not recognise, is skipped, so `osp_setf` is never given a null pointer. `do_pclose` is the only loop that reads `fdmap.ent` at the baseline. The only other use is the map build at `:444-453`, which writes `OSE_FDK_NULL` with pipe 0 and the `OSEFDM02` eye for a `NULL` `fds[0]`. Phase 2 lists any new use by line.
+  - The shell's pipe table is not touched: a `NULL` entry takes no `spt` entry, and refusal, normal return, ABEND and reap have nothing to release for it.
+  - libose `take()` (`osepfd.c`) enters a `NULL` fd 0 as its own kind: `read` returns 0 at once, `write` gives `EBADF`, `close` frees it and returns 0, `isatty` gives 0 with `ENOTTY`, `fstat` gives `S_IFCHR` (as `/dev/null`), and `lseek` gives `ESPIPE`. A `NULL` entry alone needs no terminator, so `atexit` is not registered for it.
+- **Tests.**
+  - Host: map round trips under both eyes; kind 3 refused under `OSEFDM01`; kind 3 with a non-zero pipe refused; the libose `NULL` semantics above; `do_pclose`'s kind filter with a fake ops table (it is factored so that it can be host-tested).
+  - Guest (test build): spawn refused with `OSE_SPAWN_NULL` in `fds[1]`; a `NULL` child that returns normally; one that ABENDs (the test program `proct`'s U42 mode, `tests/guest/process/proct.c:11, 53`) and one ended by the shell (S13E): each is reaped with no pipe operation and no residue beyond the OSE-203 baseline; a refused spawn (for example an unknown module) with `fds[0]` `NULL` leaves the process and pipe tables unchanged.
 - A background child's fds 1 and 2 stay the terminal under every option: its lines and the shell's lines interleave by line, as background `printf` output does today.
 - **Residual, not removed by any option:** a background child that reads **libc370 `stdin`** (`fgets`) still issues its own TGET concurrently with the shell (E-9). libose cannot see it. Documented as a limit of the no-bridge non-goal; programs for OSE use `read(0)`.
 - **Test T-I1:** a background child calls `read(0)` while the shell prompts: under (a) or (b) it returns 0 at once and the shell's next command works.
 
 ## 6. Interleaving with libc370 stdio
 
-- libc370's terminal `stdout` writes one TPUT per completed line (E-9); libose writes one TPUT per completed line (§3). Both use WAIT,HOLD. **Complete lines therefore appear in program order** whichever layer wrote them.
+- libc370's terminal `stdout` writes one TPUT per completed line (E-9); libose writes one TPUT per completed line (§3); both use WAIT,HOLD. **Hypothesis H-T6:** complete lines therefore appear in program order, whichever layer wrote them. It rests on H-T5 and on TSO not reordering lines of one task. Neither is established by the pinned sources; T-M1 settles it. If it fails, the rule below widens to "do not mix the layers on one descriptor".
 - **Rule (documented limit):** do not mix the two layers within one line. `printf("a"); write(1, "b\n", 2);` shows `b` before `a`, because libc370 holds `a` until its own newline. `fflush(stdout)` before switching layers within a line avoids it.
 - libc370 `stdin` and libose fd 0 do not share input: a line read by one is gone for the other. Use one of them per program.
-- **Test T-M1:** a program that alternates complete lines from `printf` and `write(1)`; the transcript shows them in order.
+- **Test T-M1:** a program that alternates complete lines from `printf` and `write(1)`; the transcript shows whether they are in order (H-T6).
 
 ## 7. Where it goes (phase 2, if approved)
 
 - **`src/libose/osetfd.c`/`osetfd.h`** (new, pure C, host-tested): line buffers and the state above, driven through an ops table `{tget, tput, reg}` like `OPFD_ENV` (`osepfd.h`). The MVS ops are SVC 93 sequences copied from `omvsterm.c:54-86` with HOLD added for TPUT (libose is linked into children; the shell's module is not a library).
-- **`osefs.c`:** `read`, `write`, `close`, `isatty`, `fstat`, `lseek` on fds 0–2 try the pipe layer first (unchanged), then the terminal layer when the map entry is `TERM` (or there is no map: a program not started by the shell, such as a CALL from TSO, also gets the terminal). Terminal state uses about 1 KiB of static storage; no GETMAIN.
-- **D2 (a)** adds the files in §5's table; (b) only `omvs.c`.
+- **`osefs.c`:** `read`, `write`, `close`, `isatty`, `fstat`, `lseek` on fds 0–2 try the pipe layer first (unchanged), then the terminal layer **only when a valid map's entry is `TERM`**. With no map, fds 0–2 stay closed (`EBADF`), exactly as today. This covers a batch step, a direct TSO `CALL` and every parameter list of fewer than three words (`osefs.c:91-100`).
+  - **Why no TSO test (review R208-4).** A missing map does not show that the address space has a TSO terminal, and issuing SVC 93 in a batch address space is not something this card has evidence for. A map is built only by the shell, which runs under TSO and issues the same SVC 93 itself (E-5). So a `TERM` entry means "the terminal the shell is using", and no new context is exposed.
+  - **What a no-map program loses:** a program run outside the shell has no terminal through libose and uses libc370 stdio. A TSO-context test (for example, the ASCB's TSO pointer) is not adopted: it would need its own source check and gives nothing the shell's map does not.
+  - Terminal state uses about 1 KiB of static storage; no GETMAIN.
+- **Test build, `src/omvs/omvs.c` (review R208-2):** a hook `_fg "cmd args"` spawns `cmd` with `fds = {0, 1, 2}` (all terminal), then waits for that pid with `ose_waitpid` (blocking, as `wait` does), reports how it ended and sets `g_after_wait`. It is the only path that gives a child fds 0 and 1 both as the terminal before OSE-209's production foreground commands; `_pipe` gives the writer `{TERM, PIPE_W, TERM}` and the reader `{PIPE_R, TERM, TERM}` (`omvs.c:694-703`). `&` passes `OSE_SPAWN_NULL` in `fds[0]` (D2), and so does `_pipe -b` for its writer.
+- **D2 (a)** adds the files in §5's table and its contract.
 - **Not changed:** `omvsterm.c` and the STAX exit; `OSEFDM01` entry layout; pipe behaviour; anything inside the SVC 244 window.
 
 ## 8. Reuse check (ADR 0012, full evaluation)
@@ -121,14 +149,18 @@ H-I1 (OSE-203) asks whether two tasks issuing TGET at once corrupt the session. 
 | H-T2 | A line longer than the TGET buffer returns the first part with a nonzero RC and keeps the rest. | T-L1 |
 | H-T3 | Attention during TPUT WAIT,HOLD does not fail the TPUT. | T-A2 |
 | H-T4 | TPUT HOLD from a subtask with the shell idle in `ose_waitpid` writes the line and returns 0. | T-E1 |
+| H-T5 | HOLD makes the issuing task wait until the line has been written to the terminal (R208-1). | T-E1, T-M1 |
+| H-T6 | Complete lines from libc370 stdio and libose appear in program order (R208-1). | T-M1 |
 | — | What TGET/TPUT EDIT change in bytes (blanks, case, control characters, length 0). | T-B1 |
 
 Guest tests (test build, under a lease), with acceptance test 3 of the card:
-- **T-E1 equivalence:** one test program run (a) as the foreground first stage of `_pipe` with fds 0–1 the terminal, and (b) with fd 1 a pipe end into a checker stage; the bytes the checker receives equal the lines the transcript shows in (a) (printable test text only, so EDIT does not change them).
+- **T-E1 equivalence:** one test program, which reads lines from fd 0 and writes them to fd 1, run twice with the same typed input (printable test text only, so EDIT does not change it). (a) `_fg "ttyt"`: fds 0–2 are the terminal. (b) `_pipe "ttyt" "pipechk"`: the writer has `{TERM, PIPE_W, TERM}`, so it reads the same terminal input and writes to the pipe, and the checker reports the bytes it received. The checker's bytes equal the lines the transcript shows in (a), each followed by X'15'.
+- **T-N1 no map (R208-4):** the same program run (a) as a batch step and (b) by a direct TSO `CALL` outside the shell. In both, `read(0)` and `write(1)` give `EBADF`, and its libc370 `printf` report says so. In (a) no TSO service is reached (the job's RC and SYSOUT show the report and no terminal error).
+- **T-F1 TPUT failure (R208-5), test build:** a libose test seam makes the next TPUT fail at each flush site: in `write`, before `read(0)`, in `close`, and in the terminator. The program reports each call's result. Host tests cover every row of §3's table; the guest run shows that the seam reaches the real path.
 - **T-A1, T-A2, T-L1, T-B1, T-M1, T-I1** as above.
 - OSE-203, OSE-204 and M1 guest suites rerun unchanged.
 
-Host tests: partial reads across one line; empty line; exact-buffer and over-buffer lines (both H-T2 outcomes); RC 8 → `EINTR`; D1: `¢d` alone gives 0 and the next read issues a TGET, `abc¢d` gives `abc` without newline, a final `¢` suppresses the newline, `¢` elsewhere is an ordinary byte; flush of fd 1 and fd 2 before TGET, on close and in the terminator; 255-byte chunking; `atexit` failure → write-through; pipe ends unchanged; `NULL` kind under D2 (a); closed descriptors `EBADF`.
+Host tests: partial reads across one line; empty line; exact-buffer and over-buffer lines (both H-T2 outcomes); RC 8 → `EINTR`; D1: `¢d` alone gives 0 and the next read issues a TGET, `abc¢d` gives `abc` without newline, a final `¢` suppresses the newline, `¢` elsewhere is an ordinary byte; flush of fd 1 and fd 2 before TGET, on close and in the terminator; 255-byte chunking; `atexit` failure → write-through; every row of §3's TPUT-failure table, including both descriptors failing before one `read`, a pending error then a clean write, and `close` after a pending error; no map → `EBADF` and no TGET/TPUT op called; pipe ends unchanged; the `NULL` tests of §5; closed descriptors `EBADF`.
 
 ## Decisions (the human, 2026-12-12)
 

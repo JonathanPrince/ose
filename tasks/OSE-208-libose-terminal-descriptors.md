@@ -1,5 +1,5 @@
 # OSE-208 — libose terminal descriptors: fds 0–1 to TGET/TPUT when they are not pipes
-Status: REVIEW (2026-12-12, coordinator: phase 1 design note for independent high review; was READY 2026-12-12, released by the human; proposed 2026-12-11 by OSE-205 under ADR 0014 item 8)
+Status: REVIEW (2026-12-12, coordinator: phase 1 rework r1 for focused re-review; review r1 `c1df4d8` requested changes R208-1..5; phase 2 closed; D1–D3 accepted by the human)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -65,6 +65,21 @@ Full evaluation at phase 1 (it defines user-visible I/O semantics). R0: `omvster
 - D2 (a) accepted: `NULL` kind under `OSEFDM02`. The acceptance covers the phase 2 changes in `src/ipc/` and `src/process/` that the note's §5 names.
 - D3 accepted: fd 2, write only.
 - The human also asked for the z/OS OMVS full screen (an input line at the bottom, PF keys) at the most logical point. Card OSE-210 (BACKLOG) was proposed for it. The note gains a "Forward compatibility" section: TGET/TPUT stay behind the ops table, so a screen owner can later replace them without changing programs.
+
+### Rework r1 — 2026-12-12 (coordinator)
+- Review r1 (`c1df4d8`) covered `764e81a..ff6332a`. `dc04ae4` (the D1–D3 record and OSE-210) was committed after the reviewed range; it is merged with the review as `de464cc`. The re-review range therefore includes the D1 revision to the z/OS OMVS Ctrl-D form.
+- **R208-1:** HOLD's effect is now hypothesis H-T5. Cross-layer line order is H-T6, settled by T-E1 and T-M1. The pinned sources establish only the option bit and libc370's use of it, with its return code discarded. If H-T6 fails, the mixing rule widens to "do not mix the layers on one descriptor".
+- **R208-2:** a test-build hook `_fg "cmd args"` spawns with fds `{0, 1, 2}` and waits. T-E1 (a) uses `_fg`; (b) uses `_pipe`, whose writer `{TERM, PIPE_W, TERM}` reads the same terminal input. T-A1 uses `_fg`.
+- **R208-3:** full D2 (a) contract:
+  - caller sentinel `OSE_SPAWN_NULL` (-2), accepted in `fds[0]` only;
+  - `OSE_FDK_NULL` 3 with pipe 0, under `OSEFDM02`, written only when an entry is `NULL`;
+  - `osp_mapget` validation for both eyes, and backward compatibility (an old libose sees no map and fails safe);
+  - `do_pclose` acts only on `PIPE_R`/`PIPE_W`; no pipe-table use; the libose `NULL` semantics;
+  - host tests, and guest tests for refusal, normal return, ABEND (U42), S13E and a refused spawn.
+- **R208-4:** no map now keeps fds 0–2 closed, as today. Only a valid map `TERM` entry, which only the shell builds, selects TGET/TPUT. A TSO-context test is not adopted. Guest test T-N1 covers batch and direct TSO `CALL`.
+- **R208-5:** a TPUT-failure table covers in-`write` failures (POSIX partial write), the pre-read flush (the read goes on, a pending error is kept per descriptor, fd 1 then fd 2), `close` (freed, `EIO`), the next `write` (`EIO` once), and the terminator (unreportable). ABEND/S13E lose a held partial line (documented limit). Host tests cover every row; guest test T-F1 uses a test seam.
+- Commands: `python scripts/check_repo.py` RC 0; `git diff --check` RC 0. No code changed; no host or guest test run (design only). No lease, guest mutation or authorized execution.
+- Next action: focused re-review of `de464cc..` this commit (and of `dc04ae4`); then the human's phase 2 approval.
 
 ## Independent review and gate result
 
