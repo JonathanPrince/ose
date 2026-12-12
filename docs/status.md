@@ -49,14 +49,17 @@ Merged to main after independent review (2026-11-26):
 
 ## M2 gate (process/IPC feasibility and prototype; single-user lab) → owning tasks
 
+Gate review by OSE-205 (2026-12-11): `docs/research/2026-12-11-m2-comparison-and-storage-budget.md` (every figure with its run id) and ADR 0015 (Accepted 2026-12-12). M2 is declared only by the human, after independent review.
+
 | Spec M2 row part | Tasks | Evidence/state |
 |---|---|---|
-| Compare TCB and address-space experiments | 201, 202, 206, 205 | OSE-201 MERGED (EXP-001/003/005/006, `docs/research/2026-12-05-m2-experiments-unprivileged.md`); OSE-202 MERGED (EXP-002, EXP-004, `docs/research/2026-12-07-m2-experiments-start-and-recovery.md`); designs EXP-001..008 in `docs/research/experiments/` (OSE-008); EXP-007 run (UD-5) |
-| spawn/wait/exit | 203 | not started |
-| Two concurrent compiled programs transfer data through a bounded pipe | 204 | not started |
-| EOF/backpressure/ABEND cleanup | 202 (EXP-004), 204 | not started |
-| Architecture ADR and measured storage budget | 205 | not started; ADR 0009 is the current direction (PM-C single-user lab first) |
-| Measure common/private storage, task creation time, concurrent capacity, resource recovery (spec §5 M0b/M2 paragraph) | 201, 202, 204, 205 | not started |
+| Compare TCB and address-space experiments | 201, 202, 206, 205 | **met, with labelled limits.** Comparison in the budget note §1: TCBs share storage freely (EXP-003 H-3b, run `20261205T135938Z-332`) and no supported per-task key exists (EXP-008 P8-1); an address space costs an ASID (25 more on this image); a minimal started task about 1 KiB CSA and 1.6 KiB SQA, a TSO logon not measured (EXP-002, run `20261205T170557Z-556`). EXP-001's and EXP-002's runs are invalid by their own storage rules; their figures are used only with that label |
+| spawn/wait/exit | 203 | **met (lab).** OSE-203 merged `32a21a6`; process runs `20261210T105213Z-488` (34/34) and `20261211T155416Z-1019`; accepted deviation: an ABEND outside `try()` ends the shell |
+| Two concurrent compiled programs transfer data through a bounded pipe | 204 | **met (lab).** OSE-204 merged `c73c113`; ipc run `20261211T152912Z-1141`: PIPEW to PIPER 64 KiB through the 4096-byte ring, sha256 equal, 0.899 MiB/s (0.62-1.14 over 7 runs) |
+| EOF/backpressure/ABEND cleanup | 202 (EXP-004), 204 | **met (lab).** EXP-004 run `20261206T224507Z-1999` (pass as calibrated); ipc run `20261211T152912Z-1141`: EOF at the exact byte, `EPIPE`, writer WAITs without spinning (13.7 ms CPU over a 5 s stall), live pipes 0 after every case, 0 KiB residue after caught ABENDs, 524 KiB after forcing two children |
+| Architecture ADR and measured storage budget | 205 | **accepted 2026-12-12.** ADR 0015 (PM-C for the lab and as the M3 base; PM-A rejected; PM-B not the base; M3 entry needs M-5, UFSD fixes, cross-address-space tests); budget note §3 (shell bookkeeping under 150 KiB of 7372 KiB, child footprint unmeasured, so which limit binds first is open; about 15 forced ends to the contiguous 512 KiB spawn floor, extrapolated from one two-child case). Independent high review r2 VERIFIED (`8dbd46a`); accepted by the human |
+| Measure common/private storage, task creation time, concurrent capacity, resource recovery (spec §5 M0b/M2 paragraph) | 201, 202, 204, 205 | **met, with gaps listed** (budget note §4): no guest figure for a running child's module and runtime footprint, prototype spawn latency, more than 2 concurrent children or a TSO logon's CSA/SQA, so which lab limit binds first is open; EXP-001 figures labelled invalid-run |
+| ADR 0014 tranche check (item 8) | 205 | **done:** stream-only utilities blocked on libose terminal descriptors (OSE-208) and production foreground pipelines (OSE-209), both proposed as BACKLOG; no utility card proposed |
 
 ## Task board
 
@@ -91,9 +94,11 @@ Merged to main after independent review (2026-11-26):
 | OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | MERGED (2026-12-07 as `d268027`; review r9 `b7a0c53`; EXP-002 invalid by its rule, EXP-004 pass as calibrated, step 5 CSA finding; findings note `docs/research/2026-12-07-m2-experiments-start-and-recovery.md`) | high, high review and human | coordinator |
 | OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | MERGED (2026-12-10 as `32a21a6`; phase 1 and phase 2 VERIFIED (r4, r7); guest run 20261210T105213Z-488 34/34; accepted limit: a child ABEND outside try() ends the shell; deferred: H-I1, SA03, H-R1, H-A1) | high, high review and human | coordinator |
 | OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | MERGED (2026-12-11 as `c73c113`; phase 1 VERIFIED r4, phase 2 VERIFIED r6; R204-10..12 closed; guest run `20261211T152912Z-1141`, M1 `20261211T154333Z-802` and OSE-203 `20261211T155416Z-1019` pass) | high, high review and human | coordinator |
-| OSE-205 | M2 architecture ADR, storage budget, gate review; proposes the ADR 0014 enabling cards | BACKLOG (OSE-201..204 merged; ready to claim when released) | high, high review and human (M2 gate) | — |
+| OSE-205 | M2 architecture ADR, storage budget, gate review; proposes the ADR 0014 enabling cards | VERIFIED (2026-12-11; focused review r2 `8dbd46a` closed R205-1..4; ADR 0015 Accepted by the human 2026-12-12; merge instructed) | high, high review and human (M2 gate) | coordinator |
 | OSE-206 | M2 experiment EXP-008: task key isolation in one address space | MERGED (2026-12-07 as `ab462ad`; review r2 `cdf73b9`; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
 | OSE-207 | Functionality-led utilities proposal (ADR 0014) | MERGED (2026-12-11 as `8284359`; ADR 0014 Accepted by the human, no separate independent review) | high and human | coordinator |
+| OSE-208 | libose terminal descriptors: fds 0–1 to TGET/TPUT when not pipes (ADR 0014 enabling card 1) | READY (released by the human 2026-12-12) | high, high review | — |
+| OSE-209 | Production foreground pipelines in the native shell (ADR 0014 enabling card 2; after OSE-208) | BACKLOG (released by the human 2026-12-12; READY when OSE-208 is VERIFIED or MERGED) | high, high review | — |
 
 ## Decisions needed from the human
 Resolved for delivery policy (2026-12-11, human):
@@ -103,8 +108,12 @@ Resolved for M2 (2026-12-05, human):
 - **OSE-202 A1, A3 approved in advance**, including writing and running the EXP-004 step 5 CSA helper; no second approval needed. Independent review of the helper before it runs still applies.
 - **EXP-008 approved in advance**, including Phase B's test-only authorized program (written and run on a disposable image); no second approval needed. Card OSE-206.
 
+Resolved for M2 (2026-12-12, human):
+- **ADR 0015 Accepted** after independent high review r2 VERIFIED (`8dbd46a`): PM-C is the process model for the lab and the M3 base; PM-A rejected; PM-B not the base; the EXP-008 key-switching alternative not pursued; lab limits kept, with the first binding limit open. OSE-205 merge instructed.
+- **OSE-208 released to READY; OSE-209 released**, READY once OSE-208 is VERIFIED or MERGED.
+
 Open for M2:
-- **OSE-203:** phase 2 (code) starts only after you approve the reviewed design, in particular its rule for children running during the shell's SVC 244 windows.
+- **Declare M2 or keep it open.** Not yet decided: whether M2 closes with EXP-001's and EXP-002's figures labelled invalid-run (no rerun proposed) and with the budget note §4 gaps open.
 
 Resolved 2026-11-26:
 - The OSE-002 gate was amended (recording only; enforcement in OSE-013).
@@ -141,6 +150,8 @@ Resolved 2026-11-26:
    OSE-203 phase 2 merged 2026-12-10 as `32a21a6` after review r7 VERIFIED.
 3. Next: OSE-204 (bounded pipe), then OSE-205 (ADR, storage budget, M2 gate).
    OSE-204 merged 2026-12-11 after phase 2 review r6 VERIFIED (R204-10..12 closed). Next: OSE-205.
+   OSE-205 IMPLEMENTED 2026-12-11 on `task/OSE-205-m2-architecture-adr-and-gate`: ADR 0015 Proposed, budget note, M2 gate table, OSE-208/209 proposed. Next: independent high review, then the human's M2 decision.
+   Review r2 VERIFIED (`8dbd46a`); ADR 0015 accepted and OSE-205 merge instructed by the human 2026-12-12; OSE-208 READY, OSE-209 released after OSE-208. M2 declaration still open.
 4. ADR 0014 accepted 2026-12-11 (OSE-207). After OSE-205, the planned order is: the libose terminal-descriptor card and the production foreground-pipeline card (each its own review), then the first stream-only utility cards under ADR 0012; path-aware utilities wait for M-5 and the unauthorized libose/UFSD client path. The human releases each card to READY.
 4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
 
@@ -1231,3 +1242,11 @@ Independent high review of `e934af2..aa60069` on `review/OSE-204-r5`: **changes 
 ## OSE-204 phase 2 review r6 — 2026-12-11
 
 Focused high review of `252de50..929431a` on `review/OSE-204-r6`: **VERIFIED.** R204-10 is closed: completed-close bits, live-peer validation and a `try()`-wrapped fallback POST cover the interrupted explicit-close seam without posting a known ended peer; symmetric saved guest seams reach exact-prefix EOF and `EPIPE`, with `PCL=1`, live pipes 0 and `RPA=0`. R204-11 is closed: both FREEK and TOTALK are enforced. R204-12 is closed: the H-P1 oracle requires the wait bit, matching ECB, RCLOSED|FORCED, S202, completed close and a live shell. Saved IPC run `20261211T152912Z-1141`, M1 run `20261211T154333Z-802` and process run `20261211T155416Z-1019` support the handoff and share the new build hashes. Host 409 OK/16 skipped; repository, range and changed-added-line password-value checks pass. No guest rerun, lease, authorized execution, merge or push.
+
+## OSE-205 review r1 — 2026-12-11
+
+Independent high review of `82c3225..6d136fc` on `review/OSE-205-r1`: **changes requested; ADR 0015 remains Proposed and M2 remains open.** R205-1/P2: the budget says storage is not binding for eight children despite leaving the module/C-runtime footprint unmeasured and exercising only two. R205-2/P2: the 15–24 forced-end range mixes the largest-block metric used by the contiguous 512 KiB spawn probe with EXP-004's total-free metric; 24 cannot predict that floor. R205-3/P2: EXP-002's STC CSA/SQA figures are applied to TSO users even though TSO cost was not measured. R205-4/P2: ADR 0015 says SQA cost grows with churn/per cycle, but cycle 3 showed no further decrease. The process-model direction, M3 entry sequence and OSE-208/209 tranche cards are otherwise sound. Host 409 OK/16 skipped; repository, range and password-value checks pass. No guest run, lease, authorized execution, merge or push.
+
+## OSE-205 review r2 — 2026-12-11
+
+Focused high review of `c76ef15..ed9d135` on `review/OSE-205-r2`: **VERIFIED.** R205-1 is closed by limiting the sub-150 KiB figure to static bookkeeping and leaving the child footprint/first binding limit open. R205-2 is closed: only largest-block loss informs the contiguous 512 KiB floor, with about 15 ends labelled an extrapolation from one two-child case; total-free residue gives no second estimate. R205-3 is closed: minimal-STC CSA/SQA stays a PM-B comparator and TSO common storage is unmeasured. R205-4 is closed: the record states 8/60/60 KiB and no further cycle-3 decrease, without a churn-growth claim. No unrelated meaning changed. Host 409 OK/16 skipped; repository, range and password-value checks pass. No guest run, lease, authorized execution, merge or push. ADR 0015 remains Proposed; the human's M2 decision is next.
