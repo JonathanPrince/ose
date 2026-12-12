@@ -1,5 +1,5 @@
 # OSE-210 — OMVS-style full-screen terminal: output area, input line at the bottom, PF keys
-Status: BACKLOG (proposed 2026-12-12 at the human's request; the human releases it to READY)
+Status: BACKLOG (released by the human 2026-12-12; phase 1 READY when OSE-208 phase 1 is VERIFIED; phase 2 after OSE-208 and OSE-209 merge; proposed 2026-12-12 at the human's request)
 Milestone: post-M2 functionality track (ADR 0014), delivering the "terminal" part of spec §5's M4 row early on its own card; single-user lab
 Dependencies: OSE-208 (terminal descriptors: the `TERM` ops boundary this card replaces under a screen owner); OSE-209 (foreground pipelines: the shell's foreground/background distinction drives the INPUT/RUNNING state); ADR 0013, 0014, 0015 (Accepted)
 Owner:
