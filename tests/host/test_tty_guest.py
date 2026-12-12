@@ -91,6 +91,17 @@ class Oracle(unittest.TestCase):
         finally:
             g.ig = old
 
+    def test_before_end_takes_only_this_childs_lines(self):
+        # run 20261212T223052Z-15245: DUMP DONE first shown on the end screen
+        g = _driver()
+        end = (" TTYT DUMP DONE RC=0\n [12] exit status 0\n $\n _fg 'ttyt dump n=2'\n"
+               " A9A9A915\n TTYT DUMP DONE RC=12\n [13] exit status 0\n $")
+        self.assertEqual(g.field(g.before_end(end, 13), r"TTYT DUMP DONE RC=(-?\d+)"), "12")
+        self.assertEqual(g.field(g.before_end(end, 12), r"TTYT DUMP DONE RC=(-?\d+)"), "0")
+        self.assertEqual(g.before_end(end, 14), "")
+        self.assertIsNone(g.field(g.before_end(" TTYT DUMP DONE RC=0\n [12] exit status 0\n"
+                                               " [13] exit status 0\n", 13), r"TTYT DUMP DONE RC=(-?\d+)"))
+
     def test_forced_pstatus_pattern(self):
         g = _driver()
         ps = (" OMVST PS1 CH=0 RUN=0 ABN=1 PID=12 DRC=0\n"
@@ -100,6 +111,87 @@ class Oracle(unittest.TestCase):
     def test_ttyt_mode_is_case_insensitive(self):
         src = (ROOT / "tests" / "guest" / "tty" / "ttyt.c").read_text(encoding="utf-8")
         self.assertIn("tolower((unsigned char)a[i])", src)
+
+
+class B1Output(unittest.TestCase):
+    """R208-8: T-B1's output check is decided by TTYT's TPUT report, and
+    omission, other chunking and a split at X'25' each fail it."""
+
+    @staticmethod
+    def report(puts, n=None):
+        lines = [" TTYT P{} F={} L={} S={} H={}".format(i + 1, *p) for i, p in enumerate(puts)]
+        lines.append(" TTYT PUTS N={}".format(len(puts) if n is None else n))
+        return "\n".join([" L1", " ", " kkkkkkkkkkkk"] + lines + [" TTYT LINES DONE", " PART"])
+
+    def test_expected_puts_are_the_design(self):
+        g = _driver()
+        k = 0x92                                         # cp037 'k'
+        self.assertEqual(g.B1_PUTS, [
+            (1, 2, 0xD3 + 0xF1, "D3F1"),
+            (1, 1, 0x40, "40"),                          # the empty line: one blank
+            (1, 255, 255 * k, "92" * 8),
+            (1, 45, 45 * k, "92" * 8),
+            (1, 3, 0xC1 + 0x25 + 0xC2, "C125C2"),        # X'25' inside one line
+            (2, 2, 0xC5 + 0xF2, "C5F2"),
+        ])
+
+    def test_exact_report_passes(self):
+        g = _driver()
+        self.assertTrue(g.b1_output_ok(self.report(g.B1_PUTS)))
+
+    def test_screen_k_run_alone_fails(self):
+        g = _driver()
+        self.assertFalse(g.b1_output_ok(" kkkkkkkkkkkkkkkkkkkk\n A\n B\n TTYT LINES DONE\n PART"))
+
+    def test_omitted_empty_line_fails(self):
+        g = _driver()
+        puts = [p for i, p in enumerate(g.B1_PUTS) if i != 1]
+        self.assertFalse(g.b1_output_ok(self.report(puts)))
+
+    def test_wrong_chunking_fails(self):
+        g = _driver()
+        k = 0x92
+        for chunks in ((300,), (254, 46), (255, 44), (80, 80, 80, 60)):
+            puts = g.B1_PUTS[:2] + [(1, c, c * k, "92" * min(c, 8)) for c in chunks] + g.B1_PUTS[4:]
+            self.assertFalse(g.b1_output_ok(self.report(puts)), chunks)
+
+    def test_x25_as_delimiter_fails(self):
+        g = _driver()
+        split = [(1, 1, 0xC1, "C1"), (1, 1, 0xC2, "C2")]
+        self.assertFalse(g.b1_output_ok(self.report(g.B1_PUTS[:4] + split + g.B1_PUTS[5:])))
+        # X'25' dropped from the line
+        dropped = [(1, 2, 0xC1 + 0xC2, "C1C2")]
+        self.assertFalse(g.b1_output_ok(self.report(g.B1_PUTS[:4] + dropped + g.B1_PUTS[5:])))
+
+    def test_wrong_descriptor_or_count_fails(self):
+        g = _driver()
+        wrong_fd = g.B1_PUTS[:5] + [(1,) + g.B1_PUTS[5][1:]]
+        self.assertFalse(g.b1_output_ok(self.report(wrong_fd)))
+        self.assertFalse(g.b1_output_ok(self.report(g.B1_PUTS, n=7)))
+        self.assertIsNone(g.b1_puts(self.report(g.B1_PUTS).replace(" TTYT PUTS N=6", "")))
+
+    def test_b1_output_is_required(self):
+        g = _driver()
+        self.assertIn("b1_output", g.REQUIRED)
+        self.assertNotIn("b1_output", g.MEASURED)
+
+    def test_x25_is_not_a_string_literal(self):
+        # cc370 emits the escape \x25 inside a string literal as X'15' (a
+        # newline), so the X'25' case must come from an initializer
+        import re
+        for p in sorted((ROOT / "tests" / "guest").rglob("*.c")) + sorted((ROOT / "src").rglob("*.c")):
+            for lit in re.findall(r'"(?:[^"\\\n]|\\.)*"', p.read_text(encoding="utf-8")):
+                self.assertNotRegex(lit.lower(), r"\\x25", f"{p.relative_to(ROOT)}: {lit}")
+        src = (ROOT / "tests" / "guest" / "tty" / "ttyt.c").read_text(encoding="utf-8")
+        self.assertIn("g_x25[4] = { 0xC1, 0x25, 0xC2, 0x15 }", src)
+        self.assertIn("write(1, g_x25, 4);", src)
+
+    def test_ttyt_reports_the_trace(self):
+        src = (ROOT / "tests" / "guest" / "tty" / "ttyt.c").read_text(encoding="utf-8")
+        self.assertIn('"TTYT P%d F=%d L=%d S=%lu H=%s"', src)
+        self.assertIn('"TTYT PUTS N=%d"', src)
+        # the report precedes PART, so the terminator's line is not traced
+        self.assertLess(src.index("otfd_tron = 0;"), src.index('write(1, "PART", 4);'))
 
 
 if __name__ == "__main__":

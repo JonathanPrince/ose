@@ -12,7 +12,8 @@ Design: docs/research/2026-12-12-libose-terminal-descriptors-design.md §9.
             T-E1 (a) _fg 'ttyt echo' and (b) _pipe 'ttyt echo' 'ttyr hex',
             the same typed lines, the same bytes; T-D1 the D1 table (and
             H-T7, T-B1 input bytes); T-F1 the TPUT seam at each flush site;
-            T-B1 output lines and the terminator's flush; T-M1 (H-T6);
+            T-B1 output lines (the TPUTs, R208-8) and the terminator's
+            flush; T-M1 (H-T6);
             T-A1 attention in a child's read (H-T1); T-L1 a long line
             (H-T2); T-A2 attention during output (H-T3); T-I1 a background
             child's fd 0 reads 0; R208-3: OSE_SPAWN_NULL refused for fd 1,
@@ -94,6 +95,8 @@ REQUIRED = {
     "f1_seam": "T-F1: TPUT failure at each flush site gives the §3 result; failed lines never shown",
     "b1_terminator": "§3: a partial line is sent by the terminator after the program returns",
     "b1_fd2": "D3: write(2) reaches the terminal",
+    "b1_output": ("T-B1 (R208-8): the TPUTs themselves: L1; an empty line as one blank; a 300-byte "
+                  "line as 255 then 45; A X'25' B as one 3-byte line; E2 on fd 2"),
     "m1_lines": "T-M1: all six printf/write(1) lines shown",
     "a1_alive": "T-A1: attention during a child's read: the child ends and the shell takes the next command",
     "i1_background": "T-I1: a background child's fd 0 reads 0 at once, isatty 0 ENOTTY, S_IFCHR; fd 1 the terminal",
@@ -117,7 +120,6 @@ MEASURED = {
     "h_t6": "H-T6: printf and write(1) lines in program order",
     "h_t7": "H-T7: a typed cent sign reaches the program as X'4A'",
     "b1_input": "T-B1: what TGET EDIT returns for blanks, mixed case and an empty line",
-    "b1_output": "T-B1: an empty line, a 300-byte line, X'25' inside a line",
     "null_freek": "R208-3: free private storage before/after a NULL child that returns",
 }
 
@@ -169,6 +171,17 @@ def ended(s, pid, label, timeout=60):
     scr = _nwait(s, rf"^\s*\[{pid}\] [^\n]*$", label, timeout) or ""
     _ENDED[0] = scr
     return field(scr, rf"^\s*\[{pid}\] ([^\n]*)$")
+
+
+def before_end(text, pid):
+    """The part of text that belongs to child pid: after the previous
+    child's status line, up to pid's own ("[pid] ..." lines, ended())."""
+    m = list(re.finditer(rf"^\s*\[{pid}\] [^\n]*$", text, re.M))
+    if not m:
+        return ""
+    head = text[:m[-1].start()]
+    prev = list(re.finditer(r"^\s*\[\d+\] [^\n]*$", head, re.M))
+    return head[prev[-1].end():] if prev else head
 
 
 def drain_to_prompt(s, label):
@@ -311,6 +324,41 @@ def case_f1(s):
     drain_to_prompt(s, "f1_after")
 
 
+def _put(fd, data):
+    """One expected TPUT as TTYT reports it: (fd, len, byte sum, head hex)."""
+    return (fd, len(data), sum(data), data[:8].hex().upper())
+
+
+# The TPUTs 'ttyt lines' makes before PART (design §3: X'15' ends a line and
+# is not sent, an empty line is one blank, a line holds 255 bytes, X'25' is
+# an ordinary byte); bytes as on MVS (cp037).
+B1_PUTS = [
+    _put(1, "L1".encode("cp037")),
+    _put(1, b"\x40"),
+    _put(1, "k".encode("cp037") * 255),
+    _put(1, "k".encode("cp037") * 45),
+    _put(1, "A".encode("cp037") + b"\x25" + "B".encode("cp037")),
+    _put(2, "E2".encode("cp037")),
+]
+B1_PUT = r"^\s*TTYT P(\d+) F=(\d+) L=(\d+) S=(\d+) H=([0-9A-F]*)\s*$"
+
+
+def b1_puts(text):
+    """TTYT's TPUT report: the list of (fd, len, sum, head) in order, or None
+    if the report is missing, out of order or does not match its count."""
+    rows = re.findall(B1_PUT, text, re.M)
+    n = field(text, r"^\s*TTYT PUTS N=(\d+)\s*$")
+    if n is None or [int(r[0]) for r in rows] != list(range(1, len(rows) + 1)) or len(rows) != int(n):
+        return None
+    return [(int(f), int(ln), int(sm), h) for _, f, ln, sm, h in rows]
+
+
+def b1_output_ok(text):
+    """R208-8: the TPUTs equal B1_PUTS exactly (no omission, no other
+    chunking, no split at X'25')."""
+    return b1_puts(text) == B1_PUTS
+
+
 def case_b1(s):
     pid = fg(s, "ttyt lines", "b1_fg")
     if pid:
@@ -321,9 +369,10 @@ def case_b1(s):
         CHECKS["b1_terminator"] = i_done >= 0 and i_part > i_done and st == "exit status 0"
         CHECKS["b1_fd2"] = re.search(r"^\s*E2\s*$", scr, re.M) is not None
         ks = re.findall(r"k{10,}", scr)
-        DATA["b1_output"] = {"k_runs": [len(x) for x in ks], "x25_line": field(scr, r"^\s*(A.B)\s*$"),
-                             "status": st}
-        CHECKS["b1_output"] = bool(ks)
+        # the TPUT report decides (R208-8); what the screen shows is recorded
+        DATA["b1_output"] = {"puts": b1_puts(scr), "want": B1_PUTS, "k_runs": [len(x) for x in ks],
+                             "x25_shown": re.findall(r"^\s*(A\s*B|A|B)\s*$", scr, re.M), "status": st}
+        CHECKS["b1_output"] = b1_output_ok(scr) and st == "exit status 0"
     else:
         drain_to_prompt(s, "b1_after")
 
@@ -390,8 +439,10 @@ def case_l1(s):
             scr2 = _nwait(s, r"TTYT D2 N=-?\d+", "l1_d2b", 30) or ""
         d1 = field(scr + "\n" + scr2, r"TTYT D1 N=(-?\d+) E=(\w+)")
         d2 = field(scr2, r"TTYT D2 N=(-?\d+) E=(\w+) X=(\w*)")
-        rc = field(scr2 + scr, r"TTYT DUMP DONE RC=(-?\d+)")
         st = ended(s, pid, "l1_end")
+        # DUMP DONE may first appear on the end screen (run 20261212T223052Z-15245)
+        done = r"TTYT DUMP DONE RC=(-?\d+)"
+        rc = field(before_end(_ENDED[0], pid), done) or field(scr2 + scr, done)
         DATA["l1"] = {"d1": d1, "d2": d2[:2] if d2 else None, "d2_x_prefix": d2[2][:20] if d2 else None,
                       "lastrc": rc, "status": st}
         CHECKS["h_t2"] = d1 is not None and d1[0] == "255" and rc == "12"

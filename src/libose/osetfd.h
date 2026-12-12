@@ -70,6 +70,19 @@ void otfd_mvsops(OTFD_ENV *e);          /* osetfdw.c: tget and tput (MVS)  */
 /* Test programs and host tests only (T-F1): the next otfd_failput TPUTs
 ** fail with RC 99 without reaching the terminal. */
 extern int otfd_failput;
+/* Test programs and host tests only (T-B1 output, R208-8): while
+** otfd_tron is nonzero, each TPUT handed to the terminal is recorded
+** (descriptor, length, byte sum, first bytes); at most OTFD_NTRACE. */
+#define OTFD_NTRACE   16
+typedef struct {
+    int           fd;
+    int           len;
+    unsigned long sum;
+    unsigned char head[8];
+} OTFD_TRACE;
+extern int otfd_tron;
+extern int otfd_ntrace;
+extern OTFD_TRACE otfd_trace[OTFD_NTRACE];
 #endif
 
 #endif

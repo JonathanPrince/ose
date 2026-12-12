@@ -17,7 +17,11 @@
 **                     each  TTYT D<i> N=<r> E=<errno name> X=<hex>
 **   ttyt lines        T-B1/§3: lines, an empty line, a 300-byte line, X'25'
 **                     inside a line, a line on fd 2, then "PART" with no
-**                     newline left for the terminator; TTYT LINES DONE
+**                     newline left for the terminator; before PART, each
+**                     TPUT the lines made (the otfd_trace seam, R208-8):
+**                       TTYT P<i> F=<fd> L=<len> S=<byte sum> H=<hex, 8 max>
+**                       TTYT PUTS N=<count>
+**                     then TTYT LINES DONE
 **   ttyt mix          T-M1 (H-T6): printf and write(1) lines alternately,
 **                     P1 W1 P2 W2 P3 W3; TTYT MIX DONE
 **   ttyt fail         T-F1: the TPUT seam (otfd_failput) at each flush site;
@@ -141,17 +145,35 @@ static int do_dump(int n)
     return 0;
 }
 
+/* A X'25' B NL. Not a string literal: cc370 emits the escape \x25 in one as
+** X'15' (seen in run 20261212T223052Z-15245, R208-8); an initializer
+** keeps X'25'. */
+static const unsigned char g_x25[4] = { 0xC1, 0x25, 0xC2, 0x15 };
+
 static int do_lines(void)
 {
     static unsigned char big[301];
+    char h[20];
+    int i;
 
+    otfd_ntrace = 0;
+    otfd_tron = 1;                   /* R208-8: the TPUTs themselves */
     write(1, "L1\n", 3);
     write(1, "\n", 1);                  /* an empty line: one blank */
     memset(big, 'k', 300);
     big[300] = '\n';
     write(1, big, 301);                 /* 255, then 45 */
-    write(1, "A\x25" "B\n", 4);         /* X'25' is an ordinary byte */
+    write(1, g_x25, 4);                 /* X'25' is an ordinary byte */
     write(2, "E2\n", 3);
+    otfd_tron = 0;
+    for (i = 0; i < otfd_ntrace; i++) {
+        hex(h, otfd_trace[i].head, otfd_trace[i].len, 8);
+        sprintf(g_msg, "TTYT P%d F=%d L=%d S=%lu H=%s", i + 1, otfd_trace[i].fd,
+                otfd_trace[i].len, otfd_trace[i].sum, h);
+        term_put(g_msg);
+    }
+    sprintf(g_msg, "TTYT PUTS N=%d", otfd_ntrace);
+    term_put(g_msg);
     write(1, "PART", 4);                /* the terminator sends it */
     term_put("TTYT LINES DONE");
     return 0;

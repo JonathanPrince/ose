@@ -1,5 +1,5 @@
 # OSE-208 — libose terminal descriptors: fds 0–1 to TGET/TPUT when they are not pipes
-Status: IMPLEMENTED (phase 2, 2026-12-12: code, host and guest tests done; guest run of record `20261212T190137Z-4664` 22/22; OSE-203, OSE-204 and M1 suites pass; awaiting independent high review)
+Status: IMPLEMENTED (phase 2 rework r5, 2026-12-12: R208-8 and R208-9 addressed; the strict T-B1 oracle found a test-program defect (cc370 emits the escape \x25 in a string literal as X'15'), fixed; rework run `20261212T224123Z-15477` 23/23; awaiting focused review)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -130,6 +130,38 @@ Full evaluation at phase 1 (it defines user-visible I/O semantics). R0: `omvster
 - **Regression suites** (each under its own lease and disposable volume, same baseline): OSE-203 `tests/guest/process/run.sh` run `20261212T191001Z-4821` `ok=True` RC 0; OSE-204 `tests/guest/ipc/run.sh` run `20261212T192207Z-4965` `ok=True` RC 0; M1 `tests/guest/m1/run.sh` run `20261212T193547Z-5106` phase 1 and phase 2 `ok=True` RC 0.
 - **Not run:** nothing planned for phase 2 remains unrun. No authorized code was added; no shared guest was changed.
 - **Next action:** independent high review of phase 2 (`2ead642..` this commit), including findings 1–4.
+
+### Rework r5 — 2026-12-12 (coordinator)
+Review r5 (`2ef0835`) fast-forwarded into the branch.
+- **R208-8 (P2), the T-B1 output oracle:**
+  - `src/libose/osetfd.c`/`.h`: a test seam beside `otfd_failput`, only under `-DOSE_TFD_SEAM`. While `otfd_tron` is nonzero, each TPUT handed to the terminal is recorded in `otfd_trace` (at most `OTFD_NTRACE` 16) with its descriptor, length, byte sum and first 8 bytes. A seam-failed TPUT is not recorded. Without the seam, `send()` makes the same single `tput` call as before; the `#else` branch is the old statement.
+  - `tests/guest/tty/ttyt.c`, `ttyt lines`: tracing is on for the lines before `PART`. TTYT then reports each call as `TTYT P<i> F=<fd> L=<len> S=<sum> H=<hex>`, then `TTYT PUTS N=<n>`, all through `term_put`, which is not traced.
+  - `tests/guest/tty/tty_guest.py`: `b1_output` is now **required**. It passes only if the report equals `B1_PUTS` exactly and the child exits 0. `B1_PUTS` is six calls: `L1`; the empty line as one X'40'; 255 then 45 `k`; `C125C2` as one 3-byte line; `E2` on fd 2. The k runs and the lines shown on screen are only recorded.
+  - Host regressions: `test_tty_guest.B1Output` has 10 tests. The exact report passes. Each of these fails: a k run alone on the screen; an omitted empty line; chunkings 300, 254+46, 255+44 and 80×3+60; X'25' as a line delimiter; X'25' dropped; the wrong descriptor; a count mismatch. `B1_PUTS` is checked against the design, and `b1_output` is checked to be in REQUIRED.
+  - `test_osetfd.c` `t_trace`: 16 checks, now 102/0 in total; the floor in `test_libose` is raised to 100. They cover: trace off; the six calls; a seam failure not recorded; agreement with the recording TPUT; the bound; reset.
+  - `test_libose.ExternalNames` now also scans file-scope data objects for 8-character external-name clashes (see the build failure below).
+- **Found with the strict oracle (for the reviewer):**
+  5. **The X'25' case never sent X'25'.**
+     - Guest run `20261212T223052Z-15245` (`ok=False`, only `b1_output`) traced the TTYT line `"A\x25" "B\n"` as two 1-byte TPUTs, `C1` and `C2`.
+     - `cc370 -O1 -S` in the pinned toolchain image shows why. The escape `\x25` inside a string literal is emitted as `DC X'15'`, the newline. An initializer, an assignment or an integer 0x25 keeps X'25'.
+     - libose behaved as designed: it ended the line at X'15'. So the earlier runs, including the run of record `20261212T190137Z-4664` and the review repeat `20261212T220617Z-10241`, tested a newline in this case, not X'25'. That is why `A` and `B` were on separate display lines.
+     - TTYT now writes `static const unsigned char g_x25[4] = { 0xC1, 0x25, 0xC2, 0x15 }`.
+     - Host test `test_x25_is_not_a_string_literal` rejects the escape in string literals in all `src/` and `tests/guest/` C sources; none are left.
+     - Recorded in `docs/research/2026-11-26-toolchain.md` (Character set table).
+     - With real X'25', the line is one 3-byte TPUT, and the terminal shows `A:B` on one line.
+  6. **H-T2's measurement was timing-dependent.** In run `-15245`, `TTYT DUMP DONE RC=12` was first shown on the child's end screen, which the driver did not read, so `h_t2` reported false although the screen shows RC 12. The driver now takes the RC from this child's part of the end screen (`before_end`), with host test `test_before_end_takes_only_this_childs_lines`. Applied to that run's saved screen `t-87-l1_end.txt`, it returns 12.
+- **R208-9 (P3):** the `close`, `read` and `write` rows of `docs/compatibility.md` now name the guest runs: `20261212T190137Z-4664` and the review repeat `20261212T220617Z-10241`, 22/22; rework run `20261212T224123Z-15477`, 23/23.
+- **Guest runs** (`sh tests/guest/tty/run.sh`, lease on the disposable `ose-g208-a`, baseline restored each time, leases released, no container left):
+  - First attempt: the cc370 build failed before any lease or guest step. `otfd_trace` and `otfd_traceon` both map to the MVS name `OTFD@TRA` (IFOX00 IFO196). The flag was renamed `otfd_tron`, and the 8-character name test now covers data objects.
+  - Run `20261212T223052Z-15245`: `ok=False`, 22/23; only `b1_output` failed, which is finding 5. `h_t2` false is finding 6.
+  - **Run `20261212T224123Z-15477`: `ok=True`, 23/23 required, driver RC 0, clean shutdown.**
+    - `b1_output` equals `B1_PUTS`.
+    - H-T1, H-T2 (RC 12, 255 then 46), H-T4–H-T7 true. H-T3 false, as in finding 4: the flood gave 59 lines, then 1 `EIO`.
+    - Free private area 7368 KiB before and after.
+    - Hashes: OMVST `7e6b1edf…`, TTYT `a0233d93…`. Evidence `summary.txt` SHA-256 `0c77b5951c1e880cb872a432760ca6ae67875dde614ae0ab8611cc748540c33e`.
+- **Host:** `test_osetfd` 102/0; `osetfd.c` also builds without the seam (`-Wall -Werror`); `test_tty_guest` 19 OK; `test_libose` 12 OK; full host suite `python -I -m unittest discover -s tests/host -p "test_*.py"` Ran 437 OK, RC 0; `check_repo` RC 0; `git diff --check` clean.
+- **Not run:** the OSE-203, OSE-204 and M1 suites were not rerun. The production path changed only in `send()`: the same one `tput` call, with its arguments in locals. Everything else is under `-DOSE_TFD_SEAM`, which only TTYT/TTYR and the host tests build. No authorized code was added; no shared guest was changed.
+- **Next action:** focused review of `2ef0835..` this commit (R208-8, R208-9, findings 5–6).
 
 ## Independent review and gate result
 

@@ -434,6 +434,50 @@ static void t_partial(void)
     CHECK(otfd_write(1, "c" NL "d", 3) == -EIO, "carry-over line fails: EIO");
 }
 
+/* ---- the T-B1 trace seam (R208-8): exactly the TPUTs handed to the terminal */
+
+static void t_trace(void)
+{
+    static char big[301];
+    int i;
+
+    term_map();
+    otfd_write(1, "x" NL, 2);
+    CHECK(otfd_ntrace == 0, "off: nothing recorded");
+    otfd_tron = 1;
+    otfd_write(1, "L1" NL, 3);
+    otfd_write(1, NL, 1);
+    memset(big, 'k', 300);
+    big[300] = NL[0];
+    otfd_write(1, big, 301);
+    otfd_write(1, "A\x25" "B" NL, 4);
+    otfd_write(2, "E2" NL, 3);
+    otfd_failput = 1;
+    otfd_write(1, "F" NL, 2);           /* a seam failure never reaches the terminal */
+    otfd_tron = 0;
+    otfd_write(1, "y" NL, 2);
+    CHECK(otfd_ntrace == 6, "six TPUTs recorded: %d", otfd_ntrace);
+    CHECK(otfd_trace[0].fd == 1 && otfd_trace[0].len == 2 && otfd_trace[0].sum == 'L' + '1'
+          && memcmp(otfd_trace[0].head, "L1", 2) == 0, "L1");
+    CHECK(otfd_trace[1].len == 1 && otfd_trace[1].head[0] == 0x40 && otfd_trace[1].sum == 0x40,
+          "the empty line: one blank");
+    CHECK(otfd_trace[2].len == 255 && otfd_trace[2].sum == 255UL * 'k', "255 bytes: %d", otfd_trace[2].len);
+    CHECK(otfd_trace[3].len == 45 && otfd_trace[3].sum == 45UL * 'k', "then 45: %d", otfd_trace[3].len);
+    CHECK(otfd_trace[4].len == 3 && memcmp(otfd_trace[4].head, "A\x25" "B", 3) == 0,
+          "X'25' inside one line");
+    CHECK(otfd_trace[5].fd == 2 && otfd_trace[5].len == 2, "E2 on fd 2");
+    for (i = 0; i < 6; i++)
+        CHECK(otfd_trace[i].len == g_loglen[i + 1], "trace %d matches the TPUT log", i);
+    /* full: at most OTFD_NTRACE, no overrun */
+    term_map();
+    otfd_tron = 1;
+    for (i = 0; i < OTFD_NTRACE + 4; i++)
+        otfd_write(1, "z" NL, 2);
+    CHECK(otfd_ntrace == OTFD_NTRACE, "bounded: %d", otfd_ntrace);
+    otfd_reset();
+    CHECK(otfd_tron == 0 && otfd_ntrace == 0, "reset clears the trace");
+}
+
 int main(void)
 {
     setvbuf(stdout, 0, _IONBF, 0);
@@ -443,6 +487,7 @@ int main(void)
     t_write();
     t_fail();
     t_partial();
+    t_trace();
     printf("SUMMARY %d %d\n", g_ok, g_fail);
     return g_fail != 0;
 }

@@ -102,7 +102,7 @@ class OsetfdC(unittest.TestCase):
             m = re.search(r"SUMMARY (\d+) (\d+)", r.stdout)
             self.assertIsNotNone(m, r.stdout)
             self.assertEqual(int(m.group(2)), 0, r.stdout)
-            self.assertGreaterEqual(int(m.group(1)), 80)
+            self.assertGreaterEqual(int(m.group(1)), 100)
             self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_builds_without_the_seam(self):
@@ -176,11 +176,25 @@ def _external_functions(text: str):
     return out
 
 
+_DATA = re.compile(r"^(?!static\b|extern\b|typedef\b|return\b)[A-Za-z_][\w \*]*?[ \*]([A-Za-z_]\w*)"
+                   r"[ \t]*(?:\[[^\]\n]*\])?[ \t]*(?:=[^;\n]*)?;", re.M)
+
+
+def _external_data(text: str):
+    """Names of non-static objects defined at file scope (one per line), e.g.
+    the -DOSE_TFD_SEAM test variables: cc370 maps them to 8-character
+    external names as it does functions (otfd_trace/otfd_traceon, R208-8)."""
+    return [m.group(1) for m in _DATA.finditer(text)]
+
+
 class ExternalNames(unittest.TestCase):
     def test_libose_names_unique_in_8(self):
         names = []
         for c in sorted(LIBOSE.glob("*.c")):
-            names += _external_functions(c.read_text(encoding="utf-8"))
+            t = c.read_text(encoding="utf-8")
+            names += _external_functions(t) + _external_data(t)
+        self.assertIn("otfd_failput", names)
+        self.assertIn("otfd_trace", names)
         self.assertIn("open", names)
         self.assertIn("ose_path_resolve", names)
         seen = {}
@@ -209,6 +223,14 @@ class ExternalNames(unittest.TestCase):
         for known in ("rename", "fopen", "ufsnew", "UFS#FOPN", "@@APFSET"):
             self.assertIn(known, seen)
         self.assertEqual(clash, [])
+
+    def test_data_scanner(self):
+        src = ("int otfd_failput;\nint otfd_traceon;\nOTFD_TRACE otfd_trace[OTFD_NTRACE];\n"
+               "static int g_x;\nextern int e;\n    int local;\nunsigned long n = 3;\n")
+        names = _external_data(src)
+        self.assertEqual(names, ["otfd_failput", "otfd_traceon", "otfd_trace", "n"])
+        # the collision the guest build hit (IFO196, OTFD@TRA) is seen
+        self.assertEqual({n[:8].upper() for n in names[1:3]}, {"OTFD_TRA"})
 
     def test_name_scanner(self):
         src = "int open(const char *p, int f, ...)\n{\n}\nstatic int fail(int e)\n{\n}\n" \

@@ -28,6 +28,28 @@ static unsigned char g_in[OTFD_LINE + 1];
 static OUTFD g_out[2];
 #ifdef OSE_TFD_SEAM
 int otfd_failput;
+int otfd_tron;
+int otfd_ntrace;
+OTFD_TRACE otfd_trace[OTFD_NTRACE];
+
+static void tput_rec(int fd, const unsigned char *b, int len)
+{
+    OTFD_TRACE *t;
+    int i;
+
+    if (!otfd_tron || otfd_ntrace >= OTFD_NTRACE)
+        return;
+    t = &otfd_trace[otfd_ntrace++];
+    t->fd = fd;
+    t->len = len;
+    t->sum = 0;
+    memset(t->head, 0, sizeof t->head);
+    for (i = 0; i < len; i++) {
+        t->sum += b[i];
+        if (i < (int)sizeof t->head)
+            t->head[i] = b[i];
+    }
+}
 #endif
 
 void otfd_env(const OTFD_ENV *e)
@@ -43,6 +65,8 @@ void otfd_reset(void)
     memset(g_out, 0, sizeof g_out);
 #ifdef OSE_TFD_SEAM
     otfd_failput = 0;
+    otfd_tron = otfd_ntrace = 0;
+    memset(otfd_trace, 0, sizeof otfd_trace);
 #endif
 }
 
@@ -78,15 +102,21 @@ int otfd_is(int fd)
 static int send(OUTFD *o)
 {
     static const unsigned char blank = OTFD_BLANK;
+    const unsigned char *b = o->len ? o->b : &blank;
+    int n = o->len ? o->len : 1;
     int rc;
 
 #ifdef OSE_TFD_SEAM
     if (otfd_failput > 0) {
         otfd_failput--;
         rc = 99;
-    } else
+    } else {
+        tput_rec(o == &g_out[0] ? 1 : 2, b, n);
+        rc = g_env->tput(b, n);
+    }
+#else
+    rc = g_env->tput(b, n);
 #endif
-    rc = g_env->tput(o->len ? o->b : &blank, o->len ? o->len : 1);
     o->len = 0;
     if (rc)
         g_lastrc = rc;
