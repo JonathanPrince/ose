@@ -13,13 +13,14 @@
 ## Summary of the design
 
 1. **The shell owns the screen.** At start, if the terminal is a 3270 that supports it, the shell enters full-screen mode (GTTERM, STFSMODE ON, STTMPMD ON, as BREXX FSS does) and draws the z/OS OMVS screen: output area, the `===>` input line at the bottom, the status indicator, `ESC=¢` and the PF key lines (§2). Otherwise it stays in today's line mode (§9).
-2. **Children never call TGET/TPUT under the screen.** A child's terminal fds reach the screen through one **terminal channel** object per session, a pseudo-terminal-like pair (§7) with a new descriptor-map kind `TTY` (`isatty` 1). Input line discipline (escape conversion and OSE-208 D1 Ctrl-D) runs once, in the screen owner.
-3. **RUNNING and INPUT as on z/OS.** TSO/VTAM cannot wait for the keyboard and for output at the same time (ZOS-UG p.14). So the shell alternates: while a foreground command runs it polls (TGET ASIS NOWAIT plus a short timed wait on the channel) and shows output (RUNNING); when no command runs, or the foreground child reads its terminal, or output has been quiet for a while, it issues TGET ASIS WAIT (INPUT) and later output waits in the channel until Enter or Refresh (§3).
+2. **Children never call TGET/TPUT under the screen.** A child's terminal fds reach the screen through a pseudo-terminal-like **terminal channel** (§7) with a new descriptor-map kind `TTY` (`isatty` 1): one **input object** per session, read by at most one child at a time, and one OSE-204 pipe object per child as its **output ring**, written only by that child and drained only by the shell, so the OSE-204 single-writer, single-reader protocol holds unchanged (R210-1). Input line discipline (escape conversion and OSE-208 D1 Ctrl-D) runs once, in the screen owner.
+3. **RUNNING and INPUT as on z/OS.** TSO/VTAM cannot wait for the keyboard and for output at the same time (ZOS-UG p.14). So the shell alternates: while a foreground command runs it polls (drain the output rings, TGET ASIS NOWAIT, then `usleep`, a plain STIMER WAIT with no exit, R210-4) and shows output (RUNNING); when no command runs, or the foreground child reads its terminal, or output has been quiet for a while, it issues TGET ASIS WAIT (INPUT) and later output waits in the rings until Enter or Refresh (§3).
 4. **PF keys** follow the z/OS defaults PF1–PF12 repeated on PF13–PF24. Provided: SubCmd, Return, Top, Bottom, BackScr, Scroll, Refresh, FwdRetr, Retrieve, and as optional functions HalfScr, Control, Hide/NoHide, PFShow/NoPFShow, Alarm/NoAlarm, AutoScroll/NoAutoScroll, Quit. Not provided, with reasons: Help (phase 2 minimum is a one-panel summary or "not provided", decision F5), TSO (§10), NextSess, PrevSess, Open (one session), Echo/NoEcho (no termios) (§4).
 5. **Escape character:** default `¢` (X'4A'), up to 8 escape characters, conversion of escape + letter to the control character per ZOS-UG appendix D; OSE-208 D1 (Ctrl-D, final escape) unchanged (§5).
-6. **Interrupt without signals:** `¢c`, `¢v` and attention (PA1) set an interrupt flag on the channel; the foreground child's next channel `read` or `write` returns `EINTR` once. Forcing the child to end stays a separate, explicit act (decision F1, §6).
-7. **Storage:** one channel object of about 4.4 KiB, a scrollback of `LINES` lines (default 4 screens, range 25–3000 as on z/OS) at most about 240 KiB at 3000 × 80, and two screen buffers of about 4 KiB each for a model 2. The default costs under 20 KiB, against 7372 KiB free (§8).
-8. **Code page:** OSE uses IBM-1047 as z/OS UNIX does; the screen owner does not translate bytes; it substitutes a visible character for bytes that would be 3270 orders on the screen, and only on the screen (decision F2, §11).
+6. **Interrupt without signals:** `¢c`, `¢v` and attention (PA1) set an interrupt flag in the channel attachment of every process of the current foreground job that has a `TTY` fd; each such process's next channel `read` or `write` returns `EINTR` once. Input and interrupt belong to a foreground job generation and are cleared when that job ends (R210-2). Forcing the job to end stays a separate, explicit act (decision F1, §6).
+7. **Storage:** an input object of about 0.3 KiB, one 4144-byte ring and a 32-byte attachment per child with a `TTY` fd (at most 8, 33 KiB), a scrollback of `LINES` lines (default 4 screens, range 25–3000 as on z/OS) and two screen buffers of about 4 KiB each for a model 2. The default costs under 60 KiB with 8 children, against 7372 KiB free (§8).
+8. **Code page:** not decided here (decision F2 stays open, R210-3). The pinned evidence does not establish which code pages cc370 and the harness terminal use; a guest byte/glyph probe (G-CP) comes first. Independent of F2, the screen owner substitutes a visible character for bytes that would be 3270 orders, on the screen only (§11).
+9. **Entering and leaving full screen** follow BREXX's sequence, including STLINENO before STFSMODE OFF, with a defined unwind for every partial entry, every way out and every failed restoration call (§9a, R210-5).
 
 ## 1. What exists today
 
@@ -27,14 +28,16 @@
 |---|---|---|---|
 | X-1 | The shell reads lines with TGET EDIT,WAIT and writes with TPUT EDIT,WAIT, 255-byte lines. Attention ends a shell TGET with RC 8 (STAX exit `CVTBRET`). | `src/omvs/omvsterm.c`; OSE-208 §1 E-5, E-7 (OSE-101 runs `20261209T224140Z-131`, `20261209T225632Z-987`) | observed |
 | X-2 | OSE-208 phase 2 gives a `TERM` fd 0 TGET EDIT lines with the D1 Ctrl-D rule and fds 1–2 line-buffered TPUT EDIT,WAIT,HOLD, through an ops table `OTFD_ENV {tget, tput}`. A background child gets a `NULL` fd 0 (kind 3, eye `OSEFDM02`). | `src/libose/osetfd.h`, `osetfd.c`, `osetfdw.c` at `d5cd15d`; OSE-208 decisions D1, D2 | documented (host tests only; guest run pending) |
-| X-3 | BREXX FSS opens full screen with GTTERM (SVC 94 code 17), then STFSMODE ON (SVC 94, R0 X'12000000', R1 X'C0000000') and STTMPMD ON (R0 X'14000000', R1 X'80000000'); closes with both OFF (R1 0). | `brexx370:fss/fss.c:398-450, 526`; `src/rxtso.c:82-111, 209` | documented |
+| X-3 | BREXX FSS opens full screen with GTTERM (SVC 94 code 17), then STFSMODE ON (SVC 94, R0 X'12000000', R1 X'C0000000') and STTMPMD ON (R0 X'14000000', R1 X'80000000'). `fssTerm` frees its buffers, then calls STLINENO(1) (R0 X'13000000', R1 1), STFSMODE OFF and STTMPMD OFF (R1 0), in that order, and checks no return code. | `brexx370:fss/fss.c:398-450, 526-545`; `src/rxtso.c:82-127, 209` | documented |
 | X-4 | BREXX writes with TPUT FULLSCR (long parameter list, ASID 0, flags X'03' = CONTROL+ASIS), reads with TGET ASIS (R1 X'81'\|buffer) and TGET ASIS NOWAIT (R1 X'91'\|buffer). For NOWAIT, R15 4 with an untouched buffer means no input. | `brexx370:src/rxtso.c:130-200`; `TPUT.macro:95-104` (FULLSCR = CONTROL + ASIS) ; `TGET.macro:64, 75` | documented |
 | X-5 | BREXX's screen: Write X'F1' or Erase/Write Alternate X'7E', WCC, SBA X'11', Start Field X'1D', Insert Cursor X'13'. Reshow AID X'6E' makes it rewrite the screen. For a timed read it polls TGET NOWAIT with a sleep between polls. | `brexx370:fss/fss.c:1196-1211, 1265-1304` | documented |
 | X-6 | 3270 AIDs as BREXX defines them: Enter X'7D', PF1–9 X'F1'–X'F9', PF10–12 X'7A'–X'7C', PF13–21 X'C1'–X'C9', PF22–24 X'4A'–X'4C', Clear X'6D', reshow (PA2) X'6E'. PA1 and PA3 are not defined there. | `brexx370:fss/fss.h:59-85` | documented |
 | X-7 | BREXX runs unauthorized and uses these calls. | audit A-3 E-2 (`brexx370:mbt.toml:60-62, 146`) | documented |
-| X-8 | `ose_waitpid` waits with `WAIT ECBLIST=` through libc370 `ecb_waitlist`; libc370 declares `usleep`. | `src/process/prspawn.c:19-20, 40`; `src/libose/include/unistd.h:4` | documented |
+| X-8 | `ose_waitpid` waits with `WAIT ECBLIST=` through libc370 `ecb_waitlist`. libc370 `usleep(usec)` is `STIMER WAIT,TUINTVL=usec/26` (at least 1 unit): no exit routine and nothing left outstanding when it returns. | `src/process/prspawn.c:19-20, 40`; libc370 `fcde4e8` `src/unistd/usleep.c:3-15` | documented |
+| X-11 | OSE-204 pipe: only the writer advances `wpos`, only the reader `rpos`; only the reader WAITs on `recb`, only the writer on `wecb`; `wake()` POSTs only when the peer's wait bit is set and never when the pipe is FORCED (H-P1). `osp_read` returns without WAIT when bytes are present (`osp_avail` > 0). | `src/ipc/osepipe.c:7-17, 72-88, 138-177`; `osepipe.h:45-54, 77-83` | documented (OSE-204 VERIFIED) |
 | X-9 | z/OS OMVS: "TSO/VTAM provides no way to wait for keyboard input and TTY output at the same time under TSO". In INPUT state the shell "will not send any more output to the display screen" until Refresh, Clear, PA2 or PA3. | ZOS-UG p.14, p.20 | documented |
-| X-10 | cc370 compiles `[` `]` to code points that a cp037 3270 shows as `Ý` `¨`. | `tasks/OSE-101-omvs-shell-skeleton.md:112` | observed |
+| X-10 | The `[` and `]` that cc370 compiled into a format string were displayed as `Ý` and `¨` on the harness 3270. Which code pages are involved is explicitly a hypothesis there. | `tasks/OSE-101-omvs-shell-skeleton.md:112-114` | observed (glyphs); hypothesis (code pages) |
+| X-12 | cc370 maps narrow string literals to CP037 and `\n` to X'15'. | `docs/research/2026-11-26-toolchain.md:75-77` (cc370 repo notes; `hello.s`) | documented / observed |
 
 ## 2. Screen layout
 
@@ -55,22 +58,25 @@ The screen owner is the shell's own task, the one that holds the STAX exit. It i
 
 **INPUT** (z/OS: "ready for input and will not send any more output"): TGET ASIS,WAIT. The shell enters INPUT when:
 - no foreground command runs (the shell shows its prompt), or
-- the foreground child is blocked reading its terminal (the channel's "reader waiting" flag, §7), or
+- the foreground job's input reader is blocked reading its terminal (the input object's "reader waiting" flag, §7), or
 - the foreground child has written nothing for `T_quiet` (proposed 2 s; z/OS says only "after a short time", ZOS-UG p.14; tunable in phase 2).
 
 **RUNNING**: a loop of
-1. move all bytes from the channel's output ring into the scrollback;
+1. move the bytes of every child's ring into the scrollback (`osp_avail`, then `osp_read` of at most that many, which never WAITs, X-11);
 2. redraw if the visible area changed, at most once per `T_draw` (proposed 0.5 s) or at once when a screen of new output is pending;
 3. TGET ASIS,NOWAIT: if a key arrived, handle it (§4); RC 8 (attention) is handled as in §6;
-4. wait on `ECBLIST` {channel output ECB, foreground child end-of-task ECB} with a timeout. The timeout comes from a timer: STIMER REAL with an exit that POSTs a third ECB is the preferred form (hypothesis H-S6; `STIMER.macro` allows `REAL` with an exit); the fallback is `usleep` slices as BREXX does (X-5). Poll interval proposed 100 ms; its CPU cost is measured (§14).
+4. test, without WAIT, the end-of-task ECBs of the foreground job's processes (posted bit) and reap ended ones (OSE-203 paths);
+5. `usleep(T_poll)` (X-8), proposed 100 ms, then repeat.
 
-A child's output while the shell is in INPUT stays in the channel ring; when the ring is full the child's `write` blocks, as a pipe writer does (OSE-204 §3). This is z/OS behaviour (output "storing it in a buffer", ZOS-UG p.14). Enter, Refresh, Clear, PA2 or PA3 ends the TGET, and the shell drains the ring and returns to RUNNING if a foreground command is still running.
+The shell WAITs on no ECB in RUNNING (R210-4): STIMER REAL with an exit was considered and dropped, because an early wake would leave a timer outstanding whose exit could POST a reused or freed ECB, and `TTIMER CANCEL` ordering would have to be proven. `usleep` is synchronous and leaves nothing behind, so early wakes, repeated loops and shell exit need no timer cleanup. The cost is up to `T_poll` of extra latency and the CPU time of polling, measured by S-6. The rings never get a POST from the shell's polling (the shell never sets the read side's wait bit, X-11).
 
-**MORE...:** when more than one output area of new output arrived since the user last pressed a key, the shell stops at a full screen and shows `MORE...`; Scroll, HalfScr, Bottom or Clear advance (ZOS-UG p.20). With AUTOSCROLL (default) the stop applies only to output newer than the last key; with NOAUTOSCROLL the output area does not move until a scroll key. The channel still fills meanwhile, so a fast writer is held back by back-pressure, not lost.
+A child's output while the shell is in INPUT stays in that child's ring; when the ring is full the child's `write` blocks on its own `wecb`, as a pipe writer does (OSE-204 §3). This is z/OS behaviour (output "storing it in a buffer", ZOS-UG p.14). Enter, Refresh, Clear, PA2 or PA3 ends the TGET, and the shell drains the rings and returns to RUNNING if a foreground command is still running.
 
-**NOT ACCEPTED:** input typed while the foreground child has an unread input line already in the channel (one-line slot, §7) is not accepted; the line stays in the input field and the status says `NOT ACCEPTED` (ZOS-UG p.21).
+**MORE...:** when more than one output area of new output arrived since the user last pressed a key, the shell stops at a full screen and shows `MORE...`; Scroll, HalfScr, Bottom or Clear advance (ZOS-UG p.20). With AUTOSCROLL (default) the stop applies only to output newer than the last key; with NOAUTOSCROLL the output area does not move until a scroll key. The rings still fill meanwhile, so a fast writer is held back by back-pressure, not lost.
 
-**Typeahead:** Enter during RUNNING passes the line to the channel's input slot if it is empty, as z/OS lets the user type to a running application; the shell's own command line is read only when no foreground command runs.
+**NOT ACCEPTED:** input typed while the foreground job has an unread input line already in the input object (one-line slot, §7) is not accepted; the line stays in the input field and the status says `NOT ACCEPTED` (ZOS-UG p.21).
+
+**Typeahead:** Enter during RUNNING passes the line to the input slot, tagged with the current foreground generation, if the slot is empty, as z/OS lets the user type to a running application; the shell's own command line is read only when no foreground command runs. A line the job did not read is not passed on when the job ends (§7, "Generations").
 
 ## 4. Keys
 
@@ -114,8 +120,8 @@ A child's output while the shell is in INPUT stays in the channel ring; when the
 z/OS: `¢c` (Ctrl-C) or `¢v` "interrupt a command" (ZOS-UG p.19, p.28); the z/OS shell then sends SIGINT. OSE has no signals (card non-goal) and keeps the STAX exit `CVTBRET`.
 
 **Proposal (decision F1, recommended option a):**
-- (a) **Interrupt flag.** `¢c` or `¢v` alone on an input line, or attention (PA1) while the shell is in TGET (RC 8, X-1), sets the channel's interrupt flag and wakes the foreground child if it waits on the channel. The child's next channel `read` or `write` returns `-1`/`EINTR` once and clears the flag, as OSE-208 does for attention in TGET (OSE-208 §4). The status line says `INTERRUPT SENT`. A program that does no terminal I/O does not see it.
-- A **second** interrupt within 5 s while the same child still runs asks "end process N? (y)" on the input line; `y` ends it as the existing `exit`-twice path does (S13E, `src/omvs/omvs.c:345`). This is the only forced end; it costs the measured residue (budget §2: up to 436 KiB largest block per forced child), so it is never automatic.
+- (a) **Interrupt flag per process.** `¢c` or `¢v` alone on an input line, or attention (PA1) seen by the shell (TGET RC 8, X-1; H-S3 for NOWAIT), sets the interrupt flag in the attachment (§7) of **every process of the current foreground generation** and wakes each one where it may wait: its own ring's `wecb` (through `osp_peer`, X-11) and, for the input reader, the input object's ECB. Each process's next `TTY` `read` or `write` returns `-1`/`EINTR` once and clears its own flag (CS), as OSE-208 does for attention in TGET (OSE-208 §4). So every stage of a foreground pipeline that has a `TTY` fd gets its own interrupt. **Narrower promise:** a stage whose fds 0–2 are all pipes has no attachment and sees no interrupt; it sees end of file or `EPIPE` as its neighbours end. Background processes have generation 0 and never get one. The status line says `INTERRUPT SENT`. A program that does no terminal I/O does not see it.
+- A **second** interrupt within 5 s while the same generation still runs asks "end the foreground job (pids …)? (y)" on the input line; `y` ends its processes as the existing `exit`-twice path does (S13E, `src/omvs/omvs.c:345`). This is the only forced end; it costs the measured residue (budget §2: up to 436 KiB largest block per forced child), so it is never automatic.
 - (b) Alternative: `¢c` forces the child at once. Rejected as default: each forced end loses storage until LOGOFF (budget §3, about 15 forced ends to the spawn floor).
 - (c) Alternative: interrupt not provided in phase 2; `¢c` is passed to the child as the byte X'03'. Simplest, least z/OS-like.
 
@@ -123,34 +129,56 @@ Attention while the shell is in RUNNING (no TGET outstanding): attention stays p
 
 ## 7. How processes reach the screen: the terminal channel
 
-**Object.** One per session, created by the shell when it enters full-screen mode, in the shell's subpool 0 as the OSE-204 pipe objects are:
+The channel has three kinds of parts, each with one writer and one waiter per word or ECB (R210-1). All live in the shell's subpool 0, as OSE-204 pipe objects do.
 
-| Part | Size | Content |
+**Input object** (`OSETTYI1`, one per session, about 0.3 KiB):
+
+| Field | Written by | Meaning |
 |---|---|---|
-| Header | 64 bytes | eye `OSETTY01`, lock word (CS, as OSE-204 §2), output ECB (owner waits), input ECB (reader waits), flags: reader waiting, interrupt, hangup (shell leaving full screen), writer/reader reference counts |
-| Input slot | 4 + 256 bytes | one converted line: length, flags (Ctrl-D mark, no-newline), bytes |
-| Output ring | 4096 bytes | the OSE-204 ring code reused unchanged (OSE-204 §2) |
+| `gen` | shell only | current foreground generation; 0 when no foreground job runs |
+| `slot` (len, flags Ctrl-D/no-newline, 256 bytes), `slotgen` | shell fills (only when `len` is 0); the reader empties with CS `len` → 0 | one converted line and the generation it was typed for |
+| `iecb` | waiter: the input reader only; poster: the shell only | line arrived, interrupt, hangup, generation ended |
+| `rwait` | the reader sets before WAIT, clears after; the shell reads | "reader waiting", which moves the shell to INPUT (§3) |
+| `hangup` | shell only | the shell left full screen |
 
-About **4.4 KiB**. One slot, not a queue: canonical input is one line at a time and the owner refuses further input (NOT ACCEPTED, §3) until the child has read it.
+At most one process is the input reader: only a foreground job gets `TTY` as fd 0 (OSE-208 D2: a background child gets `NULL`), and in a foreground pipeline only the first stage has fd 0 from the terminal (the others read pipes). So the single-waiter rule for `iecb` holds by construction; a second `TTY` fd 0 in one generation is refused by the spawn code (host test).
 
-**Descriptor map.** A new kind `TTY` (4) with the channel's address, valid only under a new eye `OSEFDM03` (the OSE-208 pattern: older readers refuse a map with a kind they do not know). The shell writes `TTY` where it writes `TERM` today; `NULL` (fd 0 of a background child, D2) is unchanged; pipes are unchanged. Background children get `TTY` for fds 1–2, as on z/OS background jobs write to the terminal.
+**Output ring** (one OSE-204 pipe object per child that has a `TTY` fd 1 or 2, 4144 bytes): the child is its only writer and the shell its only reader, so OSE-204's protocol applies unchanged (X-11): the child WAITs on `wecb` when full and the shell's drain POSTs it; the shell never WAITs on `recb` (it calls `osp_read` only after `osp_avail` > 0), so `recb` is never POSTed. fds 1 and 2 of one child share its ring: they are used by one task, which can be in only one `write` at a time, so there is still one writer; libose counts the child's `TTY` output fds and closes the write end when the last one closes. This keeps a child's stdout and stderr in program order, as one terminal does. The shell's pipe table limit (4 pipes, OSE-204) does not apply: rings are kept in their own table of 8, one per process slot.
 
-**libose.** `TTY` fds use a channel implementation beside OSE-208's: `read` takes the slot's bytes (the Ctrl-D mark gives the D1 result: 0 with nothing before it, then the pending newline), `write` appends to the ring (blocking when full), `isatty` 1, `fstat` `S_IFCHR`, `lseek` `ESPIPE`, `EINTR` as §6, and `EIO` after hangup. D1 is not applied again: the owner already applied it. This replaces, under a screen owner, the TGET/TPUT ops of OSE-208 (OSE-208 "Forward compatibility"); the `TERM` kind and its TGET/TPUT path remain for line mode (§9).
+**Attachment** (`OSETTYA1`, 32 bytes, one per child with any `TTY` fd): pid, generation (the foreground generation it was spawned in, or 0 for background), interrupt flag (shell sets with CS, the child clears with CS), and the addresses of its ring and, for the input reader only, the input object. Every `TTY` map entry of the child points at its attachment.
 
-**Shell's own output.** Built-ins, prompts and messages go straight into the scrollback, not through the channel; ordering against children's output is by arrival in the owner, which is the order the owner drains the ring.
+**Descriptor map.** A new kind `TTY` (4) with the attachment's address, valid only under a new eye `OSEFDM03` (the OSE-208 pattern: older readers refuse a map with a kind they do not know). `NULL` (fd 0 of a background child, D2) and pipes are unchanged. Background children get `TTY` for fds 1–2, as background jobs on z/OS write to the terminal.
 
-**Cleanup.** When the shell leaves full-screen mode (exit, QUIT, fallback after an error), it sets hangup and posts both ECBs; children then get `EIO` on the channel and are reaped by the existing paths (OSE-203). The object is freed only when no child holds a reference, as OSE-204 frees pipes.
+**libose.** `TTY` fds: `read` (fd 0 only) takes the slot if `slotgen` equals the attachment's generation (the Ctrl-D mark gives the D1 result: 0 with nothing before it, then the pending newline); otherwise it sets `rwait`, clears `iecb`, checks again, and WAITs (the OSE-204 clear–check–wait order). `write` appends to the child's ring. Both check, before and after every WAIT: own interrupt flag → `EINTR` once; `hangup` → `EIO`; for `read`, `gen` no longer equal to its generation → `EIO`. The ring write uses `osp_write` with one added, optional abort test (a pointer to the attachment, checked after each wake; with a null pointer `osp_write` is exactly OSE-204's), reviewed with phase 2. `isatty` 1, `fstat` `S_IFCHR`, `lseek` `ESPIPE`. D1 is not applied again: the owner already applied it. This replaces, under a screen owner, the TGET/TPUT ops of OSE-208 (OSE-208 "Forward compatibility"); the `TERM` kind and its TGET/TPUT path remain for line mode (§9).
+
+**Generations** (R210-2). The shell:
+1. **before spawning a foreground job** sets `gen` to a new number (a counter, never 0, never reused within the session) and spawns every stage with that generation in its attachment; a typeahead slot from an earlier generation is discarded first (see 4);
+2. **background spawns** get generation 0: no input, no interrupt;
+3. **during the job** fills the slot only with `slotgen = gen`;
+4. **when the last process of the generation has been reaped** (normal end, caught ABEND, uncaught ABEND or forced end, all through the OSE-203 reap paths), sets `gen` to 0, then empties the slot with CS if `slotgen` is the ended generation and writes "omvs: input not read by the command was discarded (RETRIEVE recalls it)" to the output area. The line stays in the retrieve stack. POSIX would leave it in the terminal queue for the shell to read as a command; OSE does not run a line typed for a program as a command. This is a stated divergence;
+5. **interrupt flags** live in attachments, so they end with the process: a later job cannot inherit one.
+
+**Shell's own output.** Built-ins, prompts and messages go straight into the scrollback; ordering against children's output is the order in which the shell drains the rings (each child's own output stays in order).
+
+**Cleanup per path** (each ring and attachment freed only after its process is reaped and the ring drained):
+
+| Path | Ring | Attachment, input |
+|---|---|---|
+| normal end, caught ABEND | the child's cleanup closes the write end (`osp_close`/`osp_finish`, OSE-204 R204-10); the shell drains the rest, closes the read end, frees | freed at reap; generation step 4 |
+| uncaught ABEND, forced end (S13E) | OSE-204 force path sets FORCED before DETACH; the shell drains without any POST (X-11), frees | freed at reap; generation step 4 |
+| shell leaves full screen with children alive | `hangup` set; the shell wakes each ring's writer (`osp_peer`, not FORCED ones) and the input reader; each gets `EIO`; then the existing exit path ends and reaps them | freed at reap |
 
 ## 8. Storage
 
 | Item | Size | Note |
 |---|---|---|
-| Channel | 4.4 KiB | one per session |
+| Input object | 0.3 KiB | one per session |
+| Rings and attachments | 4176 bytes per child with a `TTY` fd; at most 8 = 33 KiB | allocated at spawn, freed at reap |
 | Two screen buffers (out, in) | 2 × (R × C × 2) for 3270 orders: about 7.5 KiB for 24 × 80, about 13 KiB for 43 × 80 | as BREXX sizes them, `fss.c:439` |
 | Scrollback | `LINES` × average line length; default 4 output areas = 80 lines on 24 × 80, at most 80 × 80 = 6.4 KiB; at 3000 lines up to 3000 × C | ZOS-CMD: 25–3000, default "roughly four screens"; lines stored as length + bytes in one block |
 | Retrieve stack | 20 × 256 = 5 KiB | |
 
-Default total under **25 KiB**; with `LINES(3000)` on 80 columns about **260 KiB**. Against the budget (7372 KiB free at shell start; spawn needs a contiguous 512 KiB, budget §3), the default is negligible; the maximum is not, so phase 2 allocates the scrollback once at start and refuses a `LINES` value whose block does not leave the 512 KiB spawn floor plus 1 MiB free (proposed margin; the escalation trigger "storage exceeds the budget" is not reached by the default).
+Default total under **25 KiB** with no children and under **60 KiB** with 8; with `LINES(3000)` on 80 columns about **290 KiB**. Against the budget (7372 KiB free at shell start; spawn needs a contiguous 512 KiB, budget §3), the default is negligible; the maximum is not, so phase 2 allocates the scrollback once at start and refuses a `LINES` value whose block does not leave the 512 KiB spawn floor plus 1 MiB free (proposed margin; the escalation trigger "storage exceeds the budget" is not reached by the default).
 
 ## 9. Line mode stays
 
@@ -162,30 +190,71 @@ The shell stays in today's line mode (OSE-208 terminal descriptors, `TERM` kind)
 
 The existing s3270 guest harness keeps working in line mode; the new full-screen tests drive s3270 in full screen (`String`, `Enter`, `PF(n)`, `PA(n)`, `Clear`, `Ascii`).
 
+## 9a. Entering and leaving full screen (R210-5)
+
+The shell keeps one done-bit per step; leaving undoes only what is done and clears each bit as it goes, so it can be called again (recovery after an ABEND, then `finish()`) without repeating a call.
+
+**Entry**, in order; a failure runs the unwind shown and continues in line mode with a one-line TPUT EDIT message naming the step and RC:
+
+| Step | Call | On failure |
+|---|---|---|
+| E1 | GTTERM; screen at least 24 × 80 | nothing to undo |
+| E2 | allocate screen buffers, scrollback, input object, ring table | free what was allocated |
+| E3 | STFSMODE ON (as X-3) | free E2 |
+| E4 | STTMPMD ON | STLINENO(1), STFSMODE OFF, free E2 |
+| E5 | first TPUT FULLSCR (Erase/Write) | the full leave sequence |
+
+**Leave**, the same sequence on every way out: `exit`/QUIT, fallback after a later TPUT or TGET failure, the shell's recovery after a caught ABEND, and `finish()`:
+
+| Step | Action |
+|---|---|
+| L1 | set `hangup`, wake children (§7 cleanup); no wait for them here |
+| L2 | STLINENO(1), if E3 is done (BREXX order, X-3) |
+| L3 | STFSMODE OFF, if E3 is done |
+| L4 | STTMPMD OFF, if E4 is done |
+| L5 | free screen buffers and scrollback (rings, attachments and the input object are freed when the last child is reaped) |
+| L6 | if any of L2–L4 returned RC ≠ 0: TPUT EDIT "omvs: terminal mode not fully restored (STLINENO/STFSMODE/STTMPMD rc=…); press CLEAR; LOGOFF if the screen stays unusable" |
+
+A failed L2–L4 does not stop the later steps. In `finish()` the leave sequence runs **first**, before the JSCBAUTH and STAX checks, so their messages are written in line mode. After the leave sequence, children are ended and reaped by the existing exit paths, which now write only to the line-mode terminal.
+
+An **unrecovered ABEND** (the test build's `_abendx`, or a failure in recovery itself) skips the leave sequence. What TSO/VTAM restores when the command ends abnormally in full-screen mode is not documented in the pinned sources (hypothesis H-S10).
+
 ## 10. TSO key and subcommand mode
 
 - **TSO (PF6): not provided** in phase 2. On z/OS it suspends the shell for TSO/E command mode. OSE runs as a CALLed program; to run TSO commands it would have to attach a command processor with a CPPL and give it the terminal in line mode. That is a design of its own (a later card if wanted). The key says "TSO: not provided; exit the shell to use TSO".
 - **SUBCOMMAND mode: provided** with these subcommands, the z/OS names: `RETURN`, `QUIT` (= `exit`), `QUITALL` (= `QUIT`), `HIDE`, `NOHIDE`, `PFSHOW`/`PF`, `NOPFSHOW`/`NOPF`, `ALARM`, `NOALARM`, `AUTOSCROLL`, `NOAUTOSCROLL`, `TOP`, `BOTTOM`, `SCROLL`, `BACKSCR`, `HALFSCR`, `REFRESH`, `RETRIEVE`, `FWDRETR`, `HELP` (per F5). The status shows `SUBCOMMAND`. Unknown subcommands give an error at the top of the output area with a separator line (ZOS-UG p.14).
 - **Start operands** in the CALL parameter, z/OS spelling: `ESCAPE('…')`, `LINES(n)`, `PFn(function)`, `PFSHOW`/`NOPFSHOW`, `ALARM`/`NOALARM`, `AUTOSCROLL`/`NOAUTOSCROLL`, plus OSE's `LINEMODE`. The existing test parameters (`_nostax`) keep working.
 
-## 11. Code page
+## 11. Code page (decision F2 open, R210-3)
 
-- **Decision F2 (recommended):** OSE's guest code page is **IBM-1047**, the z/OS UNIX code page, which is also what cc370 produces for `[` `]` (X-10 is consistent with this: X'AD'/X'BD' are `[`/`]` in 1047 and `Ý`/`¨` in 037). The 3270 emulator is set to 1047 (s3270 `-codepage 1047`; documented in the user setup). Spec §3.3 asks for a defined guest code page; this records it.
-- **No translation** of bytes in the channel or the scrollback: a program's bytes stay exact (spec §3.3).
-- **Display only:** before a TPUT FULLSCR, bytes below X'40' and X'FF' are shown as a substitute character (proposed `.`, X'4B'), because they would otherwise be 3270 orders (SBA X'11', SF X'1D', IC X'13' and others, X-5) and break the screen. Exceptions: X'15' ends the line, X'05' (tab) expands to the next multiple of 8 columns, X'2F' (BEL) rings the alarm if ALARM is set (ZOS-CMD default ALARM).
-- If the human prefers 037 (F2 option b), the escape character and conversion table stay the same; only `[`/`]` and a few other points differ, and the cc370 output would need translation for display.
+**What is known.**
+- cc370 maps narrow literals to CP037 (X-12), yet its `[` `]` were shown as `Ý` `¨` (X-10). In CP037, `Ý` and `¨` are X'AD' and X'BD', which are `[` and `]` in IBM-1047 and in the "bracket" variant of 037, while CP037's own brackets are X'BA' and X'BB'. So either cc370's table is not plain CP037 for these characters, or the harness terminal is not CP037, or both. The pinned evidence settles neither; OSE-101 labels the code pages a hypothesis.
+- z/OS OMVS does not assume the terminal and the shell share a code page: it converts at the screen with a character conversion table (`CONVERT`, default the null table BPXFX100; ZOS-CMD).
+- Spec §3.3 asks for a defined guest code page and byte-exact data.
+
+**What this note fixes regardless of F2.**
+- No translation of bytes in the rings, the input object or the scrollback: a program's bytes stay exact.
+- On the screen only: bytes below X'40' and X'FF' are shown as a substitute character, because they would otherwise be 3270 orders (SBA X'11', SF X'1D', IC X'13' and others, X-5) and break the screen. Exceptions: X'15' ends the line, X'05' (tab) expands to the next multiple of 8 columns, X'2F' (BEL) rings the alarm if ALARM is set (ZOS-CMD default ALARM). These code points are the same in CP037 and IBM-1047.
+
+**Options for F2**, chosen only after probe G-CP:
+- (a) guest code page IBM-1047, no conversion, emulator set to 1047;
+- (b) guest code page CP037 (as the toolchain note says for cc370), no conversion, cc370's bracket code points reconciled;
+- (c) a conversion table at the screen boundary between the terminal's code page and the guest's, as OMVS `CONVERT` does.
+
+**Probe G-CP** (guest, under a lease; a phase 2 precondition for any code-page-dependent part): a probe mode of the OSE-208 test program writes X'40'–X'FE' as a grid, and the cc370 literals `[ ] { } \ | ! ^ ~ ¬ ¢ # @ $`, in line mode and in full screen; s3270 runs once each with its code pages `cp037`, `bracket` and `cp1047`; the screen is captured with `Ascii` and the bytes with the hex mode. The same characters are typed and their TGET bytes recorded. Each run also checks that TSO's own messages (READY, IKJ messages), the shell banner and the existing guest tests' text read the same. The note's recommendation is made from that table.
 
 ## 12. Where it goes (phase 2, if approved)
 
 | File | Change |
 |---|---|
 | `src/omvs/omvsscr.[ch]` (new) | screen model: layout, scrollback, retrieve stack, status, PF dispatch, escape conversion, 3270 data stream build and inbound parse. Pure C, host-testable with no SVC. |
-| `src/omvs/omvsfs.c` (new) | GTTERM, STFSMODE, STTMPMD, TPUT FULLSCR, TGET ASIS (WAIT/NOWAIT) behind an ops table, as `osetfdw.c` does for OSE-208. |
-| `src/omvs/omvs.c` | start operands, full-screen/line-mode choice, RUNNING/INPUT loop, interrupt (F1), cleanup. |
-| `src/ipc/osetty.[ch]` (new) | channel object (reusing the OSE-204 ring and lock). |
+| `src/omvs/omvsfs.c` (new) | GTTERM, STFSMODE, STTMPMD, STLINENO, TPUT FULLSCR, TGET ASIS (WAIT/NOWAIT) behind an ops table with a failure seam per call, as `osetfdw.c` does for OSE-208. |
+| `src/omvs/omvs.c` | start operands, full-screen/line-mode choice, entry/leave sequence (§9a), RUNNING/INPUT loop, generations, interrupt (F1), cleanup. |
+| `src/ipc/osetty.[ch]` (new) | input object, attachments, ring table (rings are OSE-204 pipe objects). |
+| `src/ipc/osepipe.c` | optional abort test in `osp_write` (null pointer: unchanged). |
 | `src/ipc/osepipe.[ch]`, `src/process/prspawn.c` | kind `TTY` 4 and eye `OSEFDM03`. |
 | `src/libose/osefs.c`, new `osettyf.c` | `TTY` fds. |
-| tests | host: screen model, escape table, PF dispatch, data stream bytes, channel; guest: §14. |
+| tests | host: screen model, escape table, PF dispatch, data stream bytes, channel protocol (below), entry/leave with each seam; guest: §14. |
 
 ## 13. Reuse check (ADR 0012, full evaluation)
 
@@ -205,17 +274,22 @@ The existing s3270 guest harness keeps working in line mode; the new full-screen
 | H-S3 | attention during RUNNING (no TGET outstanding) makes the next TGET NOWAIT return RC 8 | S-3: PA1 while a child loops writing |
 | H-S4 | the AIDs of X-6 arrive as the first inbound byte; PA3 arrives as X'6B'; PA1 arrives as attention, not as an AID | S-4: every PF key, Enter, Clear, PA2, PA3 |
 | H-S5 | after Clear or PA2 the screen is blank and the shell's Erase/Write restores it | S-5 |
-| H-S6 | STIMER REAL with an exit that POSTs an ECB works unauthorized from the shell's task (else the `usleep` fallback) | S-6, and CPU time of 60 s of RUNNING polling |
+| H-S6 | `usleep(T_poll)` in the RUNNING loop keeps the CPU time of 60 s of polling small (proposed target: under 2 % of one engine) and attention during it stays pending for the next TGET NOWAIT | S-6: CPU time of a 60 s RUNNING period (measurement method fixed in phase 2); PA1 during a poll |
 | H-S7 | a child's output reaches the screen in RUNNING within `T_draw`, and is held (not lost) in INPUT until Refresh | S-7 |
 | H-S8 | escape conversion and D1 give the tabled bytes | host test, then S-8 with `ttyt hex` |
-| H-S9 | interrupt (F1) gives the foreground child one `EINTR` | S-9 |
+| H-S9 | interrupt (F1) gives each foreground process with a `TTY` fd one `EINTR`, and no background process any | S-9: one child; a two-stage `_pipe` with both stages on `TTY` fd 2; a background writer alongside |
+| H-S10 | after an unrecovered ABEND in full-screen mode TSO returns to a usable line-mode screen (READY, `TIME` answers) | S-15: `_abendx` in full screen |
 
-Acceptance (card): input line at the bottom runs commands; every provided PF key; RUNNING/INPUT follows a foreground child; a child's `read(0)`/`write(1)` reach the screen; attention as designed; line-mode fallback (`LINEMODE`); OSE-203, OSE-204, OSE-208 and M1 suites still pass.
+**Host tests of the channel (phase 2, required):** concurrent foreground and background writers into their own rings with the owner draining; fd 1 and fd 2 of one child in program order; a full ring blocking its writer until a drain; one `EINTR` per process per interrupt, cleared by its own I/O; a stale typeahead line discarded when its generation ends and not read by the next job; a background reader refused (`NULL` fd 0); a second `TTY` fd 0 in one generation refused; hangup giving `EIO` to a blocked reader and a blocked writer; drain of a FORCED ring with no POST; every ECB POSTed only by its documented poster (counted in the seam).
+
+**Guest tests of entry and leave (R210-5):** S-10 `exit` from full screen, then a TSO command (`TIME`) answers in line mode; S-11 QUIT; S-12 a seam fails each entry step E1–E5 in turn: line-mode prompt, and TSO usable after `exit`; S-13 a caught ABEND (`_abend`) in full screen: line mode, usable; S-14 a seam fails L2, L3 or L4: the message of L6 appears and the later steps still run; S-15 as H-S10.
+
+Acceptance (card): probe G-CP recorded and F2 decided before code-page-dependent code; input line at the bottom runs commands; every provided PF key; RUNNING/INPUT follows a foreground child; a child's `read(0)`/`write(1)` reach the screen; attention as designed; line-mode fallback (`LINEMODE`); OSE-203, OSE-204, OSE-208 and M1 suites still pass.
 
 ## Decisions for the human
 
-- **F1 interrupt:** (a) interrupt flag → one `EINTR`, a second interrupt offers a forced end (recommended); (b) force at once; (c) not provided, byte passed through.
-- **F2 code page:** (a) IBM-1047, no translation, emulator set to 1047 (recommended); (b) IBM-037.
+- **F1 interrupt:** (a) interrupt flag per foreground process with a `TTY` fd → one `EINTR` each, a second interrupt offers a forced end of the foreground job (recommended); (b) force at once; (c) not provided, byte passed through.
+- **F2 code page:** open until probe G-CP (§11): (a) IBM-1047, no conversion; (b) CP037, no conversion; (c) a conversion table at the screen boundary as OMVS `CONVERT`. No recommendation before the probe.
 - **F3 TSO key:** not provided in phase 2 (recommended); or a separate card for running TSO commands from the shell.
 - **F4 LINES:** default 4 output areas, range 25–3000, refused if it would leave less than the spawn floor plus 1 MiB (recommended).
 - **F5 HELP:** (a) a one-panel key and subcommand summary (recommended); (b) not provided.
@@ -223,6 +297,6 @@ Acceptance (card): input line at the bottom runs commands; every provided PF key
 ## Not settled here
 
 - The exact placement of blank lines around the input line (cosmetic, phase 2).
-- `T_quiet`, `T_draw` and the poll interval: proposed values, set by S-6/S-7 measurements.
+- `T_quiet`, `T_draw` and `T_poll`: proposed values, set by S-6/S-7 measurements.
 - The full appendix D table: copied into the phase 2 host test from ZOS-UG appendix D.
-- Interaction with OSE-209 pipelines: the foreground job is the last stage's process group in OSE-209's terms; the interrupt goes to every stage whose fd 0 or fd 1 is the channel. To be confirmed against OSE-209's reviewed design.
+- Interaction with OSE-209 pipelines: §6 and §7 promise an interrupt to every foreground process with a `TTY` fd and none to all-pipe stages; how OSE-209 forms a foreground job (and whether it wants a wider interrupt) is confirmed against OSE-209's reviewed design before phase 2.
