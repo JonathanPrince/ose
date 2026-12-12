@@ -94,7 +94,7 @@ Gate review by OSE-205 (2026-12-11): `docs/research/2026-12-11-m2-comparison-and
 | OSE-202 | M2 experiments EXP-002 (START) and EXP-004 (recovery) | MERGED (2026-12-07 as `d268027`; review r9 `b7a0c53`; EXP-002 invalid by its rule, EXP-004 pass as calibrated, step 5 CSA finding; findings note `docs/research/2026-12-07-m2-experiments-start-and-recovery.md`) | high, high review and human | coordinator |
 | OSE-203 | M2 process prototype: spawn, wait, exit (PM-C, single-user lab) | MERGED (2026-12-10 as `32a21a6`; phase 1 and phase 2 VERIFIED (r4, r7); guest run 20261210T105213Z-488 34/34; accepted limit: a child ABEND outside try() ends the shell; deferred: H-I1, SA03, H-R1, H-A1) | high, high review and human | coordinator |
 | OSE-204 | M2 bounded pipe: EOF, backpressure, ABEND cleanup | MERGED (2026-12-11 as `c73c113`; phase 1 VERIFIED r4, phase 2 VERIFIED r6; R204-10..12 closed; guest run `20261211T152912Z-1141`, M1 `20261211T154333Z-802` and OSE-203 `20261211T155416Z-1019` pass) | high, high review and human | coordinator |
-| OSE-205 | M2 architecture ADR, storage budget, gate review; proposes the ADR 0014 enabling cards | VERIFIED (2026-12-11; focused review r2 `8dbd46a` closed R205-1..4; ADR 0015 Accepted by the human 2026-12-12; merge instructed) | high, high review and human (M2 gate) | coordinator |
+| OSE-205 | M2 architecture ADR, storage budget, gate review; proposes the ADR 0014 enabling cards | MERGED (2026-12-12 as `43ea3d5`; focused review r2 `8dbd46a` closed R205-1..4; ADR 0015 Accepted by the human; M2 not yet declared) | high, high review and human (M2 gate) | coordinator |
 | OSE-206 | M2 experiment EXP-008: task key isolation in one address space | MERGED (2026-12-07 as `ab462ad`; review r2 `cdf73b9`; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
 | OSE-207 | Functionality-led utilities proposal (ADR 0014) | MERGED (2026-12-11 as `8284359`; ADR 0014 Accepted by the human, no separate independent review) | high and human | coordinator |
 | OSE-208 | libose terminal descriptors: fds 0–1 to TGET/TPUT when not pipes (ADR 0014 enabling card 1) | READY (released by the human 2026-12-12) | high, high review | — |
@@ -151,7 +151,7 @@ Resolved 2026-11-26:
 3. Next: OSE-204 (bounded pipe), then OSE-205 (ADR, storage budget, M2 gate).
    OSE-204 merged 2026-12-11 after phase 2 review r6 VERIFIED (R204-10..12 closed). Next: OSE-205.
    OSE-205 IMPLEMENTED 2026-12-11 on `task/OSE-205-m2-architecture-adr-and-gate`: ADR 0015 Proposed, budget note, M2 gate table, OSE-208/209 proposed. Next: independent high review, then the human's M2 decision.
-   Review r2 VERIFIED (`8dbd46a`); ADR 0015 accepted and OSE-205 merge instructed by the human 2026-12-12; OSE-208 READY, OSE-209 released after OSE-208. M2 declaration still open.
+   Review r2 VERIFIED (`8dbd46a`); ADR 0015 accepted and OSE-205 merged 2026-12-12 as `43ea3d5`; OSE-208 READY, OSE-209 released after OSE-208. M2 declaration still open.
 4. ADR 0014 accepted 2026-12-11 (OSE-207). After OSE-205, the planned order is: the libose terminal-descriptor card and the production foreground-pipeline card (each its own review), then the first stream-only utility cards under ADR 0012; path-aware utilities wait for M-5 and the unauthorized libose/UFSD client path. The human releases each card to READY.
 4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
 
