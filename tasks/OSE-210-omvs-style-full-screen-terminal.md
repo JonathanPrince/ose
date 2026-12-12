@@ -120,3 +120,13 @@ Review `5768441` fast-forwarded into the branch. Changed: the design note, `docs
 - **R210-8:** BPXFX100 is no longer called the null table. ZOS-CONV (z/OS 3.2.0 "Using character conversion tables", read 2026-12-12) says BPXFX100 converts IBM-037 to and from IBM-1047 and is the OMVS default, BPXFX111 is null conversion; ZOS-CMD 3.1.0 still calls BPXFX100 "null", and the note records the disagreement and follows ZOS-CONV. Consequence stated: z/OS OMVS by default converts a 037 terminal to a 1047 shell (option (c)). G-CP and the F2 options now separate three layers: terminal bytes (T), cc370 program bytes (P) and the screen boundary (B). F2 stays open.
 - **Commands:** `python scripts/check_repo.py`, `git diff --check` (results in the commit message). Documentation only; no guest run, no lease.
 - **Next action:** focused independent high review of rework r2.
+
+### Review r3 — 2026-12-12 (`review/OSE-210-r3`)
+
+Focused independent high review of `5768441..cb677fe`: **VERIFIED; R210-6..8 are closed and phase 1 has independent high review.**
+
+- **R210-6:** `sstate` independently represents EMPTY/FULL, so zero bytes is an ordinary FULL record. The shell publishes payload and flags before CS EMPTY → FULL; the sole reader copies before CS FULL → EMPTY; generation discard occurs only after every reader process has been reaped. The D1 delivery state is private to libose and covers `¢d`, `¢d¢`, prefixed data, pending newline, overwrite refusal and generation cleanup.
+- **R210-7:** every attachment now owns a reference to the session object. The abort check therefore reaches persistent `hangup` for foreground, background and output-only processes before copying, in the clear–check–WAIT window and after wake. L1 sets hangup before its bounded wakes; the shared object, rings and attachments outlive the children through reap, and the required tests cover blocked writers and stale POSTs.
+- **R210-8:** the note accurately records IBM's conflicting “null” terminology while following the more specific conversion-table definition: BPXFX100 maps IBM-037 ↔ IBM-1047 and is OMVS's default; BPXFX111 is byte-null conversion. F2 remains open. The T/P/B model and G-CP separately measure compiler bytes, terminal input/output and screen-boundary conversion before any policy is selected.
+
+No unrelated meaning regressed. `python scripts/check_repo.py` RC 0; `git diff --check 5768441..cb677fe` RC 0; `python -I -m unittest discover -s tests/host` RC 0, 409 tests OK; changed-file scope and changed-added-line password-value checks pass. No guest run, lease, authorized execution, code mutation, merge or push. Phase 2 still requires the human's approval and the card's OSE-208/OSE-209 dependency gates.
