@@ -1,7 +1,7 @@
 # OSE-208 — libose terminal descriptors: fds 0–1 to TGET/TPUT when they are not pipes
-Status: BACKLOG (proposed 2026-12-11 by OSE-205 under ADR 0014 item 8; the human releases it to READY)
+Status: READY (released by the human 2026-12-12; proposed 2026-12-11 by OSE-205 under ADR 0014 item 8)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
-Dependencies: OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Proposed, M2 gate)
+Dependencies: OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner:
 Risk: medium (terminal I/O in children; attention handling; no authorized code expected)
 Model tier: high

@@ -1,5 +1,5 @@
 # 0015 — M2 result: PM-C is the process model; what M3 needs
-Status: Proposed
+Status: Accepted (2026-12-12, the human maintainer, after independent high review r2 VERIFIED as `8dbd46a`; M2 itself is not yet declared)
 Date: 2026-12-11
 Deciders: the human maintainer (M2 gate), after independent high review
 Supersedes / superseded by: — (settles ADR 0009 decision 3, which left the multi-user model to the M2 measurements; ADR 0009 otherwise stays in force)

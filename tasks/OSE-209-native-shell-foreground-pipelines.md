@@ -1,7 +1,7 @@
 # OSE-209 — Production foreground pipelines in the native shell
-Status: BACKLOG (proposed 2026-12-11 by OSE-205 under ADR 0014 item 8; the human releases it to READY)
+Status: BACKLOG (released by the human 2026-12-12; READY when OSE-208 is VERIFIED or MERGED; proposed 2026-12-11 by OSE-205 under ADR 0014 item 8)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
-Dependencies: OSE-208 (terminal descriptors); OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Proposed, M2 gate)
+Dependencies: OSE-208 (terminal descriptors); OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner:
 Risk: medium (shell syntax and process lifecycle; no authorized code expected)
 Model tier: high

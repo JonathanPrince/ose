@@ -1,5 +1,5 @@
 # OSE-205 — M2 architecture ADR, measured storage budget and M2 gate review
-Status: VERIFIED (2026-12-11; focused review r2 closed R205-1..4; ADR 0015 remains Proposed and the human's M2 decision is next)
+Status: VERIFIED (2026-12-11; focused review r2 `8dbd46a` closed R205-1..4; ADR 0015 Accepted by the human 2026-12-12; merge instructed)
 Milestone: M2 (gate)
 Dependencies: OSE-201, OSE-202, OSE-203, OSE-204, OSE-206 (EXP-008); ADR 0014 (accepted 2026-12-11, OSE-207)
 Owner: coordinator
@@ -87,3 +87,7 @@ Focused high review of `c76ef15..ed9d135`: **VERIFIED. R205-1 through R205-4 are
 - No unrelated meaning changed. The rework is confined to the ADR, budget note/index, gate/status records and task ledger; the accepted PM-C direction, M3 entry requirements and OSE-208/209 cards are unchanged.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check c76ef15..ed9d135` RC 0; `python -I -m unittest discover -s tests/host -p "test_*.py"` RC 0, 409 tests OK (16 skipped); changed-added-line password-value scan found 0 values. No guest run, lease, authorized execution, merge or push.
+
+### Human decision — 2026-12-12
+
+After review r2 VERIFIED, the human instructed: merge OSE-205, mark ADR 0015 Accepted, and release OSE-208 and OSE-209. ADR 0015 status and index set to Accepted; OSE-208 set to READY; OSE-209 released, READY once OSE-208 is VERIFIED or MERGED (tasks/README.md). M2 itself is not declared by this record; that remains the human's decision.
