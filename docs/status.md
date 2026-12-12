@@ -1264,3 +1264,7 @@ Focused high review of `c1df4d8..65ccbe0` on `review/OSE-208-r2`: **changes requ
 ## OSE-208 phase 1 review r3 — 2026-12-12
 
 Focused high review of `979ec8e..df1a8d7` on `review/OSE-208-r3`: **changes requested; phase 2 remains closed.** R208-6's outcome table and planned tests now match the cited z/OS Ctrl-D/newline forms. R208-7/P2: the prose algorithm appends newline before testing whether the result ends in `¢d`, so it cannot produce that table; make the suppression/translation/append order implementable and qualify the handoff's “exactly” claim against the note's three documented limits. Host 409 OK; repository, range, scope and changed-added-line password-value checks pass. No guest run, lease, authorized execution, code mutation, merge or push.
+
+## OSE-208 phase 1 review r4 — 2026-12-12
+
+Focused high review of `7a85f67..0f2cb89` on `review/OSE-208-r4`: **VERIFIED; R208-7 closed and phase 1 has independent high review.** The explicit suppression → Ctrl-D translation → newline order produces every tabled result, and the handoff limits exact z/OS agreement to those forms while retaining the documented divergences. The stale “after the two steps” table heading is editorial and non-blocking. Host 409 OK; repository, range, scope and changed-added-line password-value checks pass. No guest run, lease, authorized execution, code mutation, merge or push. Phase 2 awaits explicit human approval.
