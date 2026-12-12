@@ -1,5 +1,5 @@
 # OSE-208 — libose terminal descriptors: fds 0–1 to TGET/TPUT when they are not pipes
-Status: REVIEW (2026-12-12, coordinator: phase 1 rework r1 for focused re-review; review r1 `c1df4d8` requested changes R208-1..5; phase 2 closed; D1–D3 accepted by the human)
+Status: REVIEW (2026-12-12, coordinator: phase 1 rework r2 for focused re-review; review r2 `979ec8e` closed R208-1..5 and requested R208-6; phase 2 closed; D1–D3 accepted by the human)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -61,7 +61,7 @@ Full evaluation at phase 1 (it defines user-visible I/O semantics). R0: `omvster
 
 ### Human decisions — 2026-12-12
 - D1–D3 accepted ("the proposed solutions sound ok"), with the rule: align with POSIX and z/OS UNIX as closely as possible.
-- Applying that rule, D1 was revised from libc370's `/*` line to the z/OS OMVS form. A final `¢d`/`¢D` is Ctrl-D: end of file on an empty line; after text, the text is sent without a newline. End of file is not sticky (POSIX VEOF). A final `¢` suppresses the newline. Source: the z/OS 3.1.0 OMVS command reference, read through a text extraction; the default escape character for cp037 is still to be confirmed.
+- Applying that rule, D1 was revised from libc370's `/*` line to the z/OS OMVS form. A final `¢d`/`¢D` is Ctrl-D: end of file on an empty line; after text, the text is sent without a newline. End of file is not sticky (POSIX VEOF). A final `¢` suppresses the newline. Source: the z/OS 3.1.0 OMVS command reference, read through a text extraction; the default escape character for cp037 is still to be confirmed. *(Superseded by rework r2, R208-6: in z/OS `¢d` still gets a newline and `¢d¢` is Ctrl-D alone.)*
 - D2 (a) accepted: `NULL` kind under `OSEFDM02`. The acceptance covers the phase 2 changes in `src/ipc/` and `src/process/` that the note's §5 names.
 - D3 accepted: fd 2, write only.
 - The human also asked for the z/OS OMVS full screen (an input line at the bottom, PF keys) at the most logical point. Card OSE-210 (BACKLOG) was proposed for it. The note gains a "Forward compatibility" section: TGET/TPUT stay behind the ops table, so a screen owner can later replace them without changing programs.
@@ -80,6 +80,14 @@ Full evaluation at phase 1 (it defines user-visible I/O semantics). R0: `omvster
 - **R208-5:** a TPUT-failure table covers in-`write` failures (POSIX partial write), the pre-read flush (the read goes on, a pending error is kept per descriptor, fd 1 then fd 2), `close` (freed, `EIO`), the next `write` (`EIO` once), and the terminator (unreportable). ABEND/S13E lose a held partial line (documented limit). Host tests cover every row; guest test T-F1 uses a test seam.
 - Commands: `python scripts/check_repo.py` RC 0; `git diff --check` RC 0. No code changed; no host or guest test run (design only). No lease, guest mutation or authorized execution.
 - Next action: focused re-review of `de464cc..` this commit (and of `dc04ae4`); then the human's phase 2 approval.
+
+### Rework r2 — 2026-12-12 (coordinator)
+- Review r2 (`979ec8e`) fast-forwarded onto the task branch.
+- **R208-6:** D1 now follows z/OS exactly, not as a divergence. The z/OS 3.1 UNIX System Services User's Guide (SA23-2279, `bpxa400_v3r1.pdf`) was downloaded and its printed pages 18–20 extracted with `pdftotext`; the quotes in the note are from that text. The two steps are: a final `¢` suppresses the newline, otherwise a newline is appended; then a remaining final `¢d`/`¢D` is Ctrl-D. Delivery follows POSIX canonical input. The note's D1 table gives the first and next `read` for `abc`, `¢d`, `¢d¢`, `abc¢d`, `abc¢d¢` and `abc¢`. The appended newline after Ctrl-D is delivered by the next `read` as an empty line. If the program never reads it, it is discarded at `close(0)` or program end; on z/OS the shell would get it as an empty command line.
+- Two differences are recorded in the note. First, `abc¢` returns `abc` at once instead of holding it until the next line: the bytes are the same and only the `read` boundary differs. Second, `¢` in the middle of a line is an ordinary byte (OSE-210 owns general escape conversion).
+- Escape character: the guide says the default "depends on the character conversion table specified with the CONVERT keyword"; its example shows `ESC=` with one character, which review r2 read as `¢` (our text extraction lost the glyph). OSE uses `¢` X'4A' without claiming that it is the default for every table. New hypothesis H-T7 (TGET EDIT returns `¢` as X'4A') and guest test T-D1; the host tests cover every row of the D1 table.
+- Commands: `python scripts/check_repo.py` RC 0; `git diff --check` RC 0. No code changed; no host or guest test run (design only). No lease, guest mutation or authorized execution.
+- Next action: focused re-review of `979ec8e..` this commit; then the human's phase 2 approval.
 
 ## Independent review and gate result
 
