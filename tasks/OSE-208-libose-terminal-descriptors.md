@@ -1,15 +1,15 @@
 # OSE-208 — libose terminal descriptors: fds 0–1 to TGET/TPUT when they are not pipes
-Status: READY (released by the human 2026-12-12; proposed 2026-12-11 by OSE-205 under ADR 0014 item 8)
+Status: REVIEW (2026-12-12, coordinator: phase 1 design note for independent high review; was READY 2026-12-12, released by the human; proposed 2026-12-11 by OSE-205 under ADR 0014 item 8)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
-Owner:
+Owner: coordinator
 Risk: medium (terminal I/O in children; attention handling; no authorized code expected)
 Model tier: high
 Reviewer tier: high (independent)
 Budget: local-only
 Branch: task/OSE-208-libose-terminal-descriptors
 Guest resources: lease required (see tasks/README.md)
-Baseline commit:
+Baseline commit: 764e81a
 
 ## Goal and non-goals
 Goal: a child program that uses `read(0, …)` and `write(1, …)` works the same whether the shell gave it the terminal or a pipe end. Today a `TERM` entry leaves fds 0–2 `EBADF` in libose (OSE-204 design §5), so a stream utility would need two code paths. Two phases, each reviewed:
@@ -50,12 +50,13 @@ Full evaluation at phase 1 (it defines user-visible I/O semantics). R0: `omvster
 - H-I1 shows concurrent TGET can hang or corrupt the session and no refusal rule is safe.
 
 ## Handoff
-- Changed files / commits:
-- Commands run, RC, evidence paths:
-- Tests not run and why:
-- Decisions / ADRs:
-- Known defects / blockers:
-- Next action:
-- Usage/cost if available:
+### Phase 1 — 2026-12-12 (coordinator)
+- Changed files: `docs/research/2026-12-12-libose-terminal-descriptors-design.md` (new), `docs/research/README.md`, `docs/status.md` (this card's row), this card, `tasks/usage.jsonl`.
+- Design: a `TERM` fd 0 reads one TGET EDIT line per line (bytes plus X'15', partial reads, no stripping); fds 1–2 are line-buffered and written with TPUT EDIT,WAIT,HOLD (255-byte lines, partial line flushed before a terminal read, on close and at exit); attention ends a terminal read with `EINTR` if H-T1 holds; libose installs no STAX exit; only a foreground child gets the terminal as fd 0, so libose never needs H-I1; libc370 stdio is not bridged and must not be mixed within one line.
+- Decisions for the human (note, last section): D1 end of input (recommended: a line of exactly `/*`); D2 fd 0 of a background child (recommended: a `NULL` kind under a new eye `OSEFDM02`, which touches `src/ipc/` and `src/process/`, outside this card's listed files; alternative: a closed pipe in `omvs.c` only); D3 fd 2 in scope (recommended, write only).
+- Hypotheses with their guest tests: H-T1 (attention ends a child's TGET, T-A1), H-T2 (long input line, T-L1), H-T3 (attention during TPUT, T-A2), H-T4 (TPUT HOLD from a subtask, T-E1); byte editing recorded by T-B1.
+- Sources: pinned maclib370 `e85286a7` macros, libc370 `fcde4e88` stdio, `omvsterm.c`/`omvs.c`, OSE-101/OSE-203 guest observations. The IBM TSO programming manual for TGET/TPUT/STAX is not cached and bitsavers returned HTTP 403 (2026-12-12); statements it would settle are labelled hypothesis.
+- Commands run: `python scripts/check_repo.py` RC 0; `git diff --check` RC 0. No code changed; no host or guest test run (phase 1 is a design note). No lease, guest mutation or authorized execution.
+- Next action: independent high review of phase 1; then the human's D1–D3 decisions and phase 2 approval.
 
 ## Independent review and gate result
