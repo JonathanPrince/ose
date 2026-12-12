@@ -48,9 +48,10 @@
 | Any other nonzero RC not explained by H-T2 | -1, `errno` `EIO`; the RC is kept for the test build's diagnostics. |
 | A line ending in `¢d`/`¢D`, `¢d¢`/`¢D¢` or `¢` (**D1**) | See the D1 input rule below. |
 
-**D1 input rule (R208-6).** ZOS-UG turns an input line into the bytes the shell receives in two steps, and libose follows the same two steps on the line TGET returned:
-1. **Newline.** If the line ends in `¢`, that `¢` is removed and no newline is appended; otherwise a newline is appended. This applies to every line, including one that ends in an escape sequence.
-2. **Ctrl-D.** If what remains ends in `¢d` or `¢D`, those two bytes are removed and stand for Ctrl-D (POSIX VEOF, XBD 11.1.9).
+**D1 input rule (R208-6, R208-7).** For the forms in the table below, ZOS-UG's rule is: a trailing escape sequence is converted, and a newline is appended unless the input ends in a further escape character. libose applies it to the line TGET returned in this order:
+1. **Suppression.** If the line ends in `¢`, remove that `¢` and remember "no newline"; otherwise remember "newline".
+2. **Ctrl-D.** If what remains now ends in `¢d` or `¢D`, remove those two bytes and remember "Ctrl-D" (POSIX VEOF, XBD 11.1.9). Only one level is checked: `¢d¢¢` is not Ctrl-D.
+3. **Newline.** Append X'15' unless step 1 remembered "no newline". The newline is appended only after step 2, so it never hides a trailing `¢d`.
 
 Delivery then follows POSIX canonical input, where Ctrl-D ends the current line without being passed on and a newline that follows it is a line of its own:
 

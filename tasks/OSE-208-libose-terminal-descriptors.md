@@ -1,5 +1,5 @@
 # OSE-208 — libose terminal descriptors: fds 0–1 to TGET/TPUT when they are not pipes
-Status: REVIEW (2026-12-12, coordinator: phase 1 rework r2 for focused re-review; review r2 `979ec8e` closed R208-1..5 and requested R208-6; phase 2 closed; D1–D3 accepted by the human)
+Status: REVIEW (2026-12-12, coordinator: phase 1 rework r3 for focused re-review; review r3 `7a85f67` accepted R208-6's outcomes and requested R208-7; phase 2 closed; D1–D3 accepted by the human)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -83,11 +83,18 @@ Full evaluation at phase 1 (it defines user-visible I/O semantics). R0: `omvster
 
 ### Rework r2 — 2026-12-12 (coordinator)
 - Review r2 (`979ec8e`) fast-forwarded onto the task branch.
-- **R208-6:** D1 now follows z/OS exactly, not as a divergence. The z/OS 3.1 UNIX System Services User's Guide (SA23-2279, `bpxa400_v3r1.pdf`) was downloaded and its printed pages 18–20 extracted with `pdftotext`; the quotes in the note are from that text. The two steps are: a final `¢` suppresses the newline, otherwise a newline is appended; then a remaining final `¢d`/`¢D` is Ctrl-D. Delivery follows POSIX canonical input. The note's D1 table gives the first and next `read` for `abc`, `¢d`, `¢d¢`, `abc¢d`, `abc¢d¢` and `abc¢`. The appended newline after Ctrl-D is delivered by the next `read` as an empty line. If the program never reads it, it is discarded at `close(0)` or program end; on z/OS the shell would get it as an empty command line.
+- **R208-6:** for the Ctrl-D and newline forms in the note's D1 table, D1 now matches the cited z/OS rule; the differences that remain are listed below and in the note. The z/OS 3.1 UNIX System Services User's Guide (SA23-2279, `bpxa400_v3r1.pdf`) was downloaded and its printed pages 18–20 extracted with `pdftotext`; the quotes in the note are from that text. *(The two-step order given here was corrected in rework r3, R208-7.)* Delivery follows POSIX canonical input. The note's D1 table gives the first and next `read` for `abc`, `¢d`, `¢d¢`, `abc¢d`, `abc¢d¢` and `abc¢`. The appended newline after Ctrl-D is delivered by the next `read` as an empty line. If the program never reads it, it is discarded at `close(0)` or program end; on z/OS the shell would get it as an empty command line.
 - Two differences are recorded in the note. First, `abc¢` returns `abc` at once instead of holding it until the next line: the bytes are the same and only the `read` boundary differs. Second, `¢` in the middle of a line is an ordinary byte (OSE-210 owns general escape conversion).
 - Escape character: the guide says the default "depends on the character conversion table specified with the CONVERT keyword"; its example shows `ESC=` with one character, which review r2 read as `¢` (our text extraction lost the glyph). OSE uses `¢` X'4A' without claiming that it is the default for every table. New hypothesis H-T7 (TGET EDIT returns `¢` as X'4A') and guest test T-D1; the host tests cover every row of the D1 table.
 - Commands: `python scripts/check_repo.py` RC 0; `git diff --check` RC 0. No code changed; no host or guest test run (design only). No lease, guest mutation or authorized execution.
 - Next action: focused re-review of `979ec8e..` this commit; then the human's phase 2 approval.
+
+### Rework r3 — 2026-12-12 (coordinator)
+- Review r3 (`7a85f67`) fast-forwarded onto the task branch.
+- **R208-7:** the D1 rule is now three ordered steps that produce the table: (1) a trailing `¢` is removed and "no newline" remembered; (2) a remaining trailing `¢d`/`¢D` is removed as Ctrl-D; (3) X'15' is appended unless step 1 suppressed it. The newline is added after the Ctrl-D test, so it cannot hide `¢d`. Only one suppression level is checked (`¢d¢¢` is not Ctrl-D).
+- Wording narrowed: only the Ctrl-D/newline forms in the D1 table match the cited z/OS rule exactly. The pending newline stays local to the process, `abc¢` ends its `read` at a different point, and general escape conversion is deferred to OSE-210, as the note lists.
+- Commands: `python scripts/check_repo.py` RC 0; `git diff --check` RC 0. No code changed; no host or guest test run (design only). No lease, guest mutation or authorized execution.
+- Next action: focused re-review of `7a85f67..` this commit; then the human's phase 2 approval.
 
 ## Independent review and gate result
 
