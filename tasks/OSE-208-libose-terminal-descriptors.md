@@ -1,5 +1,5 @@
 # OSE-208 — libose terminal descriptors: fds 0–1 to TGET/TPUT when they are not pipes
-Status: REVIEW (2026-12-12, coordinator: phase 1 rework r3 for focused re-review; review r3 `7a85f67` accepted R208-6's outcomes and requested R208-7; phase 2 closed; D1–D3 accepted by the human)
+Status: VERIFIED phase 1 (2026-12-12: independent high review r4 `2806f3b` VERIFIED the design note; R208-1..7 closed; D1–D3 accepted by the human). Phase 2 (implementation) is closed until the human approves it.
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
