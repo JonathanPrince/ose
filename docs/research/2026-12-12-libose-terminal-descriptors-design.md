@@ -4,6 +4,7 @@
 - **Scope:** ADR 0014 enabling card 1; PM-C as accepted in ADR 0015; **single-user lab only.** A child is a subtask of the shell (ADR 0013). No authorized code, no change to the shell's STAX exit, no terminal call inside an SVC 244 window.
 - **Inputs:** OSE-208 card; spec §3.1, §3.3, §3.5; ADRs 0012–0015; the OSE-203 design note `docs/research/2026-12-07-process-prototype-design.md` ("OSE-203 §n") and the OSE-204 note `docs/research/2026-12-10-bounded-pipe-design.md` ("OSE-204 §n"); the TSO terminal audit `docs/research/2026-11-26-tso-terminal-audit.md` ("audit A-n"); `src/omvs/omvsterm.c`, `src/omvs/omvs.c`, `src/libose/osepfd.[ch]`, `src/libose/osefs.c`, `src/ipc/osepipe.h`, `src/process/prspawn.c`.
 - **Pins:** maclib370 `e85286a7` (`TGET.macro`, `TPUT.macro`, `STAX.macro`, `IKJTAXE.macro`); libc370 `fcde4e88` (`src/stdio/@@fflush.c`, `@@fgetc.c`, `@@fputc.c`).
+- **z/OS reference (alignment rule):** the human's direction of 2026-12-12 is to align with POSIX and z/OS UNIX as closely as possible. z/OS OMVS command reference, "OMVS - Invoke the z/OS shell", z/OS 3.1.0, https://www.ibm.com/docs/en/zos/3.1.0?topic=commands-omvs-invoke-zos-shell, read 2026-12-12 through a text extraction ("ZOS-OMVS"); the z/OS UNIX User's Guide pages were not reachable.
 - **Labels:** **documented** (a pinned source says it), **observed** (an OSE run measured it, with its run id), **hypothesis** (neither; the phase 2 test that settles it is named).
 - **Primary manual not available.** The IBM manual that defines TGET/TPUT/STAX semantics for programs (the TSO guide to writing a terminal monitor program or command processor) is not in the cache, and the bitsavers directory returned HTTP 403 on 2026-12-12. Every statement below about TGET/TPUT return codes, attention routing between tasks and editing is therefore taken from the pinned macros, from OSE's own guest runs, or labelled hypothesis. Reading the manual remains an open item of audit A-5 and of this note.
 
@@ -14,7 +15,7 @@
 3. **fds 1 and 2 are line-buffered.** Bytes are held until a newline; each line goes out as one TPUT without the newline. A partial line is flushed before a terminal `read`, on `close`, at program end and when the 255-byte buffer fills.
 4. **Only a foreground child gets the terminal as fd 0** (decision D2, recommended option (a)): a child started with `&` gets an fd 0 that reads end of file at once, as POSIX shells do for asynchronous lists without job control. So two tasks never issue a libose TGET at the same time, and H-I1 is not needed for libose.
 5. **Attention ends a terminal `read` with `EINTR`** if the child's TGET ends with RC 8 (hypothesis H-T1, guest test T-A1). libose installs no STAX exit.
-6. **End of input:** a terminal has none. Decision D1 (recommended option (b)): a line of exactly `/*` reads as end of file, the convention libc370 already uses for its terminal streams.
+6. **End of input, as z/OS OMVS enters Ctrl-D:** the escape character (`¢`, X'4A') followed by `d` or `D` at the end of an input line is Ctrl-D. With POSIX canonical-input meaning: on an empty line `read` returns 0 (end of file); after text, the text is delivered without a newline. A line ending in the escape character alone is delivered without its newline (decision D1, accepted 2026-12-12 and aligned with z/OS OMVS; §2).
 7. **libc370 stdio is not bridged** (unchanged non-goal). Mixing is safe at line granularity only; the rule is stated in §6.
 
 ## 1. What exists today
@@ -34,7 +35,7 @@
 
 ## 2. Reading fd 0 from the terminal
 
-**Call:** TGET EDIT,WAIT, as the shell does (E-5), into a 256-byte line buffer owned by libose (one per program; libose is used by one task at a time, `osepfd.c` header). EDIT rather than ASIS: it is the form OSE has observed working in every shell run; ASIS (audit A-5, item 1) is not observed and would change what the user sees between the shell's prompt and a child. ASIS is deferred to the M4 terminal work.
+**Call:** TGET EDIT,WAIT, as the shell does (E-5), into a 256-byte line buffer owned by libose (one per program; libose is used by one task at a time, `osepfd.c` header). EDIT rather than ASIS: it is the form OSE has observed working in every shell run; ASIS (audit A-5, item 1) is not observed and would change what the user sees between the shell's prompt and a child. ASIS is deferred to the OMVS-style terminal card (OSE-210).
 
 | Case | Result |
 |---|---|
@@ -43,8 +44,10 @@
 | A line longer than the buffer | **Hypothesis H-T2:** TGET returns the first 255 bytes with a nonzero RC and keeps the rest for the next TGET. Design: if the guest confirms it, the first part is returned **without** X'15' and the next TGET continues the same line; if TGET instead discards the rest, the line is returned truncated with X'15' and the loss is documented. Test T-L1 (a 300-byte input line). |
 | TGET RC 8 (attention) | `read` returns -1, `errno` `EINTR`; nothing held (H-T1, §4). |
 | Any other nonzero RC not explained by H-T2 | -1, `errno` `EIO`; the RC is kept for the test build's diagnostics. |
-| End of input | A terminal has none. **Decision D1** (human): (a) none: a program reading fd 0 to end of file runs until attention; (b) **recommended:** a line of exactly `/*` (no blanks) makes this and every later `read(0)` return 0, the libc370 convention (E-9) the user already meets in libc370 programs; `//` and `<eof>` are not adopted. Either way it applies only to a `TERM` fd 0, never to a pipe. |
+| A line ending in `¢d` or `¢D` (Ctrl-D, **D1**) | The bytes before it are held **without** X'15'. If there are none, `read` returns 0 (end of file). The next `read` issues a new TGET: end of file is not sticky, as with POSIX canonical input (XBD 11.1.9, VEOF), so a program that reads again waits for more input. |
+| A line ending in `¢` alone | The bytes before it are held without X'15' (ZOS-OMVS: a final escape character suppresses the appended newline). |
 
+- **D1 source and limits.** ZOS-OMVS: an escape character is "the first character in a two-character sequence that is the EBCDIC equivalent of an ASCII control character"; "To enter Ctrl-D, for example, type [escape character]d or D in the input area" (the escape character itself was lost in the extraction); a final escape character suppresses the appended newline. The default escape character "depends on the character conversion table"; the default for OSE's code page (cp037) was not shown in the extraction, so `¢` (X'4A') is OSE's choice, to be checked against the User's Guide. Only Ctrl-D and the final escape are converted here; general escape conversion of other letters (Ctrl-C, Ctrl-Z, …), a settable escape character and a literal `¢¢` belong to the OMVS-style terminal card (OSE-210). libc370's `/*` convention (E-9) is not adopted. All of this applies only to a `TERM` fd 0, never to a pipe.
 - **Bytes are not stripped** (unlike libc370, E-9). What TGET EDIT itself changes (character deletion, case, trailing blanks) is the terminal's editing and is recorded by test T-B1, not corrected.
 - **Before every TGET**, a partial line held for fd 1 or fd 2 is written out (§3), so `write(1, "name? ", 6); read(0, …)` shows the prompt first.
 - `isatty(0)` returns 1; `fstat(0)` gives `S_IFCHR`; `lseek(0)` `ESPIPE`; `close(0)` frees the descriptor and drops held input, later `read(0)` `EBADF`.
@@ -105,7 +108,7 @@ H-I1 (OSE-203) asks whether two tasks issuing TGET at once corrupt the session. 
 | Candidate | Fit | Decision |
 |---|---|---|
 | R0: `src/omvs/omvsterm.c` `term_get`/`term_put` | The observed TGET/TPUT register sequences (E-5, E-7). Lives in the shell module, not linkable into children. | **Reuse the sequences** (copied, cited); add TPUT HOLD. |
-| libc370 `tso_getline`/`tso_putline` (`@@fgetc.c`, `@@fflush.c`) | `static`, not exported; strips blanks, discards the RC, magic EOF strings (E-9). | Rejected as code; its EOF convention is offered as D1 (b) and its HOLD choice adopted. |
+| libc370 `tso_getline`/`tso_putline` (`@@fgetc.c`, `@@fflush.c`) | `static`, not exported; strips blanks, discards the RC, magic EOF strings (E-9). | Rejected as code; its HOLD choice is adopted; its `/*` end-of-file convention is not (D1 follows z/OS OMVS). |
 | libc370 `*GETLINE`/`*PUTLINE` streams | Need a TMP (ECT via LWA), `ENODEV` otherwise; GETLINE under a batch TMP not measured (audit L-3). | Rejected: adds a TMP dependency the subtask path does not need. |
 | BREXX/370 `rxtso.c`, FSS | Full-screen TGET ASIS/TPUT FULLSCR with STFSMODE (audit E-1). | Not needed for line mode; reference for M4. |
 | Public software outside the pinned ecosystem | No POSIX-to-TGET/TPUT layer for MVS 3.8j / 24-bit / EBCDIC is known; none was found in the pinned repositories (libc370, BREXX/370, UFSD, MVP). No web search beyond the failed bitsavers listing. | None. |
@@ -125,15 +128,20 @@ Guest tests (test build, under a lease), with acceptance test 3 of the card:
 - **T-A1, T-A2, T-L1, T-B1, T-M1, T-I1** as above.
 - OSE-203, OSE-204 and M1 guest suites rerun unchanged.
 
-Host tests: partial reads across one line; empty line; exact-buffer and over-buffer lines (both H-T2 outcomes); RC 8 → `EINTR`; D1 end-of-file line and later reads; flush of fd 1 and fd 2 before TGET, on close and in the terminator; 255-byte chunking; `atexit` failure → write-through; pipe ends unchanged; `NULL` kind under D2 (a); closed descriptors `EBADF`.
+Host tests: partial reads across one line; empty line; exact-buffer and over-buffer lines (both H-T2 outcomes); RC 8 → `EINTR`; D1: `¢d` alone gives 0 and the next read issues a TGET, `abc¢d` gives `abc` without newline, a final `¢` suppresses the newline, `¢` elsewhere is an ordinary byte; flush of fd 1 and fd 2 before TGET, on close and in the terminator; 255-byte chunking; `atexit` failure → write-through; pipe ends unchanged; `NULL` kind under D2 (a); closed descriptors `EBADF`.
 
-## Decisions for the human (with phase 2 approval)
+## Decisions (the human, 2026-12-12)
 
-- **D1 end of input:** (b) recommended, a line of exactly `/*` is end of file on a terminal fd 0; (a) no end of file.
-- **D2 background fd 0:** (a) recommended, a `NULL` kind under a new eye `OSEFDM02` (touches `src/ipc/` and `src/process/`, which the card's allowed files do not list); (b) a closed pipe, shell only, uses the pipe budget; (c) keep the terminal and test H-I1 first.
-- **D3 fd 2:** recommended in scope, write only.
+The human accepted the proposed solutions with the rule "align with POSIX and z/OS UNIX as closely as possible". Phase 2 still needs the independent review of this note and the human's phase 2 approval.
+- **D1 end of input:** accepted, aligned with z/OS OMVS: `¢d`/`¢D` at the end of the line is Ctrl-D (end of file on an empty line, POSIX canonical meaning otherwise); a final `¢` suppresses the newline. This replaces the `/*` line first proposed, which is libc370's convention, not z/OS's.
+- **D2 background fd 0:** option (a) accepted: a `NULL` kind under a new eye `OSEFDM02`. The human's acceptance covers the phase 2 changes in `src/ipc/` and `src/process/` named in §5, which the card's allowed files did not list.
+- **D3 fd 2:** accepted, write only.
+
+## Forward compatibility with an OMVS-style full-screen terminal (OSE-210)
+
+z/OS OMVS owns the 3270 screen (output area, input line at the bottom, PF keys) and the shell and its processes reach it through a terminal device, not through TGET/TPUT. When OSE has such a screen (OSE-210), a child that issues TPUT or TGET itself would write over the screen or take input meant for it. So the line-mode TGET/TPUT of §2–§3 is one implementation behind the ops table of §7, not part of the interface: under a full-screen owner, a `TERM` fd would be connected to the screen owner's channel instead (a pseudo-terminal-like pair, likely built on the OSE-204 pipe object, with a map kind that keeps `isatty` 1). Programs see the same `read`/`write`/`isatty` behaviour and the same Ctrl-D rule. That change is OSE-210's to design; this card must not add anything that assumes the child owns the terminal beyond the ops table.
 
 ## Not settled here
 
-- TGET ASIS, full screen, terminal width (`GTSIZE`), and any translation policy of spec §3.3: M4 terminal work.
+- TGET ASIS, full screen, PF keys, the input line at the bottom, escape conversion beyond Ctrl-D, terminal width (`GTSIZE`) and any translation policy of spec §3.3: OSE-210.
 - The IBM manual's statements on attention routing between tasks and on TGET/TPUT return codes: to be read when a copy is available; until then H-T1..H-T4 stand on guest tests.

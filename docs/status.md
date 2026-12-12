@@ -97,8 +97,9 @@ Gate review by OSE-205 (2026-12-11): `docs/research/2026-12-11-m2-comparison-and
 | OSE-205 | M2 architecture ADR, storage budget, gate review; proposes the ADR 0014 enabling cards | MERGED (2026-12-12 as `43ea3d5`; focused review r2 `8dbd46a` closed R205-1..4; ADR 0015 Accepted by the human; M2 not yet declared) | high, high review and human (M2 gate) | coordinator |
 | OSE-206 | M2 experiment EXP-008: task key isolation in one address space | MERGED (2026-12-07 as `ab462ad`; review r2 `cdf73b9`; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
 | OSE-207 | Functionality-led utilities proposal (ADR 0014) | MERGED (2026-12-11 as `8284359`; ADR 0014 Accepted by the human, no separate independent review) | high and human | coordinator |
-| OSE-208 | libose terminal descriptors: fds 0–1 to TGET/TPUT when not pipes (ADR 0014 enabling card 1) | REVIEW (phase 1 design note `docs/research/2026-12-12-libose-terminal-descriptors-design.md`; independent high review next, then the human's D1–D3 decisions and phase 2 approval) | high, high review | coordinator |
+| OSE-208 | libose terminal descriptors: fds 0–1 to TGET/TPUT when not pipes (ADR 0014 enabling card 1) | REVIEW (phase 1 design note `docs/research/2026-12-12-libose-terminal-descriptors-design.md`; D1–D3 accepted by the human 2026-12-12 with D1 aligned to z/OS OMVS Ctrl-D; independent high review next, then phase 2 approval) | high, high review | coordinator |
 | OSE-209 | Production foreground pipelines in the native shell (ADR 0014 enabling card 2; after OSE-208) | BACKLOG (released by the human 2026-12-12; READY when OSE-208 is VERIFIED or MERGED) | high, high review | — |
+| OSE-210 | OMVS-style full-screen terminal: output area, input line at the bottom, PF keys (z/OS OMVS alignment; the terminal part of M4, early) | BACKLOG (proposed 2026-12-12 at the human's request; phase 1 after OSE-208 phase 1 review, phase 2 after OSE-208 and OSE-209 merge; the human releases it) | high, high review | — |
 
 ## Decisions needed from the human
 Resolved for delivery policy (2026-12-11, human):
@@ -153,6 +154,7 @@ Resolved 2026-11-26:
    OSE-205 IMPLEMENTED 2026-12-11 on `task/OSE-205-m2-architecture-adr-and-gate`: ADR 0015 Proposed, budget note, M2 gate table, OSE-208/209 proposed. Next: independent high review, then the human's M2 decision.
    Review r2 VERIFIED (`8dbd46a`); ADR 0015 accepted and OSE-205 merged 2026-12-12 as `43ea3d5`; OSE-208 READY, OSE-209 released after OSE-208. M2 declaration still open.
 4. ADR 0014 accepted 2026-12-11 (OSE-207). After OSE-205, the planned order is: the libose terminal-descriptor card and the production foreground-pipeline card (each its own review), then the first stream-only utility cards under ADR 0012; path-aware utilities wait for M-5 and the unauthorized libose/UFSD client path. The human releases each card to READY.
+   2026-12-12: the human set the rule "align with POSIX and z/OS UNIX as closely as possible" and asked for the z/OS OMVS screen (input line at the bottom, PF keys). OSE-210 (BACKLOG) holds it: phase 1 after OSE-208 phase 1 review, because a screen owner changes how children reach the terminal; phase 2 after OSE-208 and OSE-209.
 4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
 
 ## Review log

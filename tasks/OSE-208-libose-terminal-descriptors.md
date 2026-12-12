@@ -57,6 +57,13 @@ Full evaluation at phase 1 (it defines user-visible I/O semantics). R0: `omvster
 - Hypotheses with their guest tests: H-T1 (attention ends a child's TGET, T-A1), H-T2 (long input line, T-L1), H-T3 (attention during TPUT, T-A2), H-T4 (TPUT HOLD from a subtask, T-E1); byte editing recorded by T-B1.
 - Sources: pinned maclib370 `e85286a7` macros, libc370 `fcde4e88` stdio, `omvsterm.c`/`omvs.c`, OSE-101/OSE-203 guest observations. The IBM TSO programming manual for TGET/TPUT/STAX is not cached and bitsavers returned HTTP 403 (2026-12-12); statements it would settle are labelled hypothesis.
 - Commands run: `python scripts/check_repo.py` RC 0; `git diff --check` RC 0. No code changed; no host or guest test run (phase 1 is a design note). No lease, guest mutation or authorized execution.
-- Next action: independent high review of phase 1; then the human's D1–D3 decisions and phase 2 approval.
+- Next action: independent high review of phase 1; then the human's phase 2 approval.
+
+### Human decisions — 2026-12-12
+- D1–D3 accepted ("the proposed solutions sound ok"), with the rule: align with POSIX and z/OS UNIX as closely as possible.
+- Applying that rule, D1 was revised from libc370's `/*` line to the z/OS OMVS form. A final `¢d`/`¢D` is Ctrl-D: end of file on an empty line; after text, the text is sent without a newline. End of file is not sticky (POSIX VEOF). A final `¢` suppresses the newline. Source: the z/OS 3.1.0 OMVS command reference, read through a text extraction; the default escape character for cp037 is still to be confirmed.
+- D2 (a) accepted: `NULL` kind under `OSEFDM02`. The acceptance covers the phase 2 changes in `src/ipc/` and `src/process/` that the note's §5 names.
+- D3 accepted: fd 2, write only.
+- The human also asked for the z/OS OMVS full screen (an input line at the bottom, PF keys) at the most logical point. Card OSE-210 (BACKLOG) was proposed for it. The note gains a "Forward compatibility" section: TGET/TPUT stay behind the ops table, so a screen owner can later replace them without changing programs.
 
 ## Independent review and gate result
