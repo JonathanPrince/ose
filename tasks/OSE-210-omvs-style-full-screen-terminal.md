@@ -1,15 +1,15 @@
 # OSE-210 — OMVS-style full-screen terminal: output area, input line at the bottom, PF keys
-Status: BACKLOG (released by the human 2026-12-12; phase 1 READY when OSE-208 phase 1 is VERIFIED; phase 2 after OSE-208 and OSE-209 merge; proposed 2026-12-12 at the human's request)
+Status: IMPLEMENTED phase 1 (2026-12-12: design note written, awaiting independent high review and the human's decisions F1–F5; phase 2 after OSE-208 and OSE-209 merge and the human's approval)
 Milestone: post-M2 functionality track (ADR 0014), delivering the "terminal" part of spec §5's M4 row early on its own card; single-user lab
 Dependencies: OSE-208 (terminal descriptors: the `TERM` ops boundary this card replaces under a screen owner); OSE-209 (foreground pipelines: the shell's foreground/background distinction drives the INPUT/RUNNING state); ADR 0013, 0014, 0015 (Accepted)
-Owner:
+Owner: coordinator
 Risk: medium-high (owns the 3270 screen; attention, TSO interplay and every child's terminal I/O pass through it; no authorized code expected)
 Model tier: high
 Reviewer tier: high (independent)
 Budget: local-only
 Branch: task/OSE-210-omvs-style-full-screen-terminal
 Guest resources: lease required (see tasks/README.md)
-Baseline commit:
+Baseline commit: 2ead642 (OSE-208 phase 1 VERIFIED; branch rebased onto it 2026-12-12)
 
 ## Why here
 The human asked (2026-12-12) for the z/OS OMVS screen: a command line at the bottom of the screen and the function keys, defined "at the most logical point", with OSE aligned with POSIX and z/OS UNIX as closely as possible.
@@ -68,12 +68,15 @@ Full evaluation at phase 1: this is a user-facing terminal and a screen format. 
 - The 24-bit storage cost of scrollback or the channel exceeds what the OSE-205 budget allows.
 
 ## Handoff
-- Changed files / commits:
-- Commands run, RC, evidence paths:
-- Tests not run and why:
-- Decisions / ADRs:
-- Known defects / blockers:
-- Next action:
-- Usage/cost if available:
+### Phase 1 — 2026-12-12 (coordinator)
+- **Changed files:** `docs/research/2026-12-12-omvs-full-screen-design.md` (new), `docs/research/README.md`, `docs/status.md`, this card, `tasks/usage.jsonl`.
+- **Sources read:** ZOS-CMD (OMVS command reference, z/OS 3.1.0, live page, read 2026-12-12: https://www.ibm.com/docs/en/zos/3.1.0?topic=commands-omvs-invoke-zos-shell); ZOS-UG (SA23-2279, `bpxa400_v3r1.pdf`, chapter 2 printed pages 11–46 and appendix D, https://www.ibm.com/docs/en/SSLTBW_3.1.0/pdf/bpxa400_v3r1.pdf); BREXX/370 `5aabe493` `fss/fss.c`, `fss/fss.h`, `src/rxtso.c`; maclib370 `TGET`, `TPUT`, `STIMER`, `WAIT`; audit A-1/A-3/A-5; OSE-205 budget; OSE-208 note and its phase 2 code (`d5cd15d`, not yet reviewed).
+- **Commands run:** `python scripts/check_repo.py` and `git diff --check` (results in the commit message). The note is documentation only; no host test was added or needed in phase 1.
+- **Tests not run:** no guest run; every full-screen statement is documented (BREXX, macros, IBM) or hypothesis H-S1..H-S9 with its named guest test. Nothing is observed in full-screen mode by OSE.
+- **Decisions for the human:** F1 interrupt without signals (recommended: flag → one `EINTR`, second interrupt offers a forced end); F2 code page (recommended IBM-1047, no translation); F3 TSO key (recommended not provided); F4 LINES default and limit; F5 HELP. No ADR proposed: the design stays within ADR 0013–0015.
+- **Dependencies noted:** the design relies on OSE-208 phase 2 as committed in `d5cd15d` (not yet reviewed or guest-tested) and on OSE-209's foreground job, whose reviewed design does not exist yet ("Not settled here").
+- **Escalation triggers:** none reached: no authorized code, no STAX change, no SVC 244 window; default storage under 25 KiB.
+- **Next action:** independent high review of the note; the human's decisions F1–F5.
+- **Usage/cost:** see `tasks/usage.jsonl`.
 
 ## Independent review and gate result
