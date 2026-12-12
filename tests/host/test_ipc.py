@@ -166,6 +166,11 @@ class SourceRules(unittest.TestCase):
             if "-o $o/OMVS " in line or "-o $o/OMVST " in line:
                 self.assertNotIn("OSE_PFD_SEAM", line)
         self.assertIn("cc370 -O1 -DOSE_PFD_SEAM $inc -o $o/$m tests/guest/ipc/pipet.c", build)
+        # OSE-208: the TPUT seam only in the terminal test modules
+        for line in build.splitlines():
+            if "-o $o/OMVS " in line or "-o $o/OMVST " in line or "pipet.c" in line:
+                self.assertNotIn("OSE_TFD_SEAM", line)
+        self.assertIn("cc370 -O1 -DOSE_TFD_SEAM $inc -o $o/$m tests/guest/tty/ttyt.c", build)
 
     def test_registration_latch_only_on_zero(self):
         # R204-6: the latch is set only when atexit returned 0; pipe() fails
@@ -211,10 +216,16 @@ class SourceRules(unittest.TestCase):
         self.assertLess(end.index("m->task->tcb = 0;"), end.index("spt_detached(&g_pipes, i"))
         self.assertLess(end.index("if (rc != 0) {"), end.index("spt_detached(&g_pipes, i"))
 
-    def test_map_is_word_3_only_with_pipes(self):
+    def test_map_is_word_3(self):
+        # OSE-204 wrote word 3 only with a pipe end; OSE-208 writes it for
+        # every child (a TERM entry is the shell's terminal, R208-4)
         spawn = _body(_code("src/process/prspawn.c"), "int ose_spawn(")
         self.assertIn("m->plist[1] = (unsigned)m->env | 0x80000000U;", spawn)
         self.assertIn("m->plist[2] = (unsigned)&m->fdmap | 0x80000000U;", spawn)
+        self.assertNotIn("if (m->pipes) {                     /* word 3", spawn)
+        i_null = spawn.index("osp_mapnull(&m->fdmap)")
+        i_w3 = spawn.index("m->plist[2] = (unsigned)&m->fdmap | 0x80000000U;")
+        self.assertLess(i_null, i_w3)
         self.assertLess(spawn.index("osp_mapinit(&m->fdmap)"), spawn.index("cthread_create_ex("))
         self.assertLess(spawn.index("cthread_create_ex("), spawn.index("spt_give(&g_pipes"))
 

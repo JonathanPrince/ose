@@ -1,5 +1,5 @@
 # OSE-208 — libose terminal descriptors: fds 0–1 to TGET/TPUT when they are not pipes
-Status: VERIFIED phase 1 (2026-12-12: independent high review r4 `2806f3b` VERIFIED the design note; R208-1..7 closed; D1–D3 accepted by the human). Phase 2 (implementation) is closed until the human approves it.
+Status: CLAIMED (phase 2 in progress; 2026-12-12: phase 1 VERIFIED by review r4 `2806f3b`; phase 2 approved by the human 2026-12-12; code and host tests done, guest run not yet done: Docker was not running)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -95,6 +95,31 @@ Full evaluation at phase 1 (it defines user-visible I/O semantics). R0: `omvster
 - Wording narrowed: only the Ctrl-D/newline forms in the D1 table match the cited z/OS rule exactly. The pending newline stays local to the process, `abc¢` ends its `read` at a different point, and general escape conversion is deferred to OSE-210, as the note lists.
 - Commands: `python scripts/check_repo.py` RC 0; `git diff --check` RC 0. No code changed; no host or guest test run (design only). No lease, guest mutation or authorized execution.
 - Next action: focused re-review of `7a85f67..` this commit; then the human's phase 2 approval.
+
+### Human decision — 2026-12-12
+- Phase 2 approved ("Approve phase 2 and start 210 phase 1").
+
+### Phase 2 — 2026-12-12 (coordinator, in progress)
+- **Changed files:**
+  - `src/libose/osetfd.c`/`osetfd.h` (new, pure C): the terminal layer of design §2–§3. It has the ops table `{reg, map, tget, tput}`, the D1 rule in its three steps, the H-T2 continuation (`OTFD_RC_LONG` 12, an assumption until T-L1), the 255-byte line buffers, the flush before TGET, write-through while `atexit` fails, the §3 failure table, and the `OSE_TFD_SEAM` test seam `otfd_failput`.
+  - `src/libose/osetfdw.c` (new): the two SVC 93 sequences from `omvsterm.c`, with TPUT option X'08' (HOLD).
+  - `src/libose/osefs.c`: `read`, `write`, `close`, `isatty`, `fstat` and `lseek` ask the pipe layer first and the terminal layer second. A `NULL` fd 0 gives `S_IFCHR`.
+  - `src/libose/osepfd.c`/`.h`: the `NULL` kind (`read` 0, `write` `EBADF`, `close` frees it, no terminator, size 0).
+  - `src/libose/include/ose/fsconst.h`: `S_IFCHR`, `S_ISCHR`.
+  - `src/ipc/osepipe.c`/`.h`: `OSE_FDK_NULL`, `OSEFDM02`, `osp_mapnull`, the validation of §5 in `osp_mapget`, and `osp_mapend` (the pure filter `do_pclose` now uses, so that it is host-tested).
+  - `src/process/process.h`, `prspawn.c`: `OSE_SPAWN_NULL` (-2), accepted in `fds[0]` only and checked before the `OSP_HBASE` test; `do_pclose` goes through `osp_mapend`.
+  - `src/omvs/omvs.c`: `&` passes `{OSE_SPAWN_NULL, 1, 2}`, and so does the writer of `_pipe -b`. Test-build hooks `_fg 'cmd args'` (§7) and `_spawnnull` (the R208-3 refusal test).
+  - `src/omvs/omvsreg.c`: test registry `/bin/ttyt`, `/bin/ttyr`.
+  - `tests/guest/tty/` (new): `ttyt.c` (TTYT/TTYR), `tty_guest.py` and `run.sh`.
+  - `tests/guest/omvs/build.sh`: the new files, TTYT/TTYR, and the seam only in those two modules.
+  - Host tests: `tests/host/c-libose/test_osetfd.c` (new, 86 checks), `test_tty_guest.py` (new), and additions to `test_libose.py`, `c-ipc/test_osepipe.c`, `test_ipc.py`, `test_omvscmd.py` and `c-omvs/test_omvsreg.c`.
+  - `docs/compatibility.md`: the OSE-208 notes on `close`, `read`, `write`, `lseek`, `fstat` and `isatty`.
+- **Found in phase 2, outside the reviewed note (for the reviewer):**
+  1. **The map is now word 3 for every child.** At the baseline, `ose_spawn` wrote word 3 only when a child was given a pipe end (`prspawn.c`, "if (m->pipes)"). A child given the terminal on fds 0–2 therefore had no map. libose would then keep its fds closed (R208-4), and `_fg`/T-E1 (a) could not work as designed. The shell now always passes `A(map)+X'80'`. `m->pipes` still means "a pipe end", so `pr_thread`'s second `try()`, `pclose` and the reap fallback are unchanged for terminal-only and `NULL` children. The environment import ignores word 3 (OSE-204 §5, host-tested). A program built with the old libose sees a terminal-only map exactly as before (no pipe end, fds `EBADF`). The host test `test_map_is_word_3_only_with_pipes` becomes `test_map_is_word_3`.
+  2. **H-T2's return code** is assumed to be 12 with a full buffer; any other RC still gives `EIO`. T-L1 measures it, and the constant is changed if the guest shows another value.
+  3. **`_spawnnull`**, a test-build hook not named in the note, is the only way to call `ose_spawn` with `OSE_SPAWN_NULL` in `fds[1]` (R208-3's refusal test).
+- **Commands so far:** host C drivers `test_osetfd` (86/0) and `test_osepipe` (147/0) built with `gcc -std=gnu99 -Wall -Werror`; `osetfd.c` also builds without the seam. Python suites `test_libose`, `test_ipc`, `test_omvscmd`, `test_omvsreg` and `test_tty_guest` OK. Full host suite `python -I -m unittest discover -s tests/host -p "test_*.py"`: Ran 421, 1 failure, RC 1: `test_platform_vendor` R16_4 ran `check_repo` and rejected this card's Status word `IN` (it must be one of the card statuses); Status changed to `CLAIMED`, then `check_repo` RC 0 and `test_platform_vendor` alone Ran 20 OK, RC 0 (the other 420 tests passed in the full run). **Not run:** the cc370 build (`tests/guest/omvs/build.sh`) and every guest test (`tests/guest/tty/run.sh`, and the OSE-203, OSE-204 and M1 suites rerun), because Docker Desktop was not running. No lease was taken, no guest was changed and no authorized code was executed.
+- **Next action:** with Docker running: `sh tests/guest/omvs/build.sh` (cc370, `-Wall` clean), then `sh tests/guest/tty/run.sh` under a lease on `ose-g208-a`, then the OSE-203 (`tests/guest/process/run.sh`), OSE-204 (`tests/guest/ipc/run.sh`) and M1 suites. Record H-T1..H-T7 here, then request the independent high review.
 
 ## Independent review and gate result
 

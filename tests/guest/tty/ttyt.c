@@ -1,0 +1,273 @@
+/* TTYT / TTYR - OSE-208 test command for the libose terminal descriptors.
+** SINGLE-USER LAB ONLY (ADR 0009). Test library and the OMVST test
+** registry only (/bin/ttyt, /bin/ttyr: one source linked under two names,
+** because one module runs at most once at a time, OSE-203 design §4).
+** Linked with the OSE file layer (src/libose) built with -DOSE_TFD_SEAM, so
+** read(0), write(1), write(2), close, isatty and fstat are libose's.
+** Reports go through TPUT (src/omvs/omvsterm.c term_put), never through
+** the descriptors under test, except in probe mode (printf: it also runs as
+** a batch step, where there is no terminal). Design:
+** docs/research/2026-12-12-libose-terminal-descriptors-design.md §9.
+**
+**   ttyt echo n=N     T-E1: N reads of fd 0 (fewer at 0 or an error), each
+**                     written to fd 1 in full; then
+**                       TTYT ECHO READS=k BYTES=b X=<hex of the bytes read>
+**   ttyr hex          T-E1 (b): reads fd 0 until 0; TTYR HEX BYTES=b X=<hex>
+**   ttyt dump n=N     T-D1, T-A1, T-B1, T-L1: N reads of 300 bytes, after
+**                     each  TTYT D<i> N=<r> E=<errno name> X=<hex>
+**   ttyt lines        T-B1/§3: lines, an empty line, a 300-byte line, X'25'
+**                     inside a line, a line on fd 2, then "PART" with no
+**                     newline left for the terminator; TTYT LINES DONE
+**   ttyt mix          T-M1 (H-T6): printf and write(1) lines alternately,
+**                     P1 W1 P2 W2 P3 W3; TTYT MIX DONE
+**   ttyt fail         T-F1: the TPUT seam (otfd_failput) at each flush site;
+**                     TTYT F1..F4 lines (below); F4's line is never shown
+**   ttyt flood n=N    T-A2 (H-T3): N lines on fd 1; TTYT FLOOD OK=k ERR=e E=..
+**   ttyt probe        T-N1, T-I1: printf
+**                       TTYT PROBE R0=r E0=.. W1=w E1=.. TTY0=t ET0=.. TTY1=t
+**                       M0=<st_mode octal or -1>
+*/
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include "omvs.h"
+#include "osetfd.h"                   /* otfd_failput (-DOSE_TFD_SEAM) */
+
+static char g_msg[OMVS_LINE_MAX + 40];
+static unsigned char g_buf[400];
+static unsigned char g_all[400];
+static int g_nall;
+
+static const char *ename(int e)
+{
+    switch (e) {
+    case 0: return "0";
+    case EIO: return "EIO";
+    case EINTR: return "EINTR";
+    case EBADF: return "EBADF";
+    case ENOTTY: return "ENOTTY";
+    case ESPIPE: return "ESPIPE";
+    case EPIPE: return "EPIPE";
+    default: return "OTHER";
+    }
+}
+
+static void hex(char *out, const unsigned char *b, int n, int max)
+{
+    static const char d[] = "0123456789ABCDEF";
+    int i;
+
+    if (n > max)
+        n = max;
+    for (i = 0; i < n; i++) {
+        out[2 * i] = d[b[i] >> 4];
+        out[2 * i + 1] = d[b[i] & 15];
+    }
+    out[2 * (n > 0 ? n : 0)] = '\0';
+}
+
+static int arg_n(int argc, char **argv, int dflt)
+{
+    int i;
+
+    for (i = 2; i < argc; i++)
+        if (strncmp(argv[i], "n=", 2) == 0)
+            return atoi(argv[i] + 2);
+    return dflt;
+}
+
+static void keep(const unsigned char *b, long n)
+{
+    while (n-- > 0 && g_nall < (int)sizeof g_all)
+        g_all[g_nall++] = *b++;
+}
+
+static int do_echo(int n)
+{
+    char h[2 * 100 + 1];
+    long r = 0, total = 0;
+    int k = 0;
+
+    while (k < n) {
+        r = read(0, g_buf, sizeof g_buf);
+        if (r <= 0)
+            break;
+        k++;
+        total += r;
+        keep(g_buf, r);
+        if (write(1, g_buf, (size_t)r) != r)
+            break;
+    }
+    hex(h, g_all, g_nall, 100);
+    sprintf(g_msg, "TTYT ECHO READS=%d BYTES=%ld X=%s", k, total, h);
+    term_put(g_msg);
+    return r < 0 ? 2 : 0;
+}
+
+static int do_hex(void)
+{
+    char h[2 * 100 + 1];
+    long r, total = 0;
+
+    while ((r = read(0, g_buf, sizeof g_buf)) > 0) {
+        total += r;
+        keep(g_buf, r);
+    }
+    hex(h, g_all, g_nall, 100);
+    sprintf(g_msg, "TTYR HEX BYTES=%ld R=%ld E=%s X=%s", total, r, ename(r < 0 ? errno : 0), h);
+    term_put(g_msg);
+    return r < 0 ? 2 : 0;
+}
+
+static int do_dump(int n)
+{
+    char h[2 * 100 + 1];
+    long r;
+    int i;
+
+    for (i = 1; i <= n; i++) {
+        errno = 0;
+        r = read(0, g_buf, 300);
+        hex(h, g_buf, (int)r, 100);
+        sprintf(g_msg, "TTYT D%d N=%ld E=%s X=%s", i, r, ename(r < 0 ? errno : 0), h);
+        term_put(g_msg);
+    }
+    sprintf(g_msg, "TTYT DUMP DONE RC=%d", otfd_lastrc());
+    term_put(g_msg);
+    return 0;
+}
+
+static int do_lines(void)
+{
+    static unsigned char big[301];
+
+    write(1, "L1\n", 3);
+    write(1, "\n", 1);                  /* an empty line: one blank */
+    memset(big, 'k', 300);
+    big[300] = '\n';
+    write(1, big, 301);                 /* 255, then 45 */
+    write(1, "A\x25" "B\n", 4);         /* X'25' is an ordinary byte */
+    write(2, "E2\n", 3);
+    write(1, "PART", 4);                /* the terminator sends it */
+    term_put("TTYT LINES DONE");
+    return 0;
+}
+
+static int do_mix(void)
+{
+    printf("P1\n");
+    write(1, "W1\n", 3);
+    printf("P2\n");
+    write(1, "W2\n", 3);
+    printf("P3\n");
+    write(1, "W3\n", 3);
+    term_put("TTYT MIX DONE");
+    return 0;
+}
+
+static void rep(const char *what, long r)
+{
+    sprintf(g_msg, "TTYT %s R=%ld E=%s", what, r, ename(r < 0 ? errno : 0));
+    term_put(g_msg);
+}
+
+static int do_fail(void)
+{
+    long r;
+
+    /* F1: inside write, the first line fails: -1 EIO */
+    otfd_failput = 1;
+    errno = 0;
+    rep("F1", write(1, "F1-LOST\n", 8));
+    /* F2: before a read: the read goes on; the next write EIO, then works */
+    write(1, "F2-LOST", 7);
+    otfd_failput = 1;
+    errno = 0;
+    r = read(0, g_buf, 300);
+    rep("F2READ", r);
+    errno = 0;
+    rep("F2W1", write(1, "F2-NOT\n", 7));
+    errno = 0;
+    rep("F2W2", write(1, "F2-SHOWN\n", 9));
+    /* F3: close with a failing flush: -1 EIO, then EBADF */
+    write(2, "F3-LOST", 7);
+    otfd_failput = 1;
+    errno = 0;
+    rep("F3CLOSE", close(2));
+    errno = 0;
+    rep("F3W", write(2, "x", 1));
+    /* F4: the terminator's flush fails: not reportable, line not shown */
+    write(1, "F4-LOST", 7);
+    otfd_failput = 1;
+    term_put("TTYT F4 ARMED");
+    return 0;
+}
+
+static int do_flood(int n)
+{
+    char line[40];
+    int i, ok = 0, err = 0, e = 0;
+
+    for (i = 1; i <= n; i++) {
+        int len = sprintf(line, "FLOOD %d\n", i);
+        if (write(1, line, (size_t)len) == len)
+            ok++;
+        else {
+            err++;
+            e = errno;
+        }
+    }
+    sprintf(g_msg, "TTYT FLOOD OK=%d ERR=%d E=%s", ok, err, ename(e));
+    term_put(g_msg);
+    return 0;
+}
+
+static int do_probe(void)
+{
+    struct stat st;
+    long r0, w1;
+    int e0, e1, t0, et0, t1, m0;
+
+    errno = 0;
+    r0 = read(0, g_buf, 10);
+    e0 = r0 < 0 ? errno : 0;
+    errno = 0;
+    w1 = write(1, "probe\n", 6);
+    e1 = w1 < 0 ? errno : 0;
+    errno = 0;
+    t0 = isatty(0);
+    et0 = t0 ? 0 : errno;
+    t1 = isatty(1);
+    m0 = fstat(0, &st) == 0 ? (int)st.st_mode : -1;
+    printf("TTYT PROBE R0=%ld E0=%s W1=%ld E1=%s TTY0=%d ET0=%s TTY1=%d M0=%o\n",
+           r0, ename(e0), w1, ename(e1), t0, ename(et0), t1, m0 < 0 ? 0 : m0);
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    const char *mode = argc > 1 ? argv[1] : "";
+
+    if (strcmp(mode, "echo") == 0)
+        return do_echo(arg_n(argc, argv, 1));
+    if (strcmp(mode, "hex") == 0)
+        return do_hex();
+    if (strcmp(mode, "dump") == 0)
+        return do_dump(arg_n(argc, argv, 1));
+    if (strcmp(mode, "lines") == 0)
+        return do_lines();
+    if (strcmp(mode, "mix") == 0)
+        return do_mix();
+    if (strcmp(mode, "fail") == 0)
+        return do_fail();
+    if (strcmp(mode, "flood") == 0)
+        return do_flood(arg_n(argc, argv, 30));
+    if (strcmp(mode, "probe") == 0)
+        return do_probe();
+    sprintf(g_msg, "TTYT USAGE: echo|hex|dump|lines|mix|fail|flood|probe");
+    term_put(g_msg);
+    return 8;
+}

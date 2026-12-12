@@ -33,7 +33,8 @@ SHELL = ["src/omvs/" + f for f in ("omvs.c", "omvsline.c", "omvsreg.c", "omvsexe
                                    "omvsenv.c", "omvscmd.c", "omvsterm.c", "omvsauth.c")]
 SHELL += ["src/process/" + f for f in ("prargv.c", "prenv.c", "prbind.c", "prstat.c", "prtab.c", "prspawn.c")]
 SHELL += ["src/ipc/osepipe.c", "src/ipc/osepipw.c"]     # OSE-204
-FS = ["src/libose/osefs.c", "src/libose/osemap.c", "src/libose/osestub.c", "src/libose/osepfd.c"]
+FS = ["src/libose/osefs.c", "src/libose/osemap.c", "src/libose/osestub.c", "src/libose/osepfd.c",
+      "src/libose/osetfd.c", "src/libose/osetfdw.c"]                    # OSE-208
 TEST_ONLY = ["tests/guest/omvs/omvsth.c"]
 ENVT = ["tests/guest/omvs/envt.c", "src/cmds/oseenv.c", "src/cmds/oseenvw.c", "src/omvs/omvsterm.c"]
 

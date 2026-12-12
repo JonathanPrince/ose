@@ -66,6 +66,7 @@ typedef struct {
     int          forced;                /* ose_end_all reached its DETACH  */
     int          detach_rc;
     int          pipes;                 /* OSE-204: the map has a pipe end */
+                                        /* (OSE-208: NULL is not a pipe)   */
     int          pclose;                /* 1 closed, 0 ABENDed, -1 not reached */
     unsigned     pclose_code;           /* try()'s code when pclose is 0   */
     int          phook;                 /* test build: U3908 seam, or 0    */
@@ -245,23 +246,25 @@ static int do_call(PR_REQ *r)
 static int do_pclose(PR_MVS *m)
 {
     const OSP_OPS *o = osp_mvsops();
+    OSE_PIPE *p;
     int fd, end, set;
 
     for (fd = 0; fd < OSE_FDM_COUNT; fd++) {
-        if (m->fdmap.ent[fd].kind == OSE_FDK_TERM)
+        /* OSE-208 R208-3: pipe ends only; TERM, NULL and any other value
+        ** are skipped, so osp_setf never sees a null pointer */
+        if (!osp_mapend(&m->fdmap, fd, &p, &end))
             continue;
-        end = m->fdmap.ent[fd].kind == OSE_FDK_PIPEW ? OSP_WRITE : OSP_READ;
 #ifdef OMVS_TEST_HOOKS
         if (m->phook == 1)
             __asm__("ABEND\t3908" : : : "0", "1", "14", "15", "memory");
 #endif
-        set = osp_setf(m->fdmap.ent[fd].pipe, end == OSP_WRITE ? OSP_WCLOSED : OSP_RCLOSED, o);
+        set = osp_setf(p, end == OSP_WRITE ? OSP_WCLOSED : OSP_RCLOSED, o);
 #ifdef OMVS_TEST_HOOKS
         if (set && m->phook == 2)
             __asm__("ABEND\t3908" : : : "0", "1", "14", "15", "memory");
 #endif
         (void)set;
-        osp_finish(m->fdmap.ent[fd].pipe, end, o);  /* a no-op when DONE */
+        osp_finish(p, end, o);          /* a no-op when DONE */
     }
     return 0;
 }
@@ -358,19 +361,26 @@ int ose_spawn(int *pid, const char *path, char *const argv[], char *const envp[]
     PR_MVS *m;
     PR_BINDOPS ops;
     OSE_PIPE *pp[2] = {0, 0};
-    int rc, envlen, i, why, err, k, end;
+    int rc, envlen, i, why, err, k, end, null0 = 0;
 
     init();
     *pid = 0;
     g_why[0] = '\0';
-    /* 1. inputs: no side effect. fds[0] the terminal or a read end the
-    ** shell holds, fds[1] the terminal or a write end (OSE-204) */
+    /* 1. inputs: no side effect. fds[0] the terminal, a read end the
+    ** shell holds (OSE-204) or OSE_SPAWN_NULL (OSE-208), fds[1] the
+    ** terminal or a write end */
     if (fds) {
         if (fds[2] != 2)
             return refuse(ENOTSUP, "descriptors other than the terminal");
         for (k = 0; k < 2; k++) {
             if (fds[k] == k)
                 continue;
+            if (fds[k] == OSE_SPAWN_NULL) {
+                if (k != 0)
+                    return refuse(ENOTSUP, "only fd 0 can read end of file");
+                null0 = 1;
+                continue;
+            }
             if (fds[k] < OSP_HBASE)
                 return refuse(ENOTSUP, "descriptors other than the terminal or a pipe");
             if (!spt_held(&g_pipes, fds[k], &pp[k], &end))
@@ -448,10 +458,13 @@ int ose_spawn(int *pid, const char *path, char *const argv[], char *const envp[]
             m->fdmap.ent[k].pipe = pp[k];
             m->pipes = 1;
         }
-    if (m->pipes) {                     /* word 3: A(map)+X'80' (design §5) */
-        m->plist[1] = (unsigned)m->env;
-        m->plist[2] = (unsigned)&m->fdmap | 0x80000000U;
-    }
+    if (null0)                          /* OSE-208 D2 (a): OSEFDM02 only now */
+        osp_mapnull(&m->fdmap);
+    /* word 3: A(map)+X'80' (OSE-204 design §5). OSE-208: for every child,
+    ** not only one given a pipe end, so that libose can tell a TERM entry
+    ** (the shell's terminal) from no map (batch, a direct CALL: closed). */
+    m->plist[1] = (unsigned)m->env;
+    m->plist[2] = (unsigned)&m->fdmap | 0x80000000U;
 #ifdef OMVS_TEST_HOOKS
     if (g_phook_seam && pp[g_phook_end == OSP_WRITE]) {
         m->phook = g_phook_seam;
