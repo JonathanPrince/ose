@@ -1,5 +1,5 @@
 # OSE-210 — OMVS-style full-screen terminal: output area, input line at the bottom, PF keys
-Status: VERIFIED phase 1 (2026-12-12: review r3 `d2fa9a7` VERIFIED, R210-1..8 closed; decisions F1, F3–F5 for the human, F2 after probe G-CP; phase 2 needs the human's approval and OSE-208 and OSE-209 merged)
+Status: VERIFIED phase 1 (review r3 `d2fa9a7`); phase 2 approved by the human 2026-12-13 with F1 (a), F3 not provided, F4 as recommended, F5 (a); F2 after probe G-CP; OSE-208 merged 2026-12-13 as `9380717`; OSE-209 not started (the card's other phase 2 dependency)
 Milestone: post-M2 functionality track (ADR 0014), delivering the "terminal" part of spec §5's M4 row early on its own card; single-user lab
 Dependencies: OSE-208 (terminal descriptors: the `TERM` ops boundary this card replaces under a screen owner); OSE-209 (foreground pipelines: the shell's foreground/background distinction drives the INPUT/RUNNING state); ADR 0013, 0014, 0015 (Accepted)
 Owner: coordinator
@@ -78,6 +78,15 @@ Full evaluation at phase 1: this is a user-facing terminal and a screen format. 
 - **Escalation triggers:** none reached: no authorized code, no STAX change, no SVC 244 window; default storage under 25 KiB.
 - **Next action:** independent high review of the note; the human's decisions F1–F5.
 - **Usage/cost:** see `tasks/usage.jsonl`.
+
+### Human decisions — 2026-12-13
+- **Phase 2 approved** ("210 phase 2 approved").
+- **F1 interrupt: (a).** An interrupt flag per foreground process with a `TTY` fd gives one `EINTR` each; a second interrupt offers a forced end of the foreground job.
+- **F3 TSO key:** not provided in phase 2.
+- **F4 LINES:** default 4 output areas, range 25–3000, refused if it would leave less than the spawn floor plus 1 MiB.
+- **F5 HELP: (a).** A one-panel key and subcommand summary.
+- **F2 code page:** still open until probe G-CP (§11).
+- **Dependencies at approval:** OSE-208 merged 2026-12-13 as `9380717`. OSE-209 is READY but not started. This card ("Not earlier", "Phase 2 … waits for OSE-208 and OSE-209 to merge") and the note ("Not settled here": the OSE-209 interaction is confirmed against OSE-209's reviewed design before phase 2) still name it. How to proceed is asked of the human.
 
 ## Independent review and gate result
 

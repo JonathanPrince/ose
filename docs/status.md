@@ -99,7 +99,7 @@ Gate review by OSE-205 (2026-12-11): `docs/research/2026-12-11-m2-comparison-and
 | OSE-207 | Functionality-led utilities proposal (ADR 0014) | MERGED (2026-12-11 as `8284359`; ADR 0014 Accepted by the human, no separate independent review) | high and human | coordinator |
 | OSE-208 | libose terminal descriptors: fds 0–1 to TGET/TPUT when not pipes (ADR 0014 enabling card 1) | MERGED (2026-12-13 as `9380717`; phase 1 VERIFIED r4 `2806f3b`, phase 2 VERIFIED r7 `6cc03cd`; guest run `20261213T115719Z-20462` 23/23; H-T3 false, finding 4) | high, high review | coordinator |
 | OSE-209 | Production foreground pipelines in the native shell (ADR 0014 enabling card 2; after OSE-208) | READY (OSE-208 merged 2026-12-13; released by the human 2026-12-12) | high, high review | — |
-| OSE-210 | OMVS-style full-screen terminal: output area, input line at the bottom, PF keys (z/OS OMVS alignment; the terminal part of M4, early) | VERIFIED phase 1 (review r3 `d2fa9a7`, R210-1..8 closed; design note `docs/research/2026-12-12-omvs-full-screen-design.md`; F1, F3–F5 for the human, F2 after probe G-CP; phase 2 needs approval and OSE-208/209 merged) | high, high review | coordinator |
+| OSE-210 | OMVS-style full-screen terminal: output area, input line at the bottom, PF keys (z/OS OMVS alignment; the terminal part of M4, early) | VERIFIED phase 1 (review r3 `d2fa9a7`); phase 2 approved by the human 2026-12-13 (F1 (a), F3 no, F4 as recommended, F5 (a); F2 after probe G-CP); OSE-208 merged; waits on the OSE-209 question | high, high review | coordinator |
 
 ## Decisions needed from the human
 Resolved for delivery policy (2026-12-11, human):
