@@ -1,5 +1,5 @@
 # OSE-209 — Production foreground pipelines in the native shell
-Status: REVIEW (rework r6 for R209-6; R209-4 and R209-5 closed; phase 1 VERIFIED r3 `e8af96b`; phase 2 and the OSE-204 forced-end extension approved by the human)
+Status: VERIFIED (phase 2 r7; R209-4..6 closed; phase 1 VERIFIED r3 `e8af96b`; ready for the human's merge decision)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-208 (terminal descriptors); OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -234,3 +234,9 @@ Focused high review of `c45f1a7..3d73927`: **changes requested; R209-5 is closed
 - **R209-6 (P3), `docs/research/2026-12-13-foreground-pipelines-design.md:207-208`: the design still says a stage whose ABEND is caught by `try()` may leave 0–280 KiB, citing EXP-004, immediately before correctly requiring 0/0 for that path.** EXP-004's 280 KiB is an **uncaught** end, while the budget records every caught ABEND as 0/0. This sentence both contradicts the corrected acceptance rule on the next line and overstates its cited evidence. Make it distinguish caught 0/0 from uncaught/forced residue, consistent with the budget and oracle.
 
 Checks: focused `py -3.10 -I -m unittest discover -s tests/host -p test_pipe_guest.py` RC 0, 11 tests; unrestricted full host suite RC 0, 463 tests OK and 16 skipped; `python scripts/check_repo.py` RC 0; `git diff --check c45f1a7..3d73927` RC 0; changed-range password-value scan found none. No guest, lease, merge or push.
+
+### Review r7 — 2026-12-13 (`review/OSE-209-r7`)
+
+Focused high review of `52d1939..e389e0c`: **VERIFIED; R209-6 is closed and phase 2 has independent high review.** Design §9 now states the three paths consistently with the budget and oracle: a stage ABEND caught by `try()` measured and requires 0/0; EXP-004's 280 KiB total-free result is an uncaught end and does not apply to a stage; a forced F-E uses the separately approved 280/480 allowance. The repository-wide wording scan found no remaining current claim that assigns the uncaught or forced allowance to a caught stage; matches outside the corrected design are historical review/usage records.
+
+Checks: `py -3.10 -I -m unittest discover -s tests/host -p test_pipe_guest.py` RC 0, 11 tests; `python scripts/check_repo.py` RC 0; `git diff --check 52d1939..e389e0c` RC 0; changed-range password-value scan found none. The r6 independent full-host result (463 OK, 16 skipped) remains applicable because this range changes only documentation and project records. No guest, lease, merge or push.

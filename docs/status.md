@@ -98,7 +98,7 @@ Gate review by OSE-205 (2026-12-11): `docs/research/2026-12-11-m2-comparison-and
 | OSE-206 | M2 experiment EXP-008: task key isolation in one address space | MERGED (2026-12-07 as `ab462ad`; review r2 `cdf73b9`; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
 | OSE-207 | Functionality-led utilities proposal (ADR 0014) | MERGED (2026-12-11 as `8284359`; ADR 0014 Accepted by the human, no separate independent review) | high and human | coordinator |
 | OSE-208 | libose terminal descriptors: fds 0–1 to TGET/TPUT when not pipes (ADR 0014 enabling card 1) | MERGED (2026-12-13 as `9380717`; phase 1 VERIFIED r4 `2806f3b`, phase 2 VERIFIED r7 `6cc03cd`; guest run `20261213T115719Z-20462` 23/23; H-T3 false, finding 4) | high, high review | coordinator |
-| OSE-209 | Production foreground pipelines in the native shell (ADR 0014 enabling card 2; after OSE-208) | REVIEW phase 2 rework r6 (R209-4 and R209-5 closed; R209-6: design note §9 now gives a caught stage ABEND 0/0 and EXP-004's 280 KiB only to uncaught ends, as the budget and the oracle do) | high, high review | coordinator |
+| OSE-209 | Production foreground pipelines in the native shell (ADR 0014 enabling card 2; after OSE-208) | VERIFIED phase 2 r7 (R209-4..6 closed; independent guest r4 27/27 and clean; caught ABEND 0/0, forced end 280/480; ready for human merge decision) | high, high review | coordinator |
 | OSE-210 | OMVS-style full-screen terminal: output area, input line at the bottom, PF keys (z/OS OMVS alignment; the terminal part of M4, early) | BACKLOG (proposed 2026-12-12 at the human's request; phase 1 after OSE-208 phase 1 review, phase 2 after OSE-208 and OSE-209 merge; the human releases it) | high, high review | — |
 
 ## Decisions needed from the human
@@ -1301,3 +1301,7 @@ Focused high review of `d899d40..ccddbfc` on `review/OSE-209-r5`: **changes requ
 ## OSE-209 phase 2 review r6 — 2026-12-13
 
 Focused high review of `c45f1a7..3d73927` on `review/OSE-209-r6`: **changes requested.** R209-5 is closed in code and tests: F-E alone gets `(280,480)`, caught F-A gets 0/0, and independent boundary replay fails caught residue or fragmentation. R209-6/P3: design §9 still claims caught ABENDs may leave 0–280 KiB from EXP-004, although EXP-004 measured uncaught ends, the budget records caught 0/0, and the next line correctly gates caught cases at 0/0. Focused 11 and full host 463 tests pass (16 skipped); repository, range and password checks pass. No guest, lease, merge or push.
+
+## OSE-209 phase 2 review r7 — 2026-12-13
+
+Focused high review of `52d1939..e389e0c` on `review/OSE-209-r7`: **VERIFIED; R209-6 is closed and phase 2 has independent high review.** Design §9 now distinguishes caught stage ABENDs (observed and required 0/0), uncaught EXP-004 ends (280 KiB total only, not a stage path) and forced F-E (approved 280/480), matching the budget and oracle. Repository-wide wording scan found no remaining current contradictory claim; historical findings remain as records. Focused 11 tests, repository, range and password checks pass; r6's identical-code full-host result was 463 OK/16 skipped. No guest, lease, merge or push.
