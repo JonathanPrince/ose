@@ -1,5 +1,5 @@
 # OSE-209 — Production foreground pipelines in the native shell
-Status: REVIEW (phase 2 changes requested r4; phase 1 VERIFIED r3 `e8af96b`; phase 2 and the OSE-204 forced-end extension approved by the human)
+Status: REVIEW (rework r4 for R209-4; phase 1 VERIFIED r3 `e8af96b`; phase 2 and the OSE-204 forced-end extension approved by the human)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-208 (terminal descriptors); OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -145,6 +145,21 @@ Review r1 (`c62f53e`) merged into the branch. It was based on `83b5912`, before 
 - **Escalation triggers:** the OSE-204 extension was raised and approved (above); nothing else. No change to ADR 0013's binding or one-instance rule or to the authorization rule. Every typed command runs after `auth_end`, and F-S checks JSCBAUTH clear inside a command.
 - **Next action:** independent high review of phase 2, including the approved `ose_endset`/`spt_fset` extension against review r3's conditions. Then OSE-210 phase 2 can follow the merge.
 - **Usage/cost:** see `tasks/usage.jsonl`.
+### Human decision — 2026-12-13 (after review r4)
+- **Revise the forced-end largest-block figure to 480 KiB** ("Revise to 480"), in the storage budget note and this card's design note, both outside phase 2's allowed files; the guest check is gated on it.
+### Rework r4 — 2026-12-13 (coordinator)
+Review r4 (`d899d40`) fast-forwarded into the branch.
+- **R209-4 (storage oracle compared unlike metrics):**
+  - The budget's 436 KiB was the average of one event in which two children were forced together (largest block 872 KiB lower). One forced end measured 480 KiB in all four runs (`20261213T161935Z-38034`, `20261213T163729Z-38248`, review `20261213T182511Z-43240`, and `20261213T185026Z-46648` below): from one free block of 7288 KiB to 7024 KiB total and 6808 KiB largest. The residue is 264 KiB, and it splits off a further 216 KiB fragment. So the largest-block loss is not proportional to the number of children ended.
+  - `docs/research/2026-12-11-m2-comparison-and-storage-budget.md`: new §2 row for one forced end (264 / 480, runs listed); §3 residue row now gives 480 KiB as the bound the spawn floor depends on; the exhaustion estimate becomes about **14** forced ends ((7372 − 512) / 480), was 15; the spawn threshold text names both cases. 512 KiB is still above every measured largest-block loss.
+  - `docs/research/2026-12-13-foreground-pipelines-design.md` §4 (cost of `ose_endset`) and §9 (residue, acceptance 3) now say 480 KiB of the largest block and 280 KiB total, with both figures checked.
+  - `tests/guest/pipe/pipe_guest.py`: `after_case(s, label, before, allow=(TOTALK, FREEK))` checks the total-free loss and the largest-block loss each against its own bound. `END_RESIDUE = (280, 480)` for F-E and the three F-A cases; `(0, 0)` for every other case, so a largest-block loss now fails a normal case too.
+  - `tests/host/test_pipe_guest.py`: `test_storage_gates_total_and_largest_block_separately` runs `after_case` with stub probes on the F-E figures. It passes at (264, 480), and fails at 481 largest, at 281 total, and under the pre-r4 bound pair (280, 436). Any loss fails a normal case. `test_residue_bounds_are_the_budgets` ties the constants to the budget text and the four residue cases.
+- **Commands run:**
+  - `tests/guest/pipe/run.sh` run `20261213T185026Z-46648` (lease taken and released by the script): RC 0, 27/27, `storage_ok` true for all 13 cases under the new rule; F-E lost 264 total and 480 largest; F-A cases lost 0 and 0.
+  - `python -I -m unittest discover -s tests/host -p "test_*.py"` with the worktree's partial `artifacts/` moved aside (results in the commit message); `python scripts/check_repo.py`; `git diff --check`.
+- **Not rerun:** the OSE-101/203/204/208/105 suites. No source under `src/` changed in this rework, only the guest driver, host tests and documents.
+- **Next action:** focused review of R209-4.
 
 ## Independent review and gate result
 

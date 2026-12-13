@@ -108,6 +108,45 @@ class Oracles(unittest.TestCase):
         self.assertEqual(self.pg.messages(text), ["omvs: pipew: exit status 2"])
         self.assertEqual(self.pg.num(text, r"PIPEC1 C EOF BYTES=(\d+)"), 65536)
 
+    def storage_ok(self, label, before, after, allow=(0, 0)):
+        """after_case with stub probes returning (FREEK, TOTALK) = after."""
+        pg = self.pg
+        saved = (pg.ig.pstatus, pg.ig.freek, dict(pg.DATA))
+        pg.ig.pstatus = lambda s, lab: {"children": 0, "pipes": 0, "bytes": 0}
+        pg.ig.freek = lambda s, lab: after
+        try:
+            pg.after_case(None, label, before, allow)
+            return pg.DATA["storage_ok"][label]
+        finally:
+            pg.ig.pstatus, pg.ig.freek = saved[0], saved[1]
+            pg.DATA.clear()
+            pg.DATA.update(saved[2])
+
+    def test_storage_gates_total_and_largest_block_separately(self):
+        # R209-4: the F-E figures of runs ...-38034, ...-38248 and review r4's
+        # ...-43240: TOTALK 264 and FREEK 480 lost from 7288/7288
+        before, fe = (7288, 7288), (6808, 7024)
+        self.assertEqual(self.pg.END_RESIDUE, (280, 480))
+        self.assertTrue(self.storage_ok("fe", before, fe, self.pg.END_RESIDUE))
+        # the pre-r4 oracle passed this with 436 on TOTALK; FREEK must count
+        self.assertFalse(self.storage_ok("fe", before, fe, (280, 436)))
+        self.assertFalse(self.storage_ok("fe", before, (6807, 7024), self.pg.END_RESIDUE))
+        self.assertFalse(self.storage_ok("fe", before, (6808, 7007), self.pg.END_RESIDUE))
+        # a normal case: any loss of either figure fails
+        self.assertTrue(self.storage_ok("f2", before, before))
+        self.assertFalse(self.storage_ok("f2", before, (7280, 7288)))
+        self.assertFalse(self.storage_ok("f2", before, (7288, 7280)))
+
+    def test_residue_bounds_are_the_budgets(self):
+        budget = (ROOT / "docs" / "research" / "2026-12-11-m2-comparison-and-storage-budget.md").read_text(
+            encoding="utf-8")
+        self.assertIn("largest block: **480 KiB** for one forced end", budget)
+        self.assertIn("up to 280 KiB in EXP-004", budget)
+        src = (ROOT / "tests" / "guest" / "pipe" / "pipe_guest.py").read_text(encoding="utf-8")
+        for case in ("fe", "fa1", "fa2", "fa3"):
+            self.assertRegex(src, rf'after_case\(s, "{case}", base, END_RESIDUE\)', case)
+        self.assertEqual(len(re.findall(r"after_case\(s, \"\w+\", base, ", src)), 4)
+
     def test_every_required_check_is_set_somewhere(self):
         src = (ROOT / "tests" / "guest" / "pipe" / "pipe_guest.py").read_text(encoding="utf-8")
         for k in list(self.pg.REQUIRED) + list(self.pg.MEASURED):

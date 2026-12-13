@@ -80,8 +80,12 @@ READY, PROMPT = og.READY, og.PROMPT
 
 N = 65536
 EPIPE, EACCES = 32, 13                  # libc370 errno.h
-RESIDUE_MAX_K = ig.RESIDUE_MAX_K        # EXP-004: per abnormal end (280 KiB)
-FORCED_MAX_K = 436                      # budget §2: per forced end (largest block)
+# Residue allowed per abnormal or forced end, each figure against its own
+# metric (R209-4): total free (TOTALK) and the largest free block (FREEK),
+# on which the 512 KiB spawn floor depends.
+RESIDUE_TOTAL_K = ig.RESIDUE_MAX_K      # EXP-004 / budget §2: 280 KiB total free
+RESIDUE_LARGEST_K = 480                 # budget §2/§3: one forced end, largest block
+END_RESIDUE = (RESIDUE_TOTAL_K, RESIDUE_LARGEST_K)
 T_END_TICKS = 50                        # omvs.c: 50 x 100 ms
 LONG = "x" * 110                        # a word longer than PR_PARM_MAX (E2BIG)
 
@@ -117,7 +121,8 @@ REQUIRED = {
     "fs_loaded_refused": "F-S: a module already loaded is refused through the spawn path",
     "fs_jscb_clear": "F-S: JSCBAUTH is clear inside a typed command",
     "no_pipe_left": "acceptance 3: after every case no child, no live pipe, no pipe bytes",
-    "storage": "acceptance 3: free private area back to its level, apart from the documented residue",
+    "storage": ("acceptance 3: free private area back to its level, apart from the documented residue "
+                "(total free and largest block, each against its own bound)"),
     "reap_posts_clean": "no reap POST ABENDed in the session (RPA=0)",
     "j_jscb_clear": "design §10: JSCBAUTH clear at READY after the session",
     "shutdown_clean": "OSE-003",
@@ -176,18 +181,19 @@ def messages(text):
     return [l.strip() for l in text.split("\n") if l.strip().startswith("omvs: ")]
 
 
-def after_case(s, label, before, allow_k=0):
-    """No child, no live pipe, no pipe bytes; TOTALK lost at most allow_k."""
+def after_case(s, label, before, allow=(0, 0)):
+    """No child, no live pipe, no pipe bytes; at most allow = (TOTALK, FREEK)
+    KiB lost, total free and largest block each against its own bound."""
     p = ig.pstatus(s, label + "_ps")
     k = ig.freek(s, label + "_freek")
     clean = p is not None and p["children"] == 0 and p["pipes"] == 0 and p["bytes"] == 0
     DATA.setdefault("no_pipe_left", {})[label] = clean
     DATA.setdefault("pstatus", {})[label] = p
     if before and k:
-        loss = before[1] - k[1]
-        DATA.setdefault("totalk_loss", {})[label] = loss
-        DATA.setdefault("freek_loss", {})[label] = before[0] - k[0]
-        DATA.setdefault("storage_ok", {})[label] = loss <= allow_k
+        total, largest = before[1] - k[1], before[0] - k[0]
+        DATA.setdefault("totalk_loss", {})[label] = total
+        DATA.setdefault("freek_loss", {})[label] = largest
+        DATA.setdefault("storage_ok", {})[label] = total <= allow[0] and largest <= allow[1]
     else:
         DATA.setdefault("storage_ok", {})[label] = False
     return k or before
@@ -326,7 +332,7 @@ def case_fe(s, base):
     DATA["fe_bg_status"] = st
     CHECKS["fe_background_kept"] = (bg is not None and st == "exit status 0" and "PROCT BG ARGC=" in wt
                                     and f"[{bg}]" not in text)
-    k = after_case(s, "fe", base, FORCED_MAX_K)
+    k = after_case(s, "fe", base, END_RESIDUE)
     CHECKS["fe_residue"] = {"totalk": DATA["totalk_loss"].get("fe"), "freek": DATA["freek_loss"].get("fe")}
     return k
 
@@ -340,7 +346,7 @@ def case_fa(s, base):
     CHECKS["fa_first"] = (j is not None and j["status"] == 0 and at is not None and eof == at
                           and shas(text).get("PIPER") == ig.pattern_sha(25, at)
                           and "omvs: pipew: ended by ABEND U0204" in DATA["fa1"]["msgs"])
-    base = after_case(s, "fa1", base, RESIDUE_MAX_K)
+    base = after_case(s, "fa1", base, END_RESIDUE)
     # the prompt after the end pattern comes only once every stage is reaped
     text = job(s, f"pipew w n={N} seed=26 | pipec1 c id=1 abend=8100 | piper r", "fa2",
                r"PIPEC1 C ABEND AT=\d+")
@@ -355,14 +361,14 @@ def case_fa(s, base):
                            and "omvs: pipew: exit status 2" in DATA["fa2"]["msgs"]
                            and DATA["fa2"]["msgs"].index("omvs: pipew: exit status 2")
                            < DATA["fa2"]["msgs"].index("omvs: pipec1: ended by ABEND U0204"))
-    base = after_case(s, "fa2", base, RESIDUE_MAX_K)
+    base = after_case(s, "fa2", base, END_RESIDUE)
     text = job(s, f"pipew w n={N} seed=27 | piper r abend=4096", "fa3", r"PIPEW W (?:ERR|DONE)[^\n]*")
     j = jobinfo(s, "fa3_job")
     werr = tg.field(text, r"PIPEW W ERR=(\d+) AT=(\d+)")
     DATA["fa3"] = {"werr": werr, "msgs": messages(text)}
     CHECKS["fa_last"] = (j is not None and j["status"] == 134 and werr is not None and int(werr[0]) == EPIPE
                          and "omvs: piper: ended by ABEND U0204" in DATA["fa3"]["msgs"])
-    return after_case(s, "fa3", base, RESIDUE_MAX_K)
+    return after_case(s, "fa3", base, END_RESIDUE)
 
 
 def case_fb(s, base):

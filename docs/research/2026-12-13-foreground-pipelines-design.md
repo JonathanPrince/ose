@@ -120,7 +120,7 @@ A stage can still be refused after the checks: `EAGAIN` (its module already runn
 - **Pipes first:** before its first DETACH it sets `FORCED` on every shell pipe an end of which was given to a listed child (a new `spt_force_set`, the subset form of `spt_force`). It first checks that **no end of those pipes is held by a child outside the list**; if one is, it ends nothing and returns −1 `EBUSY` (the shell then keeps waiting, and says so). By construction (§4 spawn order) a job's pipes connect only that job's stages, so the check cannot fail unless the table is corrupt.
 - **Why this keeps OSE-204's force rule:** `FORCED` exists so that nobody POSTs the ECB of a task DETACHed in WAIT (H-P1, S202 observed). `ose_end_all` relies on ending **every** child; `ose_end_set` relies on ending **every holder of the forced pipes**, which the check proves. After it, no live task holds an end of a forced pipe, so no waiter of those pipes remains and no POST is needed. The protocol (flags, CS, wake) is unchanged; only the set of pipes forced is narrower. Raised for the reviewer under the card's escalation trigger "OSE-204's protocol"; this design does not consider it a protocol change.
 - Then, for each listed RUNNING child, DETACH and the same bookkeeping as `ose_end_all` (`forced`, `detach_rc`, `spt_detached`, S13E recorded); a DETACH that does not return 0 ends the shell fatally as today (R203-13).
-- Cost: the forced-end residue, up to 436 KiB of the largest block per stage ended (budget §2). It is paid only after a start-up failure **and** a stage that ignored EOF for `T_end`.
+- Cost: the forced-end residue, up to 480 KiB of the largest block per stage ended (budget §2/§3, revised 2026-12-13 after phase 2 measured 480 KiB for one forced end; review r4 R209-4). It is paid only after a start-up failure **and** a stage that ignored EOF for `T_end`.
 
 **Divergence:** POSIX would start the stages left of a refused one; their writes would fail (`EPIPE`, with `SIGPIPE` ending them). OSE has no `SIGPIPE`, so they would run to their end with failing writes; not starting them is observably close and costs nothing.
 
@@ -204,8 +204,8 @@ POSIX and z/OS run every command as a process; (a) aligns with that and with OSE
 ## 9. Storage and residue
 
 - Per job: the job record (under 200 bytes, shell stack), one OSE-203 slot per stage (about 8.4 KiB each, OSE-203 §3), one 4144-byte pipe object per `|` (OSE-204 §1). All freed at the reaps; nothing outlives the job.
-- A stage that ABENDs inside `try()` leaves its runtime's residue as any child does (0–280 KiB per abnormal end, EXP-004, budget §2); a forced end (only through OSE-210 F1 or the shell's own end) costs up to 436 KiB of the largest block (budget §2). No new residue source.
-- Acceptance 3 checks `_pstatus` after every case: live pipes 0, pipe bytes 0, children 0, and the free private area back to its level apart from documented abnormal-end residue.
+- A stage that ABENDs inside `try()` leaves its runtime's residue as any child does (0–280 KiB per abnormal end, EXP-004, budget §2); a forced end (only through OSE-210 F1 or the shell's own end) costs up to 480 KiB of the largest block and 280 KiB of total free storage (budget §2/§3; 480 revised 2026-12-13, R209-4). No new residue source.
+- Acceptance 3 checks `_pstatus` after every case: live pipes 0, pipe bytes 0, children 0, and the free private area back to its level apart from documented abnormal-end residue, checked on both figures: total free (TOTALK) against 280 KiB and largest block (FREEK) against 480 KiB per abnormal or forced end, 0 for every other case (R209-4).
 
 ## 10. Authorization (unchanged rule)
 
