@@ -324,38 +324,55 @@ def case_f1(s):
     drain_to_prompt(s, "f1_after")
 
 
-def _put(fd, data):
-    """One expected TPUT as TTYT reports it: (fd, len, byte sum, head hex)."""
-    return (fd, len(data), sum(data), data[:8].hex().upper())
-
-
-# The TPUTs 'ttyt lines' makes before PART (design §3: X'15' ends a line and
-# is not sent, an empty line is one blank, a line holds 255 bytes, X'25' is
-# an ordinary byte); bytes as on MVS (cp037).
+# The TPUTs 'ttyt lines' makes before PART, as (fd, every byte) (design §3:
+# X'15' ends a line and is not sent, an empty line is one blank, a line
+# holds 255 bytes, X'25' is an ordinary byte); bytes as on MVS (cp037).
 B1_PUTS = [
-    _put(1, "L1".encode("cp037")),
-    _put(1, b"\x40"),
-    _put(1, "k".encode("cp037") * 255),
-    _put(1, "k".encode("cp037") * 45),
-    _put(1, "A".encode("cp037") + b"\x25" + "B".encode("cp037")),
-    _put(2, "E2".encode("cp037")),
+    (1, "L1".encode("cp037")),
+    (1, b"\x40"),
+    (1, "k".encode("cp037") * 255),
+    (1, "k".encode("cp037") * 45),
+    (1, "A".encode("cp037") + b"\x25" + "B".encode("cp037")),
+    (2, "E2".encode("cp037")),
 ]
-B1_PUT = r"^\s*TTYT P(\d+) F=(\d+) L=(\d+) S=(\d+) H=([0-9A-F]*)\s*$"
+_HEX = r"([0-9A-F]*)"
 
 
 def b1_puts(text):
-    """TTYT's TPUT report: the list of (fd, len, sum, head) in order, or None
-    if the report is missing, out of order or does not match its count."""
-    rows = re.findall(B1_PUT, text, re.M)
+    """TTYT's TPUT report (R208-10: every byte): [(fd, bytes)] in order, or
+    None if it is missing, out of order, does not match its count or a
+    call's rows do not hold exactly its length. Read from the last P1."""
+    i = text.rfind("TTYT P1 F=")
     n = field(text, r"^\s*TTYT PUTS N=(\d+)\s*$")
-    if n is None or [int(r[0]) for r in rows] != list(range(1, len(rows) + 1)) or len(rows) != int(n):
+    if i < 0 or n is None:
         return None
-    return [(int(f), int(ln), int(sm), h) for _, f, ln, sm, h in rows]
+    text = text[i:]
+    rows = re.findall(r"^\s*TTYT P(\d+) (?:F=(\d+) L=(\d+)|X=" + _HEX + r")\s*$", text, re.M)
+    out, data = [], {}
+    for k, f, ln, x in rows:
+        k = int(k)
+        if f:
+            if k != len(out) + 1:
+                return None
+            out.append((int(f), int(ln)))
+            data[k] = ""
+        elif k == len(out) and k in data:
+            data[k] += x
+        else:
+            return None
+    if len(out) != int(n):
+        return None
+    res = []
+    for k, (f, ln) in enumerate(out, 1):
+        if len(data[k]) != 2 * ln:
+            return None
+        res.append((f, bytes.fromhex(data[k])))
+    return res
 
 
 def b1_output_ok(text):
-    """R208-8: the TPUTs equal B1_PUTS exactly (no omission, no other
-    chunking, no split at X'25')."""
+    """R208-8, R208-10: the TPUTs equal B1_PUTS byte for byte (no omission,
+    no other chunking, no split at X'25', no changed byte)."""
     return b1_puts(text) == B1_PUTS
 
 
@@ -370,7 +387,9 @@ def case_b1(s):
         CHECKS["b1_fd2"] = re.search(r"^\s*E2\s*$", scr, re.M) is not None
         ks = re.findall(r"k{10,}", scr)
         # the TPUT report decides (R208-8); what the screen shows is recorded
-        DATA["b1_output"] = {"puts": b1_puts(scr), "want": B1_PUTS, "k_runs": [len(x) for x in ks],
+        got = b1_puts(scr)
+        DATA["b1_output"] = {"puts": [(f, b.hex().upper()) for f, b in got] if got is not None else None,
+                             "want": [(f, b.hex().upper()) for f, b in B1_PUTS], "k_runs": [len(x) for x in ks],
                              "x25_shown": re.findall(r"^\s*(A\s*B|A|B)\s*$", scr, re.M), "status": st}
         CHECKS["b1_output"] = b1_output_ok(scr) and st == "exit status 0"
     else:
@@ -428,24 +447,57 @@ def case_a1(s):
         drain_to_prompt(s, "a1_after")
 
 
+def dump_read(text, i):
+    """TTYT dump's report of read i: (N, errno name, hex of every byte), or
+    None. A read of more than 24 bytes has its bytes in 'TTYT D<i> R=' rows
+    (R208-11); the rows must hold exactly N bytes. Read from the last
+    'TTYT D<i> N=' line (a kept page may show it twice)."""
+    j = text.rfind(f"TTYT D{i} N=")
+    if j < 0:
+        return None
+    m = re.match(rf"TTYT D{i} N=(-?\d+) E=(\w+) X=" + _HEX, text[j:])
+    if not m:
+        return None
+    n, e, x = int(m.group(1)), m.group(2), m.group(3)
+    if n > 24:
+        x = "".join(re.findall(rf"^\s*TTYT D{i} R=" + _HEX + r"\s*$", text[j:], re.M))
+    if len(x) != 2 * max(n, 0):
+        return None
+    return (n, e, x)
+
+
+L1_TYPED = "z" * 300
+L1_D1 = (255, "0", L1_TYPED[:255].encode("cp037").hex().upper())
+L1_D2 = (46, "0", (L1_TYPED[255:].encode("cp037") + b"\x15").hex().upper())
+
+
+def h_t2_ok(d1, d2, rc, st):
+    """H-T2 (R208-11): the 300-byte line comes as 255 bytes, then the other
+    45 and X'15' with no error, the last TGET RC was 12, the child exits 0."""
+    return d1 == L1_D1 and d2 == L1_D2 and rc == "12" and st == "exit status 0"
+
+
 def case_l1(s):
     pid = fg(s, "ttyt dump n=2", "l1_fg")
     if pid:
-        typed(s, "z" * 300)
+        typed(s, L1_TYPED)
         scr = _nwait(s, r"TTYT D1 N=-?\d+", "l1_d1", 30) or ""
         scr2 = _nwait(s, r"TTYT D2 N=-?\d+", "l1_d2", 15)
         if scr2 is None:                # the rest was not kept: end the child
             typed(s, "e")
             scr2 = _nwait(s, r"TTYT D2 N=-?\d+", "l1_d2b", 30) or ""
-        d1 = field(scr + "\n" + scr2, r"TTYT D1 N=(-?\d+) E=(\w+)")
-        d2 = field(scr2, r"TTYT D2 N=(-?\d+) E=(\w+) X=(\w*)")
         st = ended(s, pid, "l1_end")
-        # DUMP DONE may first appear on the end screen (run 20261212T223052Z-15245)
+        # rows and DUMP DONE may first appear on the end screen (run 20261212T223052Z-15245)
+        mine = before_end(_ENDED[0], pid)
+        allt = scr + "\n" + scr2 + "\n" + mine
+        d1 = dump_read(scr + "\n" + scr2, 1) or dump_read(allt, 1)
+        d2 = dump_read(allt, 2)
         done = r"TTYT DUMP DONE RC=(-?\d+)"
-        rc = field(before_end(_ENDED[0], pid), done) or field(scr2 + scr, done)
-        DATA["l1"] = {"d1": d1, "d2": d2[:2] if d2 else None, "d2_x_prefix": d2[2][:20] if d2 else None,
+        rc = field(mine, done) or field(scr2 + scr, done)
+        DATA["l1"] = {"d1": d1[:2] if d1 else None, "d2": d2[:2] if d2 else None,
+                      "d1_bytes_ok": bool(d1) and d1 == L1_D1, "d2_hex": d2[2] if d2 else None,
                       "lastrc": rc, "status": st}
-        CHECKS["h_t2"] = d1 is not None and d1[0] == "255" and rc == "12"
+        CHECKS["h_t2"] = h_t2_ok(d1, d2, rc, st)
     drain_to_prompt(s, "l1_after")
 
 

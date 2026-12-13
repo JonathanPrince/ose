@@ -457,17 +457,26 @@ static void t_trace(void)
     otfd_tron = 0;
     otfd_write(1, "y" NL, 2);
     CHECK(otfd_ntrace == 6, "six TPUTs recorded: %d", otfd_ntrace);
-    CHECK(otfd_trace[0].fd == 1 && otfd_trace[0].len == 2 && otfd_trace[0].sum == 'L' + '1'
-          && memcmp(otfd_trace[0].head, "L1", 2) == 0, "L1");
-    CHECK(otfd_trace[1].len == 1 && otfd_trace[1].head[0] == 0x40 && otfd_trace[1].sum == 0x40,
-          "the empty line: one blank");
-    CHECK(otfd_trace[2].len == 255 && otfd_trace[2].sum == 255UL * 'k', "255 bytes: %d", otfd_trace[2].len);
-    CHECK(otfd_trace[3].len == 45 && otfd_trace[3].sum == 45UL * 'k', "then 45: %d", otfd_trace[3].len);
-    CHECK(otfd_trace[4].len == 3 && memcmp(otfd_trace[4].head, "A\x25" "B", 3) == 0,
-          "X'25' inside one line");
-    CHECK(otfd_trace[5].fd == 2 && otfd_trace[5].len == 2, "E2 on fd 2");
-    for (i = 0; i < 6; i++)
-        CHECK(otfd_trace[i].len == g_loglen[i + 1], "trace %d matches the TPUT log", i);
+    CHECK(otfd_trace[0].fd == 1 && otfd_trace[0].len == 2 && memcmp(otfd_trace[0].b, "L1", 2) == 0, "L1");
+    CHECK(otfd_trace[1].len == 1 && otfd_trace[1].b[0] == 0x40, "the empty line: one blank");
+    CHECK(otfd_trace[2].len == 255 && memcmp(otfd_trace[2].b, big, 255) == 0, "255 bytes: %d", otfd_trace[2].len);
+    CHECK(otfd_trace[3].len == 45 && memcmp(otfd_trace[3].b, big, 45) == 0, "then 45: %d", otfd_trace[3].len);
+    CHECK(otfd_trace[4].len == 3 && memcmp(otfd_trace[4].b, "A\x25" "B", 3) == 0, "X'25' inside one line");
+    CHECK(otfd_trace[5].fd == 2 && otfd_trace[5].len == 2 && memcmp(otfd_trace[5].b, "E2", 2) == 0, "E2 on fd 2");
+    for (i = 0; i < 6; i++)             /* every byte, R208-10 */
+        CHECK(otfd_trace[i].len == g_loglen[i + 1]
+              && memcmp(otfd_trace[i].b, g_log[i + 1], (size_t)g_loglen[i + 1]) == 0,
+              "trace %d equals the TPUT log byte for byte", i);
+    /* bytes after the eighth are kept: an equal-sum change is seen */
+    term_map();
+    otfd_tron = 1;
+    big[100] = 'j';
+    big[200] = 'l';
+    otfd_write(1, big, 255);
+    otfd_write(1, NL, 1);
+    CHECK(otfd_ntrace == 1 && otfd_trace[0].b[100] == 'j' && otfd_trace[0].b[200] == 'l',
+          "late bytes recorded");
+    big[100] = big[200] = 'k';
     /* full: at most OTFD_NTRACE, no overrun */
     term_map();
     otfd_tron = 1;

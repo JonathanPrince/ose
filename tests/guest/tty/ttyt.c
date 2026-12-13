@@ -14,12 +14,15 @@
 **                       TTYT ECHO READS=k BYTES=b X=<hex of the bytes read>
 **   ttyr hex          T-E1 (b): reads fd 0 until 0; TTYR HEX BYTES=b X=<hex>
 **   ttyt dump n=N     T-D1, T-A1, T-B1, T-L1: N reads of 300 bytes, after
-**                     each  TTYT D<i> N=<r> E=<errno name> X=<hex>
+**                     each  TTYT D<i> N=<r> E=<errno name> X=<hex>; a read
+**                     of more than 24 bytes has X= empty and its bytes in
+**                     rows  TTYT D<i> R=<hex>  (32 per row, R208-11)
 **   ttyt lines        T-B1/§3: lines, an empty line, a 300-byte line, X'25'
 **                     inside a line, a line on fd 2, then "PART" with no
 **                     newline left for the terminator; before PART, each
 **                     TPUT the lines made (the otfd_trace seam, R208-8):
-**                       TTYT P<i> F=<fd> L=<len> S=<byte sum> H=<hex, 8 max>
+**                       TTYT P<i> F=<fd> L=<len>
+**                       TTYT P<i> X=<hex>   (every byte, 32 per row, R208-10)
 **                       TTYT PUTS N=<count>
 **                     then TTYT LINES DONE
 **   ttyt mix          T-M1 (H-T6): printf and write(1) lines alternately,
@@ -127,34 +130,45 @@ static int do_hex(void)
     return r < 0 ? 2 : 0;
 }
 
+#define DUMP_ROW 32                     /* bytes per report row: 75 columns */
+#define DUMP_LINE 24                    /* X= holds a read of at most this */
+
 static int do_dump(int n)
 {
-    char h[2 * 100 + 1];
+    char h[2 * DUMP_ROW + 1];
     long r;
-    int i;
+    int i, k;
 
     for (i = 1; i <= n; i++) {
         errno = 0;
         r = read(0, g_buf, 300);
-        hex(h, g_buf, (int)r, 100);
-        sprintf(g_msg, "TTYT D%d N=%ld E=%s X=%s", i, r, ename(r < 0 ? errno : 0), h);
+        hex(h, g_buf, (int)r, DUMP_LINE);
+        sprintf(g_msg, "TTYT D%d N=%ld E=%s X=%s", i, r, ename(r < 0 ? errno : 0),
+                r > DUMP_LINE ? "" : h);
         term_put(g_msg);
+        for (k = 0; r > DUMP_LINE && k < (int)r; k += DUMP_ROW) {  /* every byte, R208-11 */
+            hex(h, g_buf + k, (int)r - k, DUMP_ROW);
+            sprintf(g_msg, "TTYT D%d R=%s", i, h);
+            term_put(g_msg);
+        }
     }
     sprintf(g_msg, "TTYT DUMP DONE RC=%d", otfd_lastrc());
     term_put(g_msg);
     return 0;
 }
 
-/* A X'25' B NL. Not a string literal: cc370 emits the escape \x25 in one as
-** X'15' (seen in run 20261212T223052Z-15245, R208-8); an initializer
-** keeps X'25'. */
+/* A X'25' B NL. Not a string literal: cc370 emitted the escape \x25 in
+** one as X'15' (cc370 -O1 -S; run 20261212T223052Z-15245, R208-8; only
+** that escape was probed); this initializer keeps X'25'. */
 static const unsigned char g_x25[4] = { 0xC1, 0x25, 0xC2, 0x15 };
+
+#define TRACE_ROW 32                    /* bytes per report row: 75 columns */
 
 static int do_lines(void)
 {
     static unsigned char big[301];
-    char h[20];
-    int i;
+    char h[2 * TRACE_ROW + 1];
+    int i, k;
 
     otfd_ntrace = 0;
     otfd_tron = 1;                   /* R208-8: the TPUTs themselves */
@@ -167,10 +181,13 @@ static int do_lines(void)
     write(2, "E2\n", 3);
     otfd_tron = 0;
     for (i = 0; i < otfd_ntrace; i++) {
-        hex(h, otfd_trace[i].head, otfd_trace[i].len, 8);
-        sprintf(g_msg, "TTYT P%d F=%d L=%d S=%lu H=%s", i + 1, otfd_trace[i].fd,
-                otfd_trace[i].len, otfd_trace[i].sum, h);
+        sprintf(g_msg, "TTYT P%d F=%d L=%d", i + 1, otfd_trace[i].fd, otfd_trace[i].len);
         term_put(g_msg);
+        for (k = 0; k < otfd_trace[i].len; k += TRACE_ROW) {   /* every byte */
+            hex(h, otfd_trace[i].b + k, otfd_trace[i].len - k, TRACE_ROW);
+            sprintf(g_msg, "TTYT P%d X=%s", i + 1, h);
+            term_put(g_msg);
+        }
     }
     sprintf(g_msg, "TTYT PUTS N=%d", otfd_ntrace);
     term_put(g_msg);

@@ -1,5 +1,5 @@
 # OSE-208 — libose terminal descriptors: fds 0–1 to TGET/TPUT when they are not pipes
-Status: IMPLEMENTED (phase 2 rework r5, 2026-12-12: R208-8 and R208-9 addressed; the strict T-B1 oracle found a test-program defect (cc370 emits the escape \x25 in a string literal as X'15'), fixed; rework run `20261212T224123Z-15477` 23/23; awaiting focused review)
+Status: IMPLEMENTED (phase 2 rework r6, 2026-12-13: R208-10..12 addressed; TTYT reports every traced TPUT byte and every byte of long reads; toolchain note edit reverted; rework run `20261213T115719Z-20462` 23/23; awaiting focused review)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -162,6 +162,27 @@ Review r5 (`2ef0835`) fast-forwarded into the branch.
 - **Host:** `test_osetfd` 102/0; `osetfd.c` also builds without the seam (`-Wall -Werror`); `test_tty_guest` 19 OK; `test_libose` 12 OK; full host suite `python -I -m unittest discover -s tests/host -p "test_*.py"` Ran 437 OK, RC 0; `check_repo` RC 0; `git diff --check` clean.
 - **Not run:** the OSE-203, OSE-204 and M1 suites were not rerun. The production path changed only in `send()`: the same one `tput` call, with its arguments in locals. Everything else is under `-DOSE_TFD_SEAM`, which only TTYT/TTYR and the host tests build. No authorized code was added; no shared guest was changed.
 - **Next action:** focused review of `2ef0835..` this commit (R208-8, R208-9, findings 5–6).
+
+### Rework r6 — 2026-12-13 (coordinator)
+Review r6 (`967dd4f`) fast-forwarded into the branch.
+- **R208-10 (P2), lossy trace:** `OTFD_TRACE` now keeps every byte of each traced TPUT (`b[OTFD_LINE]`, with fd and length); the sum and 8-byte head are gone.
+  - TTYT prints `TTYT P<i> F=<fd> L=<len>`, then `TTYT P<i> X=<hex>` rows of 32 bytes (75 columns).
+  - `b1_puts()` rebuilds each call's bytes. It reads from the last `TTYT P1` (a kept page may show it twice). It returns None if a row is out of order or stray, if the rows do not hold exactly `L` bytes, or if the count differs. `b1_output_ok()` compares `(fd, bytes)` with `B1_PUTS`.
+  - Host regressions (`B1Output`, 12 tests): the review's equal-sum case fails (X'91'/X'93' for two X'92' at bytes 100 and 200, with length, sum and head shown to be unchanged); a 1-bit change at the first and last byte of every call fails; short, dropped and stray rows fail; plus the earlier omission, chunking, X'25' and descriptor cases.
+  - `test_osetfd` `t_trace` now compares every traced byte with the recording TPUT and checks that an equal-sum change at bytes 100 and 200 is recorded; 103/0.
+- **R208-11 (P2), H-T2:** `ttyt dump` now reports a read of more than 24 bytes with `X=` empty and every byte in `TTYT D<i> R=<hex>` rows of 32. Shorter reads keep `X=`, so the D1 table, `b1_input` and T-A1 are unchanged.
+  - `dump_read()` joins the rows and requires exactly `N` bytes. `h_t2_ok()` requires all of: D1 = 255 bytes of the typed `z` with no error; D2 = the other 45 and X'15' with no error; last RC 12; child status `exit status 0`.
+  - The driver reads D2 and `DUMP DONE` from the D1, D2 and end-screen text of this child (`before_end`).
+  - Host regressions (`HT2`, 8 tests): missing, short, corrupted and EIO continuations fail; a corrupted first part, RC 0 and an ABEND status fail; rows split by a page are joined; short reads keep `X=`.
+- **R208-12 (P3):** the line added to `docs/research/2026-11-26-toolchain.md` in rework r5 is reverted; the file now equals the baseline. The finding stays on this card and in the two code comments, worded as observed: `cc370 -O1 -S` emitted the escape `\x25` inside a string literal as X'15'. Only that escape was probed; no claim is made about other spellings. Recording it in the toolchain note needs the human's scope approval; proposed as a follow-up.
+- **Guest run** (`sh tests/guest/tty/run.sh`, lease on the disposable `ose-g208-a`, baseline restored, lease released, no container left): **`20261213T115719Z-20462`: `ok=True`, 23/23 required, driver RC 0, clean shutdown.**
+  - `b1_output` equals `B1_PUTS` byte for byte.
+  - H-T2 true on every byte: 255 + 46, RC 12, status 0.
+  - H-T1 and H-T4–H-T7 true; H-T3 false, as in finding 4.
+  - Hashes: OMVST `7e6b1edf…` (unchanged from r5), TTYT `384efd47…`. Evidence `summary.txt` SHA-256 `ab685fe257679c5ddda13c49ed0bf5317456810fb0f5eccc60448c79c62c7db2`.
+- **Host:** `test_osetfd` 103/0; `osetfd.c` also builds without the seam (`-Wall -Werror`); `test_tty_guest` 32 OK; full host suite `python -I -m unittest discover -s tests/host -p "test_*.py"` Ran 449 OK, RC 0; `check_repo` RC 0; `git diff --check` clean.
+- **Not run:** the OSE-203, OSE-204 and M1 suites. This rework changes only code under `-DOSE_TFD_SEAM` (the trace record) and the test program and driver; OMVST's hash is unchanged from r5. No authorized code; no shared guest changed.
+- **Next action:** focused review of `967dd4f..` this commit (R208-10..12).
 
 ## Independent review and gate result
 

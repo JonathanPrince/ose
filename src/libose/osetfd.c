@@ -35,20 +35,14 @@ OTFD_TRACE otfd_trace[OTFD_NTRACE];
 static void tput_rec(int fd, const unsigned char *b, int len)
 {
     OTFD_TRACE *t;
-    int i;
 
-    if (!otfd_tron || otfd_ntrace >= OTFD_NTRACE)
+    if (!otfd_tron || otfd_ntrace >= OTFD_NTRACE || len < 0 || len > OTFD_LINE)
         return;
     t = &otfd_trace[otfd_ntrace++];
     t->fd = fd;
     t->len = len;
-    t->sum = 0;
-    memset(t->head, 0, sizeof t->head);
-    for (i = 0; i < len; i++) {
-        t->sum += b[i];
-        if (i < (int)sizeof t->head)
-            t->head[i] = b[i];
-    }
+    memset(t->b, 0, sizeof t->b);
+    memcpy(t->b, b, (size_t)len);
 }
 #endif
 
