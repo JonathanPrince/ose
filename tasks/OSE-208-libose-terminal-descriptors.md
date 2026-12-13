@@ -1,5 +1,5 @@
 # OSE-208 — libose terminal descriptors: fds 0–1 to TGET/TPUT when they are not pipes
-Status: VERIFIED phase 1 (2026-12-12: independent high review r4 `2806f3b` VERIFIED the design note; R208-1..7 closed; D1–D3 accepted by the human). Phase 2 (implementation) is closed until the human approves it.
+Status: MERGED (2026-12-13 as `9380717`; phase 1 VERIFIED r4 `2806f3b`, phase 2 VERIFIED r7 `6cc03cd`; guest run `20261213T115719Z-20462` 23/23)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -96,6 +96,94 @@ Full evaluation at phase 1 (it defines user-visible I/O semantics). R0: `omvster
 - Commands: `python scripts/check_repo.py` RC 0; `git diff --check` RC 0. No code changed; no host or guest test run (design only). No lease, guest mutation or authorized execution.
 - Next action: focused re-review of `7a85f67..` this commit; then the human's phase 2 approval.
 
+### Human decision — 2026-12-12
+- Phase 2 approved ("Approve phase 2 and start 210 phase 1").
+
+### Phase 2 — 2026-12-12 (coordinator)
+- **Changed files:**
+  - `src/libose/osetfd.c`/`osetfd.h` (new, pure C): the terminal layer of design §2–§3. It has the ops table `{reg, map, tget, tput}`, the D1 rule in its three steps, the H-T2 continuation (`OTFD_RC_LONG` 12, an assumption until T-L1), the 255-byte line buffers, the flush before TGET, write-through while `atexit` fails, the §3 failure table, and the `OSE_TFD_SEAM` test seam `otfd_failput`.
+  - `src/libose/osetfdw.c` (new): the two SVC 93 sequences from `omvsterm.c`, with TPUT option X'08' (HOLD).
+  - `src/libose/osefs.c`: `read`, `write`, `close`, `isatty`, `fstat` and `lseek` ask the pipe layer first and the terminal layer second. A `NULL` fd 0 gives `S_IFCHR`.
+  - `src/libose/osepfd.c`/`.h`: the `NULL` kind (`read` 0, `write` `EBADF`, `close` frees it, no terminator, size 0).
+  - `src/libose/include/ose/fsconst.h`: `S_IFCHR`, `S_ISCHR`.
+  - `src/ipc/osepipe.c`/`.h`: `OSE_FDK_NULL`, `OSEFDM02`, `osp_mapnull`, the validation of §5 in `osp_mapget`, and `osp_mapend` (the pure filter `do_pclose` now uses, so that it is host-tested).
+  - `src/process/process.h`, `prspawn.c`: `OSE_SPAWN_NULL` (-2), accepted in `fds[0]` only and checked before the `OSP_HBASE` test; `do_pclose` goes through `osp_mapend`.
+  - `src/omvs/omvs.c`: `&` passes `{OSE_SPAWN_NULL, 1, 2}`, and so does the writer of `_pipe -b`. Test-build hooks `_fg 'cmd args'` (§7) and `_spawnnull` (the R208-3 refusal test).
+  - `src/omvs/omvsreg.c`: test registry `/bin/ttyt`, `/bin/ttyr`.
+  - `tests/guest/tty/` (new): `ttyt.c` (TTYT/TTYR), `tty_guest.py` and `run.sh`.
+  - `tests/guest/omvs/build.sh`: the new files, TTYT/TTYR, and the seam only in those two modules.
+  - Host tests: `tests/host/c-libose/test_osetfd.c` (new, 86 checks), `test_tty_guest.py` (new), and additions to `test_libose.py`, `c-ipc/test_osepipe.c`, `test_ipc.py`, `test_omvscmd.py` and `c-omvs/test_omvsreg.c`.
+  - `docs/compatibility.md`: the OSE-208 notes on `close`, `read`, `write`, `lseek`, `fstat` and `isatty`.
+- **Found in phase 2, outside the reviewed note (for the reviewer):**
+  1. **The map is now word 3 for every child.** At the baseline, `ose_spawn` wrote word 3 only when a child was given a pipe end (`prspawn.c`, "if (m->pipes)"). A child given the terminal on fds 0–2 therefore had no map. libose would then keep its fds closed (R208-4), and `_fg`/T-E1 (a) could not work as designed. The shell now always passes `A(map)+X'80'`. `m->pipes` still means "a pipe end", so `pr_thread`'s second `try()`, `pclose` and the reap fallback are unchanged for terminal-only and `NULL` children. The environment import ignores word 3 (OSE-204 §5, host-tested). A program built with the old libose sees a terminal-only map exactly as before (no pipe end, fds `EBADF`). The host test `test_map_is_word_3_only_with_pipes` becomes `test_map_is_word_3`.
+  2. **H-T2's return code** is assumed to be 12 with a full buffer; any other RC still gives `EIO`. T-L1 measures it, and the constant is changed if the guest shows another value.
+  3. **`_spawnnull`**, a test-build hook not named in the note, is the only way to call `ose_spawn` with `OSE_SPAWN_NULL` in `fds[1]` (R208-3's refusal test).
+- **Commands so far:** host C drivers `test_osetfd` (86/0) and `test_osepipe` (147/0) built with `gcc -std=gnu99 -Wall -Werror`; `osetfd.c` also builds without the seam. Python suites `test_libose`, `test_ipc`, `test_omvscmd`, `test_omvsreg` and `test_tty_guest` OK. Full host suite `python -I -m unittest discover -s tests/host -p "test_*.py"`: Ran 421, 1 failure, RC 1: `test_platform_vendor` R16_4 ran `check_repo` and rejected this card's Status word `IN` (it must be one of the card statuses); Status changed to `CLAIMED`, then `check_repo` RC 0 and `test_platform_vendor` alone Ran 20 OK, RC 0 (the other 420 tests passed in the full run). **Not run:** the cc370 build (`tests/guest/omvs/build.sh`) and every guest test (`tests/guest/tty/run.sh`, and the OSE-203, OSE-204 and M1 suites rerun), because Docker Desktop was not running. No lease was taken, no guest was changed and no authorized code was executed.
+- **Guest runs** (`sh tests/guest/tty/run.sh`, lease on the disposable `ose-g208-a`, baseline `h009-base-20261127t165549z-1614` restored each time; evidence `artifacts/evidence/ose-208/guest/runs/<run>/`, passwords redacted; every lease released and no container left):
+  - The cc370 build inside `run.sh` (`tests/guest/omvs/build.sh`) had no warning or error line; OMVS `158db952…`, OMVST `ceb13cad…` (`artifacts/evidence/ose-101/build/sha256.txt`).
+  - Run `20261212T184011Z-1897`: `ok=False`. The code behaved as designed in the saved screens, but **three driver/test-program defects** hid it: (1) `field()` matched `^…$` without `re.M`, so every `[pid] status` was `null`; (2) `drain_text()` used `ig.flush`, which keeps only output after its first `_echo`, while a `_fg` child's lines were already shown; (3) TSO CALL upper-cases the parameter (`PROBE`), so TTYT printed its usage in T-N1 (b). Fixed in `tty_guest.py` and `ttyt.c` (case-insensitive mode) with host regression tests in `test_tty_guest.py` (`Oracle`).
+  - Run `20261212T185236Z-4478`: `ok=False`, 21/22: only `null_forced`. **Driver defect (4):** `_endall` prints only `OMVST ENDALL n` (`omvs.c` `end_children`), not a `[pid]` line; the check now uses `_pstatus` as OSE-203's `p_s13e` does (no child, DETACH RC 0, completion `13E000`, no PCLOSE line). That run's own `_pstatus` already showed `CH=0 DRC=0 COMP=13E000`.
+  - **Run of record `20261212T190137Z-4664`: `ok=True`, 22/22 required, driver RC 0.**
+- **Hypotheses (run of record):** H-T1 true (attention ends a child's TGET: `read` -1 `EINTR`); **H-T2 true with RC 12** (a 301-byte line read as 255 then 46 bytes, last RC 12: finding 2's constant stands); **H-T3 false** (finding 4); H-T4 true; H-T5 true; H-T6 true (P1 W1 P2 W2 P3 W3 in order); H-T7 true (typed `¢` arrives as X'4A'). Measured: T-B1 input and output recorded; free private area 7368 KiB before and after a `NULL` child that returns (no loss).
+- **Found in the guest run (for the reviewer):**
+  4. **H-T3 is false.** Attention during a stream of TPUT WAIT,HOLD made one TPUT fail: the flood wrote 59 lines and one `write` returned -1 `EIO` (design §3 failure rule); the child then ended with status 0 and the shell took the next command (`a2_alive` true). The TPUT return code was not captured. Options: keep `EIO` (as built and as §3 says for a failed TPUT), or map that RC to `EINTR` like attention in TGET (H-T1) once a run records it. No code changed for this.
+- **Regression suites** (each under its own lease and disposable volume, same baseline): OSE-203 `tests/guest/process/run.sh` run `20261212T191001Z-4821` `ok=True` RC 0; OSE-204 `tests/guest/ipc/run.sh` run `20261212T192207Z-4965` `ok=True` RC 0; M1 `tests/guest/m1/run.sh` run `20261212T193547Z-5106` phase 1 and phase 2 `ok=True` RC 0.
+- **Not run:** nothing planned for phase 2 remains unrun. No authorized code was added; no shared guest was changed.
+- **Next action:** independent high review of phase 2 (`2ead642..` this commit), including findings 1–4.
+
+### Rework r5 — 2026-12-12 (coordinator)
+Review r5 (`2ef0835`) fast-forwarded into the branch.
+- **R208-8 (P2), the T-B1 output oracle:**
+  - `src/libose/osetfd.c`/`.h`: a test seam beside `otfd_failput`, only under `-DOSE_TFD_SEAM`. While `otfd_tron` is nonzero, each TPUT handed to the terminal is recorded in `otfd_trace` (at most `OTFD_NTRACE` 16) with its descriptor, length, byte sum and first 8 bytes. A seam-failed TPUT is not recorded. Without the seam, `send()` makes the same single `tput` call as before; the `#else` branch is the old statement.
+  - `tests/guest/tty/ttyt.c`, `ttyt lines`: tracing is on for the lines before `PART`. TTYT then reports each call as `TTYT P<i> F=<fd> L=<len> S=<sum> H=<hex>`, then `TTYT PUTS N=<n>`, all through `term_put`, which is not traced.
+  - `tests/guest/tty/tty_guest.py`: `b1_output` is now **required**. It passes only if the report equals `B1_PUTS` exactly and the child exits 0. `B1_PUTS` is six calls: `L1`; the empty line as one X'40'; 255 then 45 `k`; `C125C2` as one 3-byte line; `E2` on fd 2. The k runs and the lines shown on screen are only recorded.
+  - Host regressions: `test_tty_guest.B1Output` has 10 tests. The exact report passes. Each of these fails: a k run alone on the screen; an omitted empty line; chunkings 300, 254+46, 255+44 and 80×3+60; X'25' as a line delimiter; X'25' dropped; the wrong descriptor; a count mismatch. `B1_PUTS` is checked against the design, and `b1_output` is checked to be in REQUIRED.
+  - `test_osetfd.c` `t_trace`: 16 checks, now 102/0 in total; the floor in `test_libose` is raised to 100. They cover: trace off; the six calls; a seam failure not recorded; agreement with the recording TPUT; the bound; reset.
+  - `test_libose.ExternalNames` now also scans file-scope data objects for 8-character external-name clashes (see the build failure below).
+- **Found with the strict oracle (for the reviewer):**
+  5. **The X'25' case never sent X'25'.**
+     - Guest run `20261212T223052Z-15245` (`ok=False`, only `b1_output`) traced the TTYT line `"A\x25" "B\n"` as two 1-byte TPUTs, `C1` and `C2`.
+     - `cc370 -O1 -S` in the pinned toolchain image shows why. The escape `\x25` inside a string literal is emitted as `DC X'15'`, the newline. An initializer, an assignment or an integer 0x25 keeps X'25'.
+     - libose behaved as designed: it ended the line at X'15'. So the earlier runs, including the run of record `20261212T190137Z-4664` and the review repeat `20261212T220617Z-10241`, tested a newline in this case, not X'25'. That is why `A` and `B` were on separate display lines.
+     - TTYT now writes `static const unsigned char g_x25[4] = { 0xC1, 0x25, 0xC2, 0x15 }`.
+     - Host test `test_x25_is_not_a_string_literal` rejects the escape in string literals in all `src/` and `tests/guest/` C sources; none are left.
+     - Recorded in `docs/research/2026-11-26-toolchain.md` (Character set table).
+     - With real X'25', the line is one 3-byte TPUT, and the terminal shows `A:B` on one line.
+  6. **H-T2's measurement was timing-dependent.** In run `-15245`, `TTYT DUMP DONE RC=12` was first shown on the child's end screen, which the driver did not read, so `h_t2` reported false although the screen shows RC 12. The driver now takes the RC from this child's part of the end screen (`before_end`), with host test `test_before_end_takes_only_this_childs_lines`. Applied to that run's saved screen `t-87-l1_end.txt`, it returns 12.
+- **R208-9 (P3):** the `close`, `read` and `write` rows of `docs/compatibility.md` now name the guest runs: `20261212T190137Z-4664` and the review repeat `20261212T220617Z-10241`, 22/22; rework run `20261212T224123Z-15477`, 23/23.
+- **Guest runs** (`sh tests/guest/tty/run.sh`, lease on the disposable `ose-g208-a`, baseline restored each time, leases released, no container left):
+  - First attempt: the cc370 build failed before any lease or guest step. `otfd_trace` and `otfd_traceon` both map to the MVS name `OTFD@TRA` (IFOX00 IFO196). The flag was renamed `otfd_tron`, and the 8-character name test now covers data objects.
+  - Run `20261212T223052Z-15245`: `ok=False`, 22/23; only `b1_output` failed, which is finding 5. `h_t2` false is finding 6.
+  - **Run `20261212T224123Z-15477`: `ok=True`, 23/23 required, driver RC 0, clean shutdown.**
+    - `b1_output` equals `B1_PUTS`.
+    - H-T1, H-T2 (RC 12, 255 then 46), H-T4–H-T7 true. H-T3 false, as in finding 4: the flood gave 59 lines, then 1 `EIO`.
+    - Free private area 7368 KiB before and after.
+    - Hashes: OMVST `7e6b1edf…`, TTYT `a0233d93…`. Evidence `summary.txt` SHA-256 `0c77b5951c1e880cb872a432760ca6ae67875dde614ae0ab8611cc748540c33e`.
+- **Host:** `test_osetfd` 102/0; `osetfd.c` also builds without the seam (`-Wall -Werror`); `test_tty_guest` 19 OK; `test_libose` 12 OK; full host suite `python -I -m unittest discover -s tests/host -p "test_*.py"` Ran 437 OK, RC 0; `check_repo` RC 0; `git diff --check` clean.
+- **Not run:** the OSE-203, OSE-204 and M1 suites were not rerun. The production path changed only in `send()`: the same one `tput` call, with its arguments in locals. Everything else is under `-DOSE_TFD_SEAM`, which only TTYT/TTYR and the host tests build. No authorized code was added; no shared guest was changed.
+- **Next action:** focused review of `2ef0835..` this commit (R208-8, R208-9, findings 5–6).
+
+### Rework r6 — 2026-12-13 (coordinator)
+Review r6 (`967dd4f`) fast-forwarded into the branch.
+- **R208-10 (P2), lossy trace:** `OTFD_TRACE` now keeps every byte of each traced TPUT (`b[OTFD_LINE]`, with fd and length); the sum and 8-byte head are gone.
+  - TTYT prints `TTYT P<i> F=<fd> L=<len>`, then `TTYT P<i> X=<hex>` rows of 32 bytes (75 columns).
+  - `b1_puts()` rebuilds each call's bytes. It reads from the last `TTYT P1` (a kept page may show it twice). It returns None if a row is out of order or stray, if the rows do not hold exactly `L` bytes, or if the count differs. `b1_output_ok()` compares `(fd, bytes)` with `B1_PUTS`.
+  - Host regressions (`B1Output`, 12 tests): the review's equal-sum case fails (X'91'/X'93' for two X'92' at bytes 100 and 200, with length, sum and head shown to be unchanged); a 1-bit change at the first and last byte of every call fails; short, dropped and stray rows fail; plus the earlier omission, chunking, X'25' and descriptor cases.
+  - `test_osetfd` `t_trace` now compares every traced byte with the recording TPUT and checks that an equal-sum change at bytes 100 and 200 is recorded; 103/0.
+- **R208-11 (P2), H-T2:** `ttyt dump` now reports a read of more than 24 bytes with `X=` empty and every byte in `TTYT D<i> R=<hex>` rows of 32. Shorter reads keep `X=`, so the D1 table, `b1_input` and T-A1 are unchanged.
+  - `dump_read()` joins the rows and requires exactly `N` bytes. `h_t2_ok()` requires all of: D1 = 255 bytes of the typed `z` with no error; D2 = the other 45 and X'15' with no error; last RC 12; child status `exit status 0`.
+  - The driver reads D2 and `DUMP DONE` from the D1, D2 and end-screen text of this child (`before_end`).
+  - Host regressions (`HT2`, 8 tests): missing, short, corrupted and EIO continuations fail; a corrupted first part, RC 0 and an ABEND status fail; rows split by a page are joined; short reads keep `X=`.
+- **R208-12 (P3):** the line added to `docs/research/2026-11-26-toolchain.md` in rework r5 is reverted; the file now equals the baseline. The finding stays on this card and in the two code comments, worded as observed: `cc370 -O1 -S` emitted the escape `\x25` inside a string literal as X'15'. Only that escape was probed; no claim is made about other spellings. Recording it in the toolchain note needs the human's scope approval; proposed as a follow-up.
+- **Guest run** (`sh tests/guest/tty/run.sh`, lease on the disposable `ose-g208-a`, baseline restored, lease released, no container left): **`20261213T115719Z-20462`: `ok=True`, 23/23 required, driver RC 0, clean shutdown.**
+  - `b1_output` equals `B1_PUTS` byte for byte.
+  - H-T2 true on every byte: 255 + 46, RC 12, status 0.
+  - H-T1 and H-T4–H-T7 true; H-T3 false, as in finding 4.
+  - Hashes: OMVST `7e6b1edf…` (unchanged from r5), TTYT `384efd47…`. Evidence `summary.txt` SHA-256 `ab685fe257679c5ddda13c49ed0bf5317456810fb0f5eccc60448c79c62c7db2`.
+- **Host:** `test_osetfd` 103/0; `osetfd.c` also builds without the seam (`-Wall -Werror`); `test_tty_guest` 32 OK; full host suite `python -I -m unittest discover -s tests/host -p "test_*.py"` Ran 449 OK, RC 0; `check_repo` RC 0; `git diff --check` clean.
+- **Not run:** the OSE-203, OSE-204 and M1 suites. This rework changes only code under `-DOSE_TFD_SEAM` (the trace record) and the test program and driver; OMVST's hash is unchanged from r5. No authorized code; no shared guest changed.
+- **Next action:** focused review of `967dd4f..` this commit (R208-10..12).
+
 ## Independent review and gate result
 
 ### Review r1 — 2026-12-12 (`review/OSE-208-r1`)
@@ -133,3 +221,30 @@ Checks: `python scripts/check_repo.py` RC 0; `git diff --check 979ec8e..df1a8d7`
 Focused high review of `7a85f67..0f2cb89`: **VERIFIED; R208-7 is closed and phase 1 has independent high review.** The D1 state machine is now implementable and agrees with its outcome table: strip one trailing `¢` while remembering newline suppression, translate a remaining trailing `¢d`/`¢D`, then append X'15' only when not suppressed. `¢d`, `¢d¢`, `abc¢d` and `abc¢d¢` therefore retain the R208-6 outcomes. The handoff now limits exact z/OS agreement to those tabled Ctrl-D/newline forms and keeps the three divergences explicit. The table header still says “after the two steps”; this is a non-blocking editorial remnant because the immediately preceding numbered rule and every row are unambiguous.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check 7a85f67..0f2cb89` RC 0; `python -I -m unittest discover -s tests/host -p "test_*.py"` RC 0, 409 tests OK; changed-added-line password-value scan found 0 values; the four changed files are allowed phase-1 documents. No guest run, lease, authorized execution, code mutation, merge or push. Phase 2 still requires the card's explicit human approval.
+
+### Review r5 — 2026-12-12 (`review/OSE-208-r5`)
+
+Independent high review of phase 2, `2ead642..58121cb`: **changes requested; phase 2 is not VERIFIED.** The implementation follows the reviewed design and the independent guest repeat passed all 22 required checks, but one guest measurement can pass without observing the behavior it claims and the compatibility matrix retains a false test-status label.
+
+- **R208-8 (P2), `tests/guest/tty/tty_guest.py:323-326`: the T-B1 output oracle does not establish its stated empty-line, 300-byte-line and X'25' behavior.** `CHECKS["b1_output"]` is only `bool(ks)`, so any run of ten `k` characters passes; it neither requires the empty output line, checks that the wrapped runs account for exactly the intended 255+45 bytes, nor requires the X'25' case. In both the author run and independent run `20261212T220617Z-10241`, `DATA["b1_output"]["x25_line"]` is null while `b1_output` is reported true; the transcript shows `A` and `B` on separate display lines, which cannot distinguish one TPUT containing X'25' from an implementation that wrongly split on X'25'. Make the oracle independently observe the calls/bytes or otherwise distinguish those cases, and add host regressions showing omission, wrong length/chunking and X'25'-as-delimiter each fail.
+- **R208-9 (P3), `docs/compatibility.md:37-39`: three OSE-208 rows still say the guest suite was “not yet run”.** Phase 2 records a 22/22 author run and this review repeated it successfully. Update the living compatibility matrix to name the completed guest evidence rather than preserving the pre-run label.
+
+Findings 1–4 in the phase-2 handoff are otherwise acceptable. Passing the map as word 3 for every child is necessary and preserves the pipe-only cleanup gate; the guest confirms long TGET continuation at RC 12; `_spawnnull` is guarded by `OMVS_TEST_HOOKS`; and retaining the design's generic `EIO` for the observed TPUT failure is the defensible choice until a run captures a return code that supports an `EINTR` mapping. The TGET/TPUT wrappers match the pinned macros, the descriptor-map and NULL lifetimes are sound for the accepted single-address-space model, and no new code enters the SVC 244 authorization window.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 2ead642..58121cb` RC 0; `python -I -m unittest discover -s tests/host` RC 0, 425 tests OK; changed-range password-value scan found no values (only credential-variable/JCL placeholders). Independent `DASD_VOLUME=ose-review-208-r5 OSE_TASK=OSE-208-r5 sh tests/guest/tty/run.sh` run `20261212T220617Z-10241` RC 0, 22/22 required checks, clean shutdown, 109 exported evidence files; OMVS/OMVST and package hashes match the handoff. The first two harness starts were discarded before guest mutation: the isolated worktree lacked Docker-visible ignored toolchain/cache/snapshot files; local copies fixed that. The completed run released its lease and left no container. Evidence: `artifacts/evidence/ose-208/guest/runs/20261212T220617Z-10241/` (`summary.txt` SHA-256 `1753377269be35060615ab2233102303ed7e690e9292813df05abc9daa7312b1`). No authorized execution, shared guest mutation, merge or push.
+
+### Review r6 — 2026-12-13 (`review/OSE-208-r6`)
+
+Focused high review of `2ef0835..a05043a`: **changes requested; phase 2 is not VERIFIED.** R208-9 is closed: the compatibility rows name the author, original review and rework guest runs. Finding 5's implementation is also corrected: TTYT now constructs X'25' as a byte, the saved run reports one `C125C2` TPUT and the terminal displays `A:B`. Finding 6's timing fix correctly recovers the RC 12 line from the child's end-screen region. Two measurement gaps and one documentation/scope issue remain.
+
+- **R208-10 (P2), `src/libose/osetfd.c:35-53`; `tests/guest/tty/tty_guest.py:331-359`: the replacement T-B1 trace is lossy and still cannot establish exact output bytes.** Each call records only length, an additive byte sum and its first eight bytes. Equal-and-opposite changes after byte 8 collide: replacing two X'92' bytes in the 255-byte call with X'91'/X'93' leaves the reported `(255, 37230, 9292929292929292)` unchanged, so `b1_output_ok()` still passes corrupted output. Record all bytes or a collision-resistant digest and add an equal-sum mutation regression.
+- **R208-11 (P2), `tests/guest/tty/tty_guest.py:431-448`: H-T2 still passes without observing the continuation it claims.** The predicate checks only D1 length 255 and final RC 12; it never requires D2 length 46, success, its expected bytes, or child status. A synthetic D2 of one wrong byte therefore passes. Require the second read and its content/status, and add regressions for missing, short and corrupted continuation data.
+- **R208-12 (P3), `docs/research/2026-11-26-toolchain.md:76`; this card:35-36: the rework changes a file outside phase 2's allowed set without recording approval, and its conclusion is broader than its evidence.** The cited compile probe establishes the behavior of the `\x25` escape, not that every possible C string-literal spelling cannot produce X'25'. Either obtain the card-required scope approval and narrow the statement to the observed escape, or keep the finding in an allowed task document.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 2ef0835..a05043a` RC 0; focused `test_tty_guest.py` RC 0, 20 tests OK; `test_libose.py` RC 0, 12 tests OK and 2 skipped; full host suite RC 0, 437 tests OK and 16 skipped. Changed-range password-value scan found 0 values. The saved rework run `20261212T224123Z-15477` was inspected and reports 23/23, clean shutdown and the expected six TPUT summaries; no new guest run was useful because both open gaps are acceptance-oracle false positives reproduced on the host. No lease, authorized execution, guest mutation, merge or push.
+
+### Review r7 — 2026-12-13 (`review/OSE-208-r7`)
+
+Focused high review of `967dd4f..0e608d7`: **VERIFIED; R208-10 through R208-12 are closed and phase 2 has independent high review.** The trace seam now copies all bytes handed to each TPUT, TTYT emits them in bounded hex rows, and the oracle reconstructs and compares the six `(fd, bytes)` calls exactly; the equal-sum mutation and first/last-byte mutations fail. H-T2 now reconstructs every byte from both reads and requires the exact 255-byte first part, exact 45-byte-plus-X'15' continuation, no error, RC 12 and normal child completion; missing, short, corrupt, error, wrong-RC and ABEND cases fail. The unapproved toolchain-note edit is reverted byte-for-byte to the pre-r5 baseline, while the allowed card and code comments limit the claim to the observed `\x25` escape.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 967dd4f..0e608d7` RC 0; `python -I -m unittest discover -s tests/host -p test_tty_guest.py` RC 0, 32 tests OK; unrestricted `python -I -m unittest discover -s tests/host -p test_libose.py` RC 0, 12 tests OK and 2 skipped; unrestricted full host suite RC 0, 449 tests OK and 16 skipped. The first restricted `test_libose.py` attempt was discarded after Windows refused both compiler processes with WinError 623; the unrestricted repeat passed. Changed-range password-value scan found 0 values. Saved guest run `20261213T115719Z-20462` was inspected: 23/23, driver RC 0, clean shutdown, byte-exact TPUT and 255+46 H-T2 evidence; `summary.txt` SHA-256 `ab685fe257679c5ddda13c49ed0bf5317456810fb0f5eccc60448c79c62c7db2`. No new guest run, lease, authorized execution, mutation, merge or push.

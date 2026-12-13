@@ -13,7 +13,10 @@
 ** allocated or entered: pipe() fails with ENOMEM, the inherited ends are
 ** not taken (0-2 stay EBADF here), and the next pipe use tries again.
 ** opfd_term closes every end in the table and frees each pipe() object
-** whose two ends are then closed. */
+** whose two ends are then closed.
+** OSE-208 (design §5, D2 (a)): a NULL fd 0 (map kind OSE_FDK_NULL, a
+** background child) is entered here too, without the terminator (it needs
+** none): read returns 0, write EBADF, close frees it, size 0. */
 #ifndef OSE_OSEPFD_H
 #define OSE_OSEPFD_H
 
@@ -31,8 +34,9 @@ typedef struct {
 } OPFD_ENV;
 
 void opfd_env(const OPFD_ENV *e);
-/* OSE_FDK_PIPER, OSE_FDK_PIPEW, or 0 if fd is not a pipe end. For 0-2 the
-** inherited ends are taken first, if not yet (see above). */
+/* OSE_FDK_PIPER, OSE_FDK_PIPEW, OSE_FDK_NULL (fd 0 only), or 0 if fd is
+** none of them. For 0-2 the inherited ends are taken first, if not yet
+** (see above). */
 int  opfd_kind(int fd);
 long opfd_read(int fd, void *buf, unsigned long n);          /* or -errno */
 long opfd_write(int fd, const void *buf, unsigned long n);   /* or -errno */

@@ -97,8 +97,8 @@ Gate review by OSE-205 (2026-12-11): `docs/research/2026-12-11-m2-comparison-and
 | OSE-205 | M2 architecture ADR, storage budget, gate review; proposes the ADR 0014 enabling cards | MERGED (2026-12-12 as `43ea3d5`; focused review r2 `8dbd46a` closed R205-1..4; ADR 0015 Accepted by the human; M2 not yet declared) | high, high review and human (M2 gate) | coordinator |
 | OSE-206 | M2 experiment EXP-008: task key isolation in one address space | MERGED (2026-12-07 as `ab462ad`; review r2 `cdf73b9`; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
 | OSE-207 | Functionality-led utilities proposal (ADR 0014) | MERGED (2026-12-11 as `8284359`; ADR 0014 Accepted by the human, no separate independent review) | high and human | coordinator |
-| OSE-208 | libose terminal descriptors: fds 0–1 to TGET/TPUT when not pipes (ADR 0014 enabling card 1) | VERIFIED phase 1 (review r4 `2806f3b`, R208-1..7 closed; design note `docs/research/2026-12-12-libose-terminal-descriptors-design.md`; D1–D3 accepted by the human; phase 2 awaits the human's approval) | high, high review | coordinator |
-| OSE-209 | Production foreground pipelines in the native shell (ADR 0014 enabling card 2; after OSE-208) | BACKLOG (released by the human 2026-12-12; READY when OSE-208 is VERIFIED or MERGED) | high, high review | — |
+| OSE-208 | libose terminal descriptors: fds 0–1 to TGET/TPUT when not pipes (ADR 0014 enabling card 1) | MERGED (2026-12-13 as `9380717`; phase 1 VERIFIED r4 `2806f3b`, phase 2 VERIFIED r7 `6cc03cd`; guest run `20261213T115719Z-20462` 23/23; H-T3 false, finding 4) | high, high review | coordinator |
+| OSE-209 | Production foreground pipelines in the native shell (ADR 0014 enabling card 2; after OSE-208) | READY (OSE-208 merged 2026-12-13; released by the human 2026-12-12) | high, high review | — |
 | OSE-210 | OMVS-style full-screen terminal: output area, input line at the bottom, PF keys (z/OS OMVS alignment; the terminal part of M4, early) | VERIFIED phase 1 (review r3 `d2fa9a7`, R210-1..8 closed; design note `docs/research/2026-12-12-omvs-full-screen-design.md`; F1, F3–F5 for the human, F2 after probe G-CP; phase 2 needs approval and OSE-208/209 merged) | high, high review | coordinator |
 
 ## Decisions needed from the human
@@ -153,6 +153,7 @@ Resolved 2026-11-26:
    OSE-204 merged 2026-12-11 after phase 2 review r6 VERIFIED (R204-10..12 closed). Next: OSE-205.
    OSE-205 IMPLEMENTED 2026-12-11 on `task/OSE-205-m2-architecture-adr-and-gate`: ADR 0015 Proposed, budget note, M2 gate table, OSE-208/209 proposed. Next: independent high review, then the human's M2 decision.
    Review r2 VERIFIED (`8dbd46a`); ADR 0015 accepted and OSE-205 merged 2026-12-12 as `43ea3d5`; OSE-208 READY, OSE-209 released after OSE-208. M2 declaration still open.
+   OSE-208 merged 2026-12-13 as `9380717` (phase 2 review r7 VERIFIED); OSE-209 READY. OSE-210 phase 2 approved by the human 2026-12-13 with F1, F3, F4, F5 as recommended.
 4. ADR 0014 accepted 2026-12-11 (OSE-207). After OSE-205, the planned order is: the libose terminal-descriptor card and the production foreground-pipeline card (each its own review), then the first stream-only utility cards under ADR 0012; path-aware utilities wait for M-5 and the unauthorized libose/UFSD client path. The human releases each card to READY.
    2026-12-12: the human set the rule "align with POSIX and z/OS UNIX as closely as possible" and asked for the z/OS OMVS screen (input line at the bottom, PF keys). OSE-210 (BACKLOG) holds it: phase 1 after OSE-208 phase 1 review, because a screen owner changes how children reach the terminal; phase 2 after OSE-208 and OSE-209.
 4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
@@ -1268,6 +1269,18 @@ Focused high review of `979ec8e..df1a8d7` on `review/OSE-208-r3`: **changes requ
 ## OSE-208 phase 1 review r4 — 2026-12-12
 
 Focused high review of `7a85f67..0f2cb89` on `review/OSE-208-r4`: **VERIFIED; R208-7 closed and phase 1 has independent high review.** The explicit suppression → Ctrl-D translation → newline order produces every tabled result, and the handoff limits exact z/OS agreement to those forms while retaining the documented divergences. The stale “after the two steps” table heading is editorial and non-blocking. Host 409 OK; repository, range, scope and changed-added-line password-value checks pass. No guest run, lease, authorized execution, code mutation, merge or push. Phase 2 awaits explicit human approval.
+
+## OSE-208 phase 2 review r5 — 2026-12-12
+
+Independent high review of `2ead642..58121cb` on `review/OSE-208-r5`: **changes requested; phase 2 is not VERIFIED.** R208-8/P2: T-B1's `b1_output` measurement passes on any long `k` run and does not require its claimed empty line, exact 300-byte/chunk result or X'25' case; both the author and independent results have `x25_line: null` while reporting true. R208-9/P3: three compatibility rows still say the guest suite was not run. The code/design, ABI, pinned TGET/TPUT use and handoff findings 1–4 otherwise check out. Independent guest run `20261212T220617Z-10241` passed 22/22 and clean shutdown; host 425, repository, range and password checks pass. Lease released; no authorized execution, shared guest mutation, merge or push.
+
+## OSE-208 phase 2 review r6 — 2026-12-13
+
+Focused high review of `2ef0835..a05043a` on `review/OSE-208-r6`: **changes requested.** R208-9 is closed, real X'25' now reaches one TPUT and displays as `A:B`, and the end-screen extraction fixes finding 6's timing race. R208-10/P2: the trace retains only length, sum and eight-byte prefix, so equal-sum corruption after byte 8 passes. R208-11/P2: H-T2 requires D1=255 and RC12 but ignores the claimed 46-byte continuation and status. R208-12/P3: the toolchain note is outside the card's allowed phase-2 files without recorded approval and generalizes from `\x25` to every string-literal spelling. Host 437 OK/16 skipped; repository, range and password checks pass. Saved 23/23 guest evidence inspected; no new guest run, lease, authorized execution, mutation, merge or push.
+
+## OSE-208 phase 2 review r7 — 2026-12-13
+
+Focused high review of `967dd4f..0e608d7` on `review/OSE-208-r7`: **VERIFIED; R208-10..12 closed.** The test seam and report preserve every TPUT byte and equal-sum/per-byte mutations fail; H-T2 requires the exact 255+46 bytes, no errors, RC12 and normal exit with negative regressions; the out-of-scope toolchain edit is reverted to the baseline and the remaining wording is limited to the observed escape. Host 449 OK/16 skipped; repository, range and password checks pass. Saved guest run `20261213T115719Z-20462` is 23/23, clean, with matching byte evidence. No new guest run, lease, authorized execution, mutation, merge or push.
 
 ## OSE-210 phase 1 review r1 — 2026-12-12
 

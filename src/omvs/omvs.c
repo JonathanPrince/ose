@@ -87,7 +87,14 @@
 **   _pipe [-b] 'W args' 'R args'  OSE-204 (or double quotes): one pipe; R is spawned with
 **              its read end as fd 0, then W with its write end as fd 1;
 **              both are reaped as each ends (as `wait`), unless -b: then
-**              the shell returns to the prompt and `wait` reaps them
+**              the shell returns to the prompt and `wait` reaps them, and
+**              W's fd 0 reads end of file (OSE-208 D2, as for `&`)
+**   _fg 'cmd args'  OSE-208 (design §7, R208-2): spawn cmd with fds 0-2
+**              the terminal, wait for it as `wait` does and report its
+**              end; the only way before OSE-209 to give a child fds 0
+**              and 1 both as the terminal
+**   _spawnnull OSE-208 R208-3: ose_spawn with OSE_SPAWN_NULL as fd 1 must
+**              be refused (ENOTSUP); prints the RC and the reason
 **   _pipehook S E  OSE-204, one-shot: pr_thread's close of the next
 **              child given end E (r or w) ABENDs U3908 at seam S (1
 **              before the closed flag, 2 after it, before the wake)
@@ -143,6 +150,7 @@ static int  end_children(void);
 static void build_env(void);
 #ifdef OMVS_TEST_HOOKS
 static void run_pipe(const char *arg);
+static void run_fg(const char *arg);
 static void run_hp1(void);
 #endif
 
@@ -269,6 +277,21 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
         sayn("OMVST ENDALL %d", end_children(), 0, 0);
     } else if (strncmp(arg, "_pipe ", 6) == 0) {
         run_pipe(arg + 6);
+    } else if (strncmp(arg, "_fg ", 4) == 0) {
+        run_fg(arg + 4);
+    } else if (strcmp(arg, "_spawnnull") == 0) {
+        static const int nfds[3] = { 0, OSE_SPAWN_NULL, 2 };
+        char *na[3], cwd[OSE_PATH_MAX + 1];
+        int npid = 0, nrc;
+
+        na[0] = "ttyt";
+        na[1] = "probe";
+        na[2] = 0;
+        build_env();
+        nrc = ose_spawn(&npid, "ttyt", na, g_envp, getcwd(cwd, sizeof cwd), nfds);
+        sprintf(msg, "OMVST SPAWNNULL RC=%d ENOTSUP=%d PID=%d WHY=%.60s", nrc, ENOTSUP, npid,
+                nrc ? ose_why_spawn() : "-");
+        term_put(msg);
     } else if (strncmp(arg, "_pipehook ", 10) == 0 && arg[11] == ' ') {
         ose_phook(arg[10] - '0', arg[12] == 'w' ? 2 : 1);
         sprintf(msg, "OMVST PIPEHOOK %c %c", arg[10], arg[12]);
@@ -582,11 +605,14 @@ static void build_env(void)
 
 /* `cmd args &`: start a registered module as a process (OSE-203). The
 ** words are split as for a built-in; the environment is the shell's
-** variables and PWD its working directory (ose_spawn's envp and cwd). */
+** variables and PWD its working directory (ose_spawn's envp and cwd).
+** OSE-208 (design D2 (a)): its fd 0 reads end of file, as POSIX gives an
+** asynchronous list without job control; fds 1-2 stay the terminal. */
 static void run_background(const char *line)
 {
     char buf[OMVS_LINE_MAX + 1], msg[OMVS_LINE_MAX + 120], cwd[OSE_PATH_MAX + 1];
     char *argv[PR_ARGS_MAX + 3];
+    static const int bgfds[3] = { OSE_SPAWN_NULL, 1, 2 };
     int argc, pid, rc;
 
     strncpy(buf, line, OMVS_LINE_MAX);
@@ -607,7 +633,7 @@ static void run_background(const char *line)
     if (auth_end())                     /* never start a child authorized */
         fatal_end(1, attn_off());
     build_env();
-    rc = ose_spawn(&pid, argv[0], argv, g_envp, getcwd(cwd, sizeof cwd), 0);
+    rc = ose_spawn(&pid, argv[0], argv, g_envp, getcwd(cwd, sizeof cwd), bgfds);
     if (rc) {
         sprintf(msg, "omvs: %.200s: not started: %s", argv[0], ose_why_spawn());
         say(msg);
@@ -648,7 +674,7 @@ static int spawn_end(char *line, int fd0, int fd1, int *pid)
 
     argc = sh_split(line, argv, PR_ARGS_MAX + 2);
     if (argc <= 0) {
-        say("omvs: _pipe: a command is empty or its quotes are not closed");
+        say("omvs: a command is empty or its quotes are not closed");
         return EINVAL;
     }
     fds[0] = fd0;
@@ -697,7 +723,7 @@ static void run_pipe(const char *arg)
         g_status = 126;
         return;
     }
-    if (spawn_end(w, 0, wr, &pw) != 0) {
+    if (spawn_end(w, bg ? OSE_SPAWN_NULL : 0, wr, &pw) != 0) {
         ose_pipcls(wr);
         pw = 0;
     }
@@ -720,6 +746,34 @@ static void run_pipe(const char *arg)
             p.last_left, p.pipes);
     say(msg);
     g_after_wait = 1;
+}
+
+/* _fg "cmd args" (OSE-208 design §7, R208-2): fds {0, 1, 2}, all the
+** terminal; the shell waits for that pid in ose_waitpid (not in TGET), as
+** `wait` does, so the child's TGET is the only one outstanding. */
+static void run_fg(const char *arg)
+{
+    char line[OMVS_LINE_MAX + 1];
+    int pid = 0, got, st;
+    PR_EXIT e;
+
+    if (quoted(&arg, line, sizeof line)) {
+        say("omvs: usage: _fg \"cmd args\"");
+        g_status = 2;
+        return;
+    }
+    if (auth_end())                     /* never start a child authorized */
+        fatal_end(1, attn_off());
+    build_env();
+    if (spawn_end(line, 0, 1, &pid) != 0) {
+        g_status = 126;
+        return;
+    }
+    sayn("OMVST FG %d", pid, 0, 0);
+    got = ose_waitpid(pid, &st, 0, &e);
+    if (got == pid)
+        report_end(got, &e);
+    g_after_wait = 1;                   /* see run_wait() */
 }
 
 static int do_post(void *ecb)

@@ -446,6 +446,54 @@ static void t_map(void)
     p->eye[0] = 'X';
     CHECK(osp_mapget(&m, 0, &got) == -1 && got == 0, "a freed pipe fails osp_check");
     free(p);
+
+    /* OSE-208 (R208-3): NULL only under OSEFDM02, pipe 0, never osp_check */
+    {
+        OSE_FDMAP n;
+        OSE_PIPE *q = newpipe(), *gp;
+        int end;
+
+        osp_mapinit(&n);
+        CHECK(memcmp(n.eye, "OSEFDM01", 8) == 0, "mapinit: OSEFDM01");
+        n.ent[0].kind = OSE_FDK_NULL;
+        CHECK(osp_mapget(&n, 0, &got) == -1, "NULL under OSEFDM01 refused");
+        osp_mapinit(&n);
+        osp_mapnull(&n);
+        CHECK(memcmp(n.eye, "OSEFDM02", 8) == 0 && n.ent[0].kind == OSE_FDK_NULL && n.ent[0].pipe == 0,
+              "mapnull: OSEFDM02, kind 3, pipe 0");
+        CHECK(osp_mapget(&n, 0, &got) == OSE_FDK_NULL && got == 0, "NULL under OSEFDM02");
+        CHECK(osp_mapget(&n, 1, &got) == OSE_FDK_TERM && osp_mapget(&n, 2, &got) == OSE_FDK_TERM,
+              "TERM under OSEFDM02");
+        n.ent[1].kind = OSE_FDK_PIPEW;
+        n.ent[1].pipe = q;
+        CHECK(osp_mapget(&n, 1, &got) == OSE_FDK_PIPEW && got == q, "a pipe end under OSEFDM02");
+        n.ent[0].pipe = q;
+        CHECK(osp_mapget(&n, 0, &got) == -1, "NULL with a nonzero pipe refused");
+        n.ent[0].pipe = (OSE_PIPE *)8;  /* never dereferenced */
+        CHECK(osp_mapget(&n, 0, &got) == -1, "NULL with a bad pointer refused without osp_check");
+        n.ent[0].pipe = 0;
+        n.ent[2].kind = 4;
+        CHECK(osp_mapget(&n, 2, &got) == -1, "kind 4 refused under OSEFDM02");
+        n.eye[7] = '3';
+        CHECK(osp_mapget(&n, 0, &got) == -1, "OSEFDM03 refused");
+        /* do_pclose's filter: pipe ends only */
+        osp_mapinit(&n);
+        osp_mapnull(&n);
+        n.ent[1].kind = OSE_FDK_PIPEW;
+        n.ent[1].pipe = q;
+        n.ent[2].kind = 7;
+        gp = 0;
+        end = 0;
+        CHECK(osp_mapend(&n, 0, &gp, &end) == 0 && gp == 0, "mapend: NULL skipped");
+        CHECK(osp_mapend(&n, 1, &gp, &end) == 1 && gp == q && end == OSP_WRITE, "mapend: write end");
+        CHECK(osp_mapend(&n, 2, &gp, &end) == 0, "mapend: unknown skipped");
+        osp_mapinit(&n);
+        CHECK(osp_mapend(&n, 0, &gp, &end) == 0, "mapend: TERM skipped");
+        n.ent[0].kind = OSE_FDK_PIPER;
+        n.ent[0].pipe = q;
+        CHECK(osp_mapend(&n, 0, &gp, &end) == 1 && end == OSP_READ, "mapend: read end");
+        free(q);
+    }
 }
 
 /* ---- the shell's pipe table */
@@ -719,6 +767,57 @@ static void t_opfd(void)
     osp_mapinit(&m);
     g_map = &m;
     CHECK(opfd_kind(0) == 0 && g_regs == 0, "terminal-only map: no atexit");
+
+    /* OSE-208 (D2 (a)): a NULL fd 0 */
+    {
+        OSE_PIPE *pw = newpipe();
+        unsigned char x[4];
+
+        opfd_reset();
+        opfd_env(&env);
+        g_regs = 0;
+        g_reg_rc = 0;
+        osp_mapinit(&m);
+        osp_mapnull(&m);
+        g_map = &m;
+        CHECK(opfd_kind(0) == OSE_FDK_NULL && opfd_kind(1) == 0 && g_regs == 0, "NULL taken, no atexit");
+        CHECK(opfd_read(0, x, 4) == 0 && opfd_read(0, x, 4) == 0, "read: 0 at once, again");
+        CHECK(opfd_write(0, x, 1) == -EBADF, "write: EBADF");
+        CHECK(opfd_size(0) == 0, "size 0, no object");
+        CHECK(opfd_close(0) == 0 && opfd_kind(0) == 0 && opfd_read(0, x, 4) == -EBADF, "close frees it");
+        CHECK(opfd_close(0) == EBADF, "closed twice: EBADF");
+        /* NULL with a write end (_pipe -b's writer): both, one atexit */
+        opfd_reset();
+        opfd_env(&env);
+        g_regs = 0;
+        osp_mapinit(&m);
+        osp_mapnull(&m);
+        m.ent[1].kind = OSE_FDK_PIPEW;
+        m.ent[1].pipe = pw;
+        g_map = &m;
+        CHECK(opfd_kind(0) == OSE_FDK_NULL && opfd_kind(1) == OSE_FDK_PIPEW && g_regs == 1, "NULL and a write end");
+        g_st.posts = 0;
+        opfd_term();
+        CHECK(opfd_kind(0) == 0 && (pw->flags & OSP_WCLOSED), "terminator: NULL dropped, the end closed");
+        /* registration fails: NULL is still usable */
+        opfd_reset();
+        opfd_env(&env);
+        g_reg_rc = -1;
+        g_map = &m;
+        m.ent[1].kind = OSE_FDK_PIPEW;
+        CHECK(opfd_kind(0) == OSE_FDK_NULL && opfd_kind(1) == 0, "failed atexit: NULL still taken");
+        g_reg_rc = 0;
+        /* an old-format reader would see OSEFDM02 as no map: covered by
+        ** osp_mapget's eye test; here OSEFDM01 with kind 3 */
+        opfd_reset();
+        opfd_env(&env);
+        osp_mapinit(&m);
+        m.ent[0].kind = OSE_FDK_NULL;
+        g_map = &m;
+        CHECK(opfd_kind(0) == 0 && opfd_read(0, x, 4) == -EBADF, "kind 3 under OSEFDM01: EBADF");
+        opfd_reset();
+        free(pw);
+    }
 
     /* EMFILE: the table full */
     opfd_reset();
