@@ -634,6 +634,54 @@ int ose_waitpid(int pid, int *status, int options, PR_EXIT *info)
     }
 }
 
+static int in_job(const int *pids, int n, int pid)
+{
+    int j;
+
+    for (j = 0; j < n; j++)
+        if (pids[j] > 0 && pids[j] == pid)
+            return 1;
+    return 0;
+}
+
+/* OSE-209: ose_waitpid over a foreground job's pids only (design note
+** 2026-12-13 §5): never reaps an unlisted pid. */
+int ose_wset(const int *pids, int n, int *status, int options, PR_EXIT *info)
+{
+    ECB *list[PR_SLOTS];
+    int i, c, got;
+
+    init();
+    for (;;) {
+        poll_ended();
+        i = prt_xset(&g_tab, pids, n);
+        if (i >= 0) {
+            got = g_tab.slot[i].pid;
+            if (status)
+                *status = g_tab.slot[i].status;
+            if (info)
+                *info = g_tab.slot[i].end;
+            reap(i);
+            return got;
+        }
+        if (prt_nset(&g_tab, pids, n, -1) == 0) {
+            errno = ECHILD;
+            return -1;
+        }
+        if (options & PR_WNOHANG)
+            return 0;
+        for (i = c = 0; i < PR_SLOTS; i++)
+            if (g_tab.slot[i].state == PR_RUNNING && in_job(pids, n, g_tab.slot[i].pid))
+                list[c++] = &((PR_MVS *)g_tab.slot[i].mvs)->task->termecb;
+        if (c == 0) {
+            errno = ECHILD;
+            return -1;
+        }
+        list[c - 1] = (ECB *)((unsigned)list[c - 1] | 0x80000000U);
+        ecb_waitlist(list);
+    }
+}
+
 int ose_exit_info(int pid, PR_EXIT *e)
 {
     int i;
@@ -666,12 +714,44 @@ int ose_children(void)
 ** end fatally without opening an SVC 244 window. Otherwise the result is
 ** the number ended, and every ended child is reaped. The caller checks
 ** JSCBAUTH (R203-14). */
+/* DETACH one RUNNING child i: 1 ended, 0 not (forced already, or DETACH RC
+** not 0; the child stays RUNNING, untouched). The caller has set FORCED on
+** every pipe the child holds. */
+static int end_one(int i)
+{
+    PR_MVS *m = (PR_MVS *)g_tab.slot[i].mvs;
+    void *tcb;
+    int rc;
+
+    if (m->forced)                      /* an earlier DETACH failed: unknown state */
+        return 0;
+    m->forced = 1;
+#ifdef OMVS_TEST_HOOKS
+    if (g_hook == 5) {                  /* R203-17: ABEND at the DETACH, after forced */
+        g_hook = 0;
+        __asm__("ABEND\t3907" : : : "0", "1", "14", "15", "memory");
+    }
+#endif
+    tcb = (void *)m->task->tcb;
+    rc = -1;
+    __asm__("DS\t0H\n\t"
+            "DETACH (%1)\n\t"
+            "ST\t15,%0"
+            : "=m"(rc) : "r"(&tcb) : "0", "1", "14", "15", "memory");
+    m->detach_rc = rc;
+    g_detach_rc = rc;
+    if (rc != 0)
+        return 0;
+    m->task->tcb = 0;                   /* gone: cthread_detach must not repeat it */
+    spt_detached(&g_pipes, i, osp_mvsops());   /* closed, no wake (FORCED) */
+    if (!(m->task->termecb & PR_ECB_POSTED))
+        m->task->termecb = PR_ECB_POSTED | 0x13E000U;   /* not posted: record S13E */
+    return 1;
+}
+
 int ose_end_all(void)
 {
     int i, n = 0, failed = 0;
-    PR_MVS *m;
-    void *tcb;
-    int rc;
 
     init();
     poll_ended();
@@ -680,41 +760,66 @@ int ose_end_all(void)
     for (i = 0; i < PR_SLOTS; i++) {
         if (g_tab.slot[i].state != PR_RUNNING)
             continue;
-        m = (PR_MVS *)g_tab.slot[i].mvs;
-        if (m->forced) {                /* an earlier DETACH failed: unknown state */
+        if (end_one(i))
+            n++;
+        else
             failed = 1;
-            continue;
-        }
-        m->forced = 1;
-#ifdef OMVS_TEST_HOOKS
-        if (g_hook == 5) {              /* R203-17: ABEND at the DETACH, after forced */
-            g_hook = 0;
-            __asm__("ABEND\t3907" : : : "0", "1", "14", "15", "memory");
-        }
-#endif
-        tcb = (void *)m->task->tcb;
-        rc = -1;
-        __asm__("DS\t0H\n\t"
-                "DETACH (%1)\n\t"
-                "ST\t15,%0"
-                : "=m"(rc) : "r"(&tcb) : "0", "1", "14", "15", "memory");
-        m->detach_rc = rc;
-        g_detach_rc = rc;
-        if (rc != 0) {
-            failed = 1;
-            continue;
-        }
-        m->task->tcb = 0;               /* gone: cthread_detach must not repeat it */
-        spt_detached(&g_pipes, i, osp_mvsops());   /* closed, no wake (FORCED) */
-        if (!(m->task->termecb & PR_ECB_POSTED))
-            m->task->termecb = PR_ECB_POSTED | 0x13E000U;   /* not posted: record S13E */
-        n++;
     }
     poll_ended();
     for (i = 0; i < PR_SLOTS; i++)
         if (g_tab.slot[i].state == PR_EXITED)
             reap(i);
     return failed ? -1 : n;
+}
+
+/* OSE-209, the approved OSE-204 extension (design note 2026-12-13 §4;
+** human approval and review r3 conditions on the OSE-209 card). The
+** invariant that replaces "every child is ended" for this path: every
+** live holder of a forced pipe is ended. In order: (1) every listed pid is
+** a child, else ECHILD; (2) spt_fset checks that no end of the listed
+** children's pipes is held outside the list, else EBUSY; both before any
+** change; (3) FORCED on those pipes before the first DETACH; (4) DETACH of
+** each listed RUNNING child, a nonzero RC is a failure the caller treats
+** as fatal; (5) only listed slots are reaped. */
+int ose_endset(const int *pids, int n)
+{
+    int sl[PR_SLOTS], ns = 0, i, j, k, ended = 0, failed = 0;
+
+    init();
+    poll_ended();
+    for (j = 0; j < n; j++) {
+        if (pids[j] <= 0)
+            continue;
+        i = prt_find(&g_tab, pids[j]);
+        if (i < 0) {
+            errno = ECHILD;
+            return -1;
+        }
+        for (k = 0; k < ns && sl[k] != i; k++)
+            ;
+        if (k == ns)
+            sl[ns++] = i;
+    }
+    if (prt_nset(&g_tab, pids, n, PR_RUNNING) > 0) {
+        if (spt_fset(&g_pipes, sl, ns, 0, osp_mvsops()) != 0) {
+            errno = EBUSY;
+            return -1;
+        }
+        for (k = 0; k < ns; k++) {
+            if (g_tab.slot[sl[k]].state != PR_RUNNING)
+                continue;
+            if (end_one(sl[k]))
+                ended++;
+            else
+                failed = 1;
+        }
+    }
+    poll_ended();
+    for (k = 0; k < ns; k++)
+        if (g_tab.slot[sl[k]].state == PR_EXITED)
+            reap(sl[k]);
+    errno = 0;
+    return failed ? -1 : ended;
 }
 
 /* ---- status for the shell */

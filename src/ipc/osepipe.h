@@ -176,6 +176,14 @@ int  spt_drop(SPT_TAB *t, int h, const OSP_OPS *o);
 int  spt_reap(SPT_TAB *t, int slot, int pclose, int (*alive)(int slot), const OSP_OPS *o);
 /* The forced end (§4): FORCED on every live pipe, before the first DETACH. */
 void spt_force(SPT_TAB *t, const OSP_OPS *o);
+/* OSE-209 (approved OSE-204 extension, design note 2026-12-13 §4): the
+** job-scoped forced end. The selected pipes are those with an end held by
+** one of the n slots in slots[]. Every end of every selected pipe must be
+** held by a listed slot or be DONE; if an end is held by another slot or
+** still by the shell, nothing is changed and the result is EBUSY. Otherwise
+** FORCED is set on every selected pipe (before the caller's first DETACH)
+** and the result is 0; *count, if given, gets the number of pipes forced. */
+int  spt_fset(SPT_TAB *t, const int *slots, int n, int *count, const OSP_OPS *o);
 /* The ends slot holds are marked closed after its DETACH returned 0; no
 ** wake (FORCED). */
 void spt_detached(SPT_TAB *t, int slot, const OSP_OPS *o);

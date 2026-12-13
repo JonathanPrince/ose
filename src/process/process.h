@@ -158,6 +158,12 @@ int  prt_set(PR_TAB *t, int i, int state);  /* 0, or -1: not allowed      */
 int  prt_find(const PR_TAB *t, int pid);    /* index of a live pid, or -1 */
 int  prt_exited(const PR_TAB *t, int pid);  /* EXITED slot for pid (-1 any), or -1 */
 int  prt_count(const PR_TAB *t, int state); /* slots in state (-1: not free) */
+/* OSE-209: the same over the n pids of a foreground job only. prt_xset: the
+** EXITED slot of a listed pid (the lowest pid first), or -1. prt_nset: the
+** listed pids' slots in state (-1: not free); a pid that is not in the
+** table is not counted. Pids <= 0 are ignored (a stage not started). */
+int  prt_xset(const PR_TAB *t, const int *pids, int n);
+int  prt_nset(const PR_TAB *t, const int *pids, int n, int state);
 
 /* ---- prspawn.c: the MVS part (design §1-§5). Shell-internal: only the
 ** shell spawns. Errors are errno values (process.h list in design §3). */
@@ -202,11 +208,28 @@ int  ose_pipcls(int h);
 /* pid > 0 or -1 for any child; options 0 or PR_WNOHANG. Returns the reaped
 ** pid, 0 (WNOHANG, none ended), or -1 with errno ECHILD. */
 int  ose_waitpid(int pid, int *status, int options, PR_EXIT *info);
+/* OSE-209 (design note 2026-12-13 §5, "ose_waitset"; 8-character name
+** OSE@WSET): as ose_waitpid, over the n listed pids only. It never reaps a
+** pid that is not listed, so background children stay for `wait`.
+** Returns the reaped pid, 0 (PR_WNOHANG, none of them ended), or -1 with
+** errno ECHILD if none of them is a child. */
+int  ose_wset(const int *pids, int n, int *status, int options, PR_EXIT *info);
 int  ose_exit_info(int pid, PR_EXIT *e);   /* EXITED, not yet reaped: 0  */
 int  ose_children(void);
 /* Live children ended (S13E) and every ended child reaped: the number
 ** ended, or -1 if a DETACH did not return 0 (that child stays; R203-13). */
 int  ose_end_all(void);
+/* OSE-209, the approved OSE-204 extension (design note 2026-12-13 §4,
+** "ose_end_set"; 8-character name OSE@ENDS): end only the n listed
+** children. Every listed pid must be a child (live or ended, not reaped):
+** else -1, errno ECHILD, nothing changed. If a pipe end given to a listed
+** child is held outside the list (spt_fset), -1, errno EBUSY, nothing
+** changed. Otherwise FORCED is set on the listed children's pipes before
+** the first DETACH; the listed live children are DETACHed (S13E) and every
+** listed child is reaped. Children not listed are neither ended nor
+** reaped. Returns the number ended, or -1 (errno 0) if a DETACH did not
+** return 0 (that child stays, as in ose_end_all; the caller ends fatally). */
+int  ose_endset(const int *pids, int n);
 const char *ose_why_spawn(void);           /* detail of the last refusal */
 void ose_proc_status(PR_PSTAT *p);
 #ifdef OMVS_TEST_HOOKS

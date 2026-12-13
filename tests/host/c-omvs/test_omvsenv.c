@@ -1,6 +1,9 @@
 /* OSE-104 host test: the shell's word splitting (omvsargs.c), its variable
 ** table and environment block (omvsenv.c), and the command-side block
-** reader (src/cmds/oseenvw.c). Pure C; built by tests/host/test_omvscmd.py. */
+** reader (src/cmds/oseenvw.c). OSE-209: pipeline stages and the `&` rule
+** (sh_stages, the table of design note 2026-12-13 §2), the job checks
+** (sh_jobchk, §4) and LINE_PIPE (omvsline.c). Pure C; built by
+** tests/host/test_omvscmd.py. */
 #include <stdio.h>
 #include <string.h>
 #include "omvs.h"
@@ -51,6 +54,200 @@ static void test_split(void)
     CHECK(sh_split(buf, argv, 4) == SH_SPLIT_TOOMANY, "5 words into 4");
     strcpy(buf, "a b c d");
     CHECK(sh_split(buf, argv, 4) == 4, "4 words into 4");
+}
+
+/* ---- OSE-209: stages */
+
+/* want: stage count or SH_PIPE_*; then bg and up to 5 expected stages
+** (exact text, blanks included; 0 = do not check) */
+static void stages_is(const char *line, int want, int wbg, const char *s0, const char *s1,
+                      const char *s2, const char *s3, const char *s4)
+{
+    char buf[300], *st[SH_STAGES_MAX + 1];
+    const char *w[5];
+    int n, bg = 9, i;
+
+    w[0] = s0; w[1] = s1; w[2] = s2; w[3] = s3; w[4] = s4;
+    strcpy(buf, line);
+    n = sh_stages(buf, st, SH_STAGES_MAX, &bg);
+    CHECK(n == want, "stages [%s]: %d, want %d", line, n, want);
+    if (n != want || n < 0)
+        return;
+    CHECK(bg == wbg, "stages [%s]: bg %d, want %d", line, bg, wbg);
+    for (i = 0; i < n && i < 5; i++)
+        if (w[i])
+            CHECK(strcmp(st[i], w[i]) == 0, "stages [%s] stage %d [%s], want [%s]", line, i, st[i], w[i]);
+}
+
+/* stage k's words after sh_split */
+static void words_are(const char *line, int k, int want, const char *w0, const char *w1)
+{
+    char buf[300], *st[SH_STAGES_MAX], *argv[SH_ARGS_MAX + 1];
+    int n, bg, c;
+
+    strcpy(buf, line);
+    n = sh_stages(buf, st, SH_STAGES_MAX, &bg);
+    CHECK(n > k, "words [%s]: %d stages", line, n);
+    if (n <= k)
+        return;
+    c = sh_split(st[k], argv, SH_ARGS_MAX);
+    CHECK(c == want, "words [%s] stage %d: %d words, want %d", line, k, c, want);
+    if (c != want || c < 1)
+        return;
+    if (w0) CHECK(strcmp(argv[0], w0) == 0, "words [%s] stage %d word 0 [%s]", line, k, argv[0]);
+    if (w1 && c > 1) CHECK(strcmp(argv[1], w1) == 0, "words [%s] stage %d word 1 [%s]", line, k, argv[1]);
+}
+
+static void test_stages(void)
+{
+    /* plain lines: one stage, nothing changed */
+    stages_is("hello", 1, 0, "hello", 0, 0, 0, 0);
+    stages_is("  cp a b  ", 1, 0, "  cp a b  ", 0, 0, 0, 0);
+    /* table row 1: a | b, a|b, a |b */
+    stages_is("a | b", 2, 0, "a ", " b", 0, 0, 0);
+    stages_is("a|b", 2, 0, "a", "b", 0, 0, 0);
+    stages_is("a |b", 2, 0, "a ", "b", 0, 0, 0);
+    /* row 2: a quoted | is a word character */
+    stages_is("echo 'x|y' | b", 2, 0, "echo 'x|y' ", " b", 0, 0, 0);
+    stages_is("a \"|\" | b", 2, 0, "a \"|\" ", " b", 0, 0, 0);
+    words_are("echo 'x|y' | b", 0, 2, "echo", "x|y");
+    words_are("a \"|\" | b", 0, 2, "a", "|");
+    stages_is("a '|' b", 1, 0, "a '|' b", 0, 0, 0, 0);
+    /* row 3: empty stages */
+    stages_is("| a", SH_PIPE_EMPTY, 0, 0, 0, 0, 0, 0);
+    stages_is("a |", SH_PIPE_EMPTY, 0, 0, 0, 0, 0, 0);
+    stages_is("a |   ", SH_PIPE_EMPTY, 0, 0, 0, 0, 0, 0);
+    stages_is("a | | b", SH_PIPE_EMPTY, 0, 0, 0, 0, 0, 0);
+    stages_is("|", SH_PIPE_EMPTY, 0, 0, 0, 0, 0, 0);
+    /* row 4: || */
+    stages_is("a || b", SH_PIPE_EMPTY, 0, 0, 0, 0, 0, 0);
+    /* row 5: a background pipeline */
+    stages_is("a | b &", SH_PIPE_BGPIPE, 0, 0, 0, 0, 0, 0);
+    stages_is("a | b&", SH_PIPE_BGPIPE, 0, 0, 0, 0, 0, 0);
+    stages_is("a|b & ", SH_PIPE_BGPIPE, 0, 0, 0, 0, 0, 0);
+    /* row 6: & next to | */
+    stages_is("a & | b", SH_PIPE_AMP, 0, 0, 0, 0, 0, 0);
+    stages_is("a | & b", SH_PIPE_AMP, 0, 0, 0, 0, 0, 0);
+    stages_is("a&|b", SH_PIPE_AMP, 0, 0, 0, 0, 0, 0);
+    stages_is("a|&b", SH_PIPE_AMP, 0, 0, 0, 0, 0, 0);
+    /* row 7: a trailing & on one stage: background, removed */
+    stages_is("a &", 1, 1, "a ", 0, 0, 0, 0);
+    stages_is("a&", 1, 1, "a", 0, 0, 0, 0);
+    stages_is("proct 5 0 x &  ", 1, 1, "proct 5 0 x ", 0, 0, 0, 0);
+    stages_is("&", SH_PIPE_EMPTY, 1, 0, 0, 0, 0, 0);
+    /* row 8: leading & */
+    stages_is("& a", SH_PIPE_AMP, 0, 0, 0, 0, 0, 0);
+    stages_is("  &a", SH_PIPE_AMP, 0, 0, 0, 0, 0, 0);
+    /* row 9: middle, adjacent and doubled & */
+    stages_is("a & b", SH_PIPE_AMP, 0, 0, 0, 0, 0, 0);
+    stages_is("a&b", SH_PIPE_AMP, 0, 0, 0, 0, 0, 0);
+    stages_is("a && b", SH_PIPE_AMP, 0, 0, 0, 0, 0, 0);
+    stages_is("a &&", SH_PIPE_AMP, 0, 0, 0, 0, 0, 0);
+    stages_is("a & &", SH_PIPE_AMP, 0, 0, 0, 0, 0, 0);
+    stages_is("a | b & c", SH_PIPE_AMP, 0, 0, 0, 0, 0, 0);
+    stages_is("a & b | c", SH_PIPE_AMP, 0, 0, 0, 0, 0, 0);
+    /* row 10: a quoted & is a word character */
+    stages_is("echo 'a&b'", 1, 0, "echo 'a&b'", 0, 0, 0, 0);
+    stages_is("x \"&\"", 1, 0, "x \"&\"", 0, 0, 0, 0);
+    stages_is("a '&' | b", 2, 0, "a '&' ", " b", 0, 0, 0);
+    stages_is("a '|&' b", 1, 0, "a '|&' b", 0, 0, 0, 0);
+    stages_is("a \"a&b\" | b", 2, 0, 0, 0, 0, 0, 0);
+    stages_is("a '&' &", 1, 1, "a '&' ", 0, 0, 0, 0);
+    words_are("echo 'a&b'", 0, 2, "echo", "a&b");
+    /* row 11: a built-in line is scanned too: echo a&b is refused */
+    stages_is("echo a&b", SH_PIPE_AMP, 0, 0, 0, 0, 0, 0);
+    /* row 12: 5 stages fit, 6 do not */
+    stages_is("a|b|c|d|e", 5, 0, "a", "b", "c", "d", "e");
+    stages_is("a | b | c | d | e | f", SH_PIPE_TOOMANY, 0, 0, 0, 0, 0, 0);
+    /* quotes */
+    stages_is("echo 'open | b", SH_PIPE_QUOTE, 0, 0, 0, 0, 0, 0);
+    stages_is("a | b \"x", SH_PIPE_QUOTE, 0, 0, 0, 0, 0, 0);
+    stages_is("a '' | b", 2, 0, "a '' ", " b", 0, 0, 0);
+    stages_is("'' | b", 2, 0, "'' ", " b", 0, 0, 0);
+    /* sh_haspipe agrees with the scan */
+    CHECK(sh_haspipe("a|b") && sh_haspipe("x 'y' | z") && !sh_haspipe("a '|' b") && !sh_haspipe("a \"|\"")
+          && !sh_haspipe("") && !sh_haspipe("a 'b|"), "sh_haspipe");
+}
+
+/* ---- OSE-209: the job checks */
+
+static int g_bi_calls, g_res_calls;
+
+static int t_builtin(const char *w)
+{
+    g_bi_calls++;
+    return strcmp(w, "cd") == 0 || strcmp(w, "echo") == 0 || strcmp(w, "wait") == 0 || strcmp(w, "exit") == 0;
+}
+
+static const char *t_resolve(const char *w)
+{
+    g_res_calls++;
+    if (strcmp(w, "cat") == 0 || strcmp(w, "/bin/cat") == 0)
+        return "CAT";
+    if (strcmp(w, "pipew") == 0) return "PIPEW";
+    if (strcmp(w, "piper") == 0) return "PIPER";
+    if (strcmp(w, "pipec1") == 0) return "PIPEC1";
+    if (strcmp(w, "pipec2") == 0) return "PIPEC2";
+    if (strcmp(w, "pipec3") == 0) return "PIPEC3";
+    return 0;
+}
+
+static void test_jobchk(void)
+{
+    char *w2[] = {"pipew", "piper"};
+    char *w5[] = {"pipew", "pipec1", "pipec2", "pipec3", "piper"};
+    char *wb[] = {"pipew", "cd"};
+    char *wx[] = {"exit", "piper"};
+    char *wn[] = {"nosuch", "piper"};
+    char *wd[] = {"cat", "/bin/cat"};
+    char *wnb[] = {"nosuch", "echo"};
+    char *wnd[] = {"cat", "cat", "nosuch"};
+    char *w1[] = {"cat"};
+    int bad;
+
+    CHECK(sh_jobchk(2, w2, t_builtin, t_resolve, 8, 4, &bad) == SH_JOB_OK && bad == -1, "2 stages ok");
+    CHECK(sh_jobchk(5, w5, t_builtin, t_resolve, 5, 4, &bad) == SH_JOB_OK, "5 stages ok in 5 slots, 4 pipes");
+    CHECK(sh_jobchk(1, w1, t_builtin, t_resolve, 1, 0, &bad) == SH_JOB_OK, "one stage needs no pipe");
+    CHECK(sh_jobchk(1, w1, t_builtin, t_resolve, 0, 4, &bad) == SH_JOB_ROOM, "one stage needs a slot");
+    CHECK(sh_jobchk(2, wb, t_builtin, t_resolve, 8, 4, &bad) == SH_JOB_BUILTIN && bad == 1, "built-in");
+    CHECK(sh_jobchk(2, wx, t_builtin, t_resolve, 8, 4, &bad) == SH_JOB_BUILTIN && bad == 0, "exit in a pipeline");
+    CHECK(sh_jobchk(2, wn, t_builtin, t_resolve, 8, 4, &bad) == SH_JOB_NOTFOUND && bad == 0, "not found");
+    CHECK(sh_jobchk(2, wd, t_builtin, t_resolve, 8, 4, &bad) == SH_JOB_DUP && bad == 1,
+          "the same module under two spellings");
+    CHECK(sh_jobchk(5, w5, t_builtin, t_resolve, 4, 4, &bad) == SH_JOB_ROOM, "4 free slots for 5 stages");
+    CHECK(sh_jobchk(5, w5, t_builtin, t_resolve, 8, 3, &bad) == SH_JOB_ROOM, "3 free pipes for 5 stages");
+    CHECK(sh_jobchk(2, w2, t_builtin, t_resolve, 8, 0, &bad) == SH_JOB_ROOM, "no free pipe");
+    CHECK(sh_jobchk(6, w5, t_builtin, t_resolve, 8, 4, &bad) == SH_JOB_ROOM, "6 stages");
+    CHECK(sh_jobchk(0, w5, t_builtin, t_resolve, 8, 4, &bad) == SH_JOB_ROOM, "0 stages");
+    /* the order of §4: built-ins (2), then the registry (3), then duplicates
+    ** (4), then room (5) */
+    CHECK(sh_jobchk(2, wnb, t_builtin, t_resolve, 0, 0, &bad) == SH_JOB_BUILTIN && bad == 1,
+          "a built-in is found before an earlier unknown word");
+    CHECK(sh_jobchk(3, wnd, t_builtin, t_resolve, 0, 0, &bad) == SH_JOB_NOTFOUND && bad == 2,
+          "not found before a duplicate, before room");
+    CHECK(sh_jobchk(2, wd, t_builtin, t_resolve, 0, 0, &bad) == SH_JOB_DUP, "a duplicate before room");
+    /* no side effect: only the two callbacks are called */
+    g_bi_calls = g_res_calls = 0;
+    sh_jobchk(5, w5, t_builtin, t_resolve, 8, 4, &bad);
+    CHECK(g_bi_calls == 5 && g_res_calls == 5, "each word checked once: %d %d", g_bi_calls, g_res_calls);
+}
+
+/* ---- OSE-209: LINE_PIPE before `exit` */
+static void test_line(void)
+{
+    const char *arg;
+    int code;
+
+    CHECK(line_classify("a | b", &code, &arg) == LINE_PIPE, "a | b");
+    CHECK(line_classify("  exit | cat", &code, &arg) == LINE_PIPE && strcmp(arg, "exit | cat") == 0,
+          "exit | cat is a pipeline");
+    CHECK(line_classify("exit 3", &code, &arg) == LINE_EXIT && code == 3, "exit 3");
+    CHECK(line_classify("exit x|", &code, &arg) == LINE_PIPE, "exit x| is a pipeline (refused later)");
+    CHECK(line_classify("exit '|'", &code, &arg) == LINE_BADEXIT, "a quoted | is not a pipeline");
+    CHECK(line_classify("_pipe 'a' 'b|c'", &code, &arg) == LINE_HOOK, "hooks keep their own quoting");
+    CHECK(line_classify("_x | y", &code, &arg) == LINE_HOOK, "a hook line is never a pipeline");
+    CHECK(line_classify("echo 'a|b'", &code, &arg) == LINE_OTHER, "quoted |");
+    CHECK(line_classify("hello", &code, &arg) == LINE_OTHER, "simple command");
 }
 
 static int count_cb(const char *name, const char *value, void *ctx)
@@ -163,6 +360,9 @@ int main(void)
 {
     test_split();
     test_env();
+    test_stages();
+    test_jobchk();
+    test_line();
     printf("SUMMARY %d %d\n", g_ok, g_fail);
     return g_fail ? 1 : 0;
 }

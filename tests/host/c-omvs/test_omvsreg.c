@@ -91,7 +91,7 @@ static void t_table(void)
     }
     CHECK(reg_entry(n, 0) == 0 && reg_entry(-1, 0) == 0, "out of range");
 #ifdef OMVS_TEST_HOOKS
-    CHECK(n == 11, "OMVST has %d entries", n);
+    CHECK(n == 14, "OMVST has %d entries", n);
     is("osejscb", "OSEJSCB");
     is("abendt", "ABENDT");
     is("br14", "IEFBR14");
@@ -102,11 +102,15 @@ static void t_table(void)
     is("piper", "PIPER");
     is("ttyt", "TTYT");             /* OSE-208 */
     is("ttyr", "TTYR");
+    is("pipec1", "PIPEC1");         /* OSE-209 */
+    is("pipec2", "PIPEC2");
+    is("/bin/pipec3", "PIPEC3");
 #else
     CHECK(n == 1, "OMVS has %d entries", n);
     is("osejscb", 0);
     is("abendt", 0);
     is("ttyt", 0);                  /* OSE-208: test build only */
+    is("pipec1", 0);                /* OSE-209: test build only */
     is("br14", 0);
     is("envt", 0);
 #endif

@@ -406,6 +406,49 @@ void spt_force(SPT_TAB *t, const OSP_OPS *o)
             osp_setf(t->e[i].p, OSP_FORCED, o);
 }
 
+static int in_set(const int *slots, int n, int slot)
+{
+    int j;
+
+    for (j = 0; j < n; j++)
+        if (slots[j] == slot)
+            return 1;
+    return 0;
+}
+
+/* The end k of x is held by one of the listed slots. */
+static int held_in(const SPT_ENT *x, int k, const int *slots, int n)
+{
+    return x->st[k] == SPT_CHILD && in_set(slots, n, x->slot[k]);
+}
+
+int spt_fset(SPT_TAB *t, const int *slots, int n, int *count, const OSP_OPS *o)
+{
+    int i, k, c = 0;
+    SPT_ENT *x;
+
+    if (count)
+        *count = 0;
+    for (i = 0; i < OSE_PIPES_MAX; i++) {     /* check everything first */
+        x = &t->e[i];
+        if (!x->p || !(held_in(x, 0, slots, n) || held_in(x, 1, slots, n)))
+            continue;
+        for (k = 0; k < 2; k++)
+            if (!held_in(x, k, slots, n) && x->st[k] != SPT_DONE)
+                return EBUSY;                 /* held outside the set: change nothing */
+    }
+    for (i = 0; i < OSE_PIPES_MAX; i++) {
+        x = &t->e[i];
+        if (x->p && (held_in(x, 0, slots, n) || held_in(x, 1, slots, n))) {
+            osp_setf(x->p, OSP_FORCED, o);
+            c++;
+        }
+    }
+    if (count)
+        *count = c;
+    return 0;
+}
+
 void spt_detached(SPT_TAB *t, int slot, const OSP_OPS *o)
 {
     int i, k;
