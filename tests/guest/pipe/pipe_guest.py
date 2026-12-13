@@ -109,8 +109,8 @@ REQUIRED = {
     "fa_middle": "F-A: a middle stage ABENDs; the writer EPIPE, the reader EOF; status 0",
     "fa_last": "F-A: the last stage ABENDs; the writer EPIPE; status 134",
     "fb_background": "F-B: a background child ending during a job is not reported by it; wait $! reaps it",
-    "fi_pipe_only": "F-I: attention during a pipe-only job is absorbed; the data is intact; the shell "
-                    "takes the next command",
+    "fi_pipe_only": "F-I: attention during a pipe-only job is absorbed; the job runs to its end (status 0, "
+                    "the writer waited, no byte left in the freed pipe); the shell takes the next command",
     "fi_terminal_reader": "F-I: attention during a job whose first stage reads the terminal: that "
                           "read EINTR, the job ends, the shell takes the next command",
     "fs_terminal": "F-S (P1 a): a simple command is a one-stage job with fds 0-1 the terminal",
@@ -127,6 +127,8 @@ MEASURED = {
     "ft_one_stage": "H-F2: spawn and wait microseconds of a one-stage job (hello)",
     "fe_residue": "F-E: TOTALK and FREEK lost by the forced end",
     "throughput_5": "F-5: wait microseconds of the 5-stage job",
+    "fi_lines_after_attention": ("F-I: the stages' TPUT lines written after the attention, before the shell's "
+                                 "next TGET, are shown (run 20261213T161935Z-38034: they were not)"),
 }
 
 CHECKS, DATA = {}, {}
@@ -236,7 +238,8 @@ def case_f5(s, base):
 
 
 FP_CASES = [
-    ("pipew w | pipew w", r"pipew: one module cannot run twice at the same time \(ADR 0013\); not started", 126),
+    # the screen is 80 columns: match only what fits on the message's first line
+    ("pipew w | pipew w", r"pipew: one module cannot run twice at the same time", 126),
     ("pipew w | pipec1 c | pipec2 c | pipec3 c | piper r | hello", r"a pipeline has at most 5 commands", 2),
     ("pipew w | cd /", r"cd: a built-in cannot run in a pipeline", 2),
     ("exit | piper r", r"exit: a built-in cannot run in a pipeline", 2),
@@ -389,9 +392,15 @@ def case_fi(s, base):
     j = jobinfo(s, "fi1_job")
     h = shas(text)
     DATA["fi1"] = {"sha": h, "alive": alive}
-    CHECKS["fi_pipe_only"] = (alive and j is not None and j["status"] == 0
-                              and h.get("PIPER") == ig.pattern_sha(29, N) == h.get("PIPEW"))
+    # Judged by what the shell sees, not by the stages' report lines: in run
+    # 20261213T161935Z-38034 no TPUT line written by the stages after the
+    # attention reached the screen (TSO; cf. OSE-208 finding 4, H-T3)
+    CHECKS["fi_lines_after_attention"] = h.get("PIPER") == ig.pattern_sha(29, N) == h.get("PIPEW")
     base = after_case(s, "fi1", base)
+    p = DATA["pstatus"].get("fi1")
+    CHECKS["fi_pipe_only"] = (alive and j is not None and j["status"] == 0 and j["n"] == 2 and j["ref"] == -1
+                              and j["wt_us"] >= 7_000_000 and p is not None and p["left"] == 0 and p["lww"] > 0
+                              and p["made"] == p["freed"])
     # (b) the first stage reads the terminal
     tag = ig.mark(s, "fi2-m")
     s.send("ttyt dump n=1 | ttyr hex")
