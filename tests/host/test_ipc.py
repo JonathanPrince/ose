@@ -211,10 +211,24 @@ class SourceRules(unittest.TestCase):
         self.assertIn("!(m->task->termecb & PR_ECB_POSTED)", alive)
         self.assertLess(reap.index("cthread_detach"), reap.index("spt_reap"))
         self.assertLess(reap.index("spt_reap"), reap.index("free(m);"))
+        # OSE-209: the DETACH is end_one(), called by ose_end_all after
+        # spt_force and by ose_endset after spt_fset (both before any DETACH)
         end = _body(text, "int ose_end_all(void)")
-        self.assertLess(end.index("spt_force(&g_pipes"), end.index('"DETACH (%1)'))
-        self.assertLess(end.index("m->task->tcb = 0;"), end.index("spt_detached(&g_pipes, i"))
-        self.assertLess(end.index("if (rc != 0) {"), end.index("spt_detached(&g_pipes, i"))
+        self.assertLess(end.index("spt_force(&g_pipes"), end.index("end_one(i)"))
+        es = _body(text, "int ose_endset(const int *pids, int n)")
+        self.assertLess(es.index("spt_fset(&g_pipes"), es.index("end_one(sl[k])"))
+        one = _body(text, "static int end_one(int i)")
+        self.assertLess(one.index("m->task->tcb = 0;"), one.index("spt_detached(&g_pipes, i"))
+        self.assertLess(one.index("if (rc != 0)"), one.index("spt_detached(&g_pipes, i"))
+        self.assertEqual(text.count("end_one("), 3, "defined once, called by the two forced ends")
+
+    def test_fset_checks_before_it_forces(self):
+        # OSE-209 (approved OSE-204 extension, review r3): EBUSY before any
+        # FORCED; spt_force is not used for a job
+        body = _body(_code("src/ipc/osepipe.c"), "int spt_fset(")
+        self.assertLess(body.index("return EBUSY;"), body.index("osp_setf(x->p, OSP_FORCED, o);"))
+        self.assertEqual(body.count("osp_setf("), 1)
+        self.assertNotIn("osp_peer(", body)
 
     def test_map_is_word_3(self):
         # OSE-204 wrote word 3 only with a pipe end; OSE-208 writes it for

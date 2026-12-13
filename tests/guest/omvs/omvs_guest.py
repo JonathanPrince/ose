@@ -359,6 +359,22 @@ REFUSED = ["HELLO", "IEFBR14", "'SYS1.LINKLIB(IEFBR14)'", "hello(IEFBR14)", "/sy
            "PATH=/sys1", "/bin/hello/", "/bin/HELLO", "env", "/tmp/hello"]
 
 
+# OSE-209 (decision P1 (a)): a typed external command is a one-stage
+# foreground job (ose_spawn), no longer an on-task ext_run. Oracle changes,
+# each for that reason: a refusal is reported as the spawn path reports it
+# ("<word>: not started: <reason>"), _status REFUSED is the spawn's errno
+# (EACCES 13 for the OSE-103 refusals; LOADCODE is not available, 000); a
+# command word's quotes are removed before the lookup, as POSIX does, so the
+# "command not found" message names the unquoted word; and ose_spawn adds
+# PWD to the child's environment (OSE-203 R203-9), so envt imports one
+# variable more.
+EACCES = 13
+
+
+def unquoted(word):
+    return word.replace("'", "").replace('"', "")
+
+
 def status(s: Tso, label):
     scr = shell_cmd(s, "_status", label, r"OMVST STATUS RUNS=")
     return oc.last_status(scr)
@@ -395,7 +411,7 @@ def session_ext(s: Tso, dsn, checks, data):
     con0 = len(s.herc.console)
     seen = []
     for i, w in enumerate(REFUSED):
-        scr = shell_cmd(s, w, f"x-refused-{i}", re.escape(f"{w}: {oc.NOT_FOUND}"), timeout=30)
+        scr = shell_cmd(s, w, f"x-refused-{i}", re.escape(f"{unquoted(w)}: {oc.NOT_FOUND}"), timeout=30)
         seen.append(w)
     st = status(s, "x-status-refused")
     data["x_status_refused"] = st
@@ -408,11 +424,11 @@ def session_ext(s: Tso, dsn, checks, data):
     # anywhere else (IEFBR14 is a system module): BLDL against the library
     # refuses it and no LINK is issued (run 2: LINK with the DCB alone ran it)
     con0 = len(s.herc.console)
-    scr = shell_cmd(s, "br14", "x-br14", r"br14: module IEFBR14 is not in the OSE library")
+    scr = shell_cmd(s, "br14", "x-br14", r"br14: not started: module not in the OSE library")
     st = status(s, "x-status-br14")
     data["x_status_br14"] = st
     data["x_br14_console"] = [l for l in s.herc.console[con0:] if re.search(r"806|CSV\d+|IEFBR14|ABEND", l)]
-    checks["x_no_linklist_fallback"] = (st is not None and st["runs"] == 5 and st["refused"] == 2
+    checks["x_no_linklist_fallback"] = (st is not None and st["runs"] == 5 and st["refused"] == EACCES
                                         and not data["x_br14_console"])
 
     # 3: a module that ABENDs returns to the shell, which goes on
@@ -436,7 +452,7 @@ def session_ext(s: Tso, dsn, checks, data):
     j1 = oc.last_jpa(scr)
     data["x_jpa_preloaded"] = j1
     scr = shell_cmd(s, "hello 61", "x-hello-preloaded",
-                    r"hello: a module HELLO is already loaded in this job step - not run")
+                    r"hello: not started: a module of that name is already loaded")
     ran61 = "HELLO RC=61" in scr
     st = status(s, "x-status-preloaded")
     data["x_status_preloaded"] = st
@@ -446,7 +462,7 @@ def session_ext(s: Tso, dsn, checks, data):
     st2 = status(s, "x-status-after-unload")
     data["x_status_after_unload"] = st2
     checks["x_loaded_copy_refused"] = (j1 is not None and j1[1] in (1, 2) and not ran61 and st is not None
-                                       and st["refused"] == 1 and st["runs"] == 7 and unload_ok
+                                       and st["refused"] == EACCES and st["runs"] == 7 and unload_ok
                                        and st2 is not None and st2["runs"] == 8 and st2["rc"] == 62)
 
     # review R103-1 round r2: the LOAD is bound to the BLDL directory entry
@@ -698,13 +714,13 @@ def session_cmds(s: Tso, dsn, checks, data):
                    step("export OSE104B='two words'", "export-quoted", [], 0),
                    step("export 9x=1", "export-bad", ["export: '9x=1': not a valid identifier"], 1)])
     seen = step("envt OSE104A OSE104B NOPE", "envt",
-                ["ENVT IMPORTED 2", "ENVT OSE104A=alpha", "ENVT OSE104B=two words", "ENVT NOPE UNSET",
-                 "ENVT CHANGED 2", "omvs: envt: exit status 2"], 2)
+                ["ENVT IMPORTED 3", "ENVT OSE104A=alpha", "ENVT OSE104B=two words", "ENVT NOPE UNSET",
+                 "ENVT CHANGED 3", "omvs: envt: exit status 3"], 3)
     unchanged = step("export", "export-list", ["export OSE104A='alpha'", "export OSE104B='two words'"], 0)
     gone = all_of([step("unset OSE104B", "unset", [], 0),
                    step("envt OSE104A OSE104B", "envt-unset",
-                        ["ENVT IMPORTED 1", "ENVT OSE104A=alpha", "ENVT OSE104B UNSET", "ENVT CHANGED 1",
-                         "omvs: envt: exit status 1"], 1)])
+                        ["ENVT IMPORTED 2", "ENVT OSE104A=alpha", "ENVT OSE104B UNSET", "ENVT CHANGED 2",
+                         "omvs: envt: exit status 2"], 2)])
     checks["c_env_visible"] = seta and seen and gone
     checks["c_env_not_changed"] = seen and unchanged
 

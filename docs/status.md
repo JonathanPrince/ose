@@ -98,8 +98,8 @@ Gate review by OSE-205 (2026-12-11): `docs/research/2026-12-11-m2-comparison-and
 | OSE-206 | M2 experiment EXP-008: task key isolation in one address space | MERGED (2026-12-07 as `ab462ad`; review r2 `cdf73b9`; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
 | OSE-207 | Functionality-led utilities proposal (ADR 0014) | MERGED (2026-12-11 as `8284359`; ADR 0014 Accepted by the human, no separate independent review) | high and human | coordinator |
 | OSE-208 | libose terminal descriptors: fds 0–1 to TGET/TPUT when not pipes (ADR 0014 enabling card 1) | MERGED (2026-12-13 as `9380717`; phase 1 VERIFIED r4 `2806f3b`, phase 2 VERIFIED r7 `6cc03cd`; guest run `20261213T115719Z-20462` 23/23; H-T3 false, finding 4) | high, high review | coordinator |
-| OSE-209 | Production foreground pipelines in the native shell (ADR 0014 enabling card 2; after OSE-208) | READY (OSE-208 merged 2026-12-13; released by the human 2026-12-12) | high, high review | — |
-| OSE-210 | OMVS-style full-screen terminal: output area, input line at the bottom, PF keys (z/OS OMVS alignment; the terminal part of M4, early) | VERIFIED phase 1 (review r3 `d2fa9a7`); phase 2 approved by the human 2026-12-13 (F1 (a), F3 no, F4 as recommended, F5 (a); F2 after probe G-CP); OSE-208 merged; phase 2 code after OSE-209 merges (the human, 2026-12-13) | high, high review | coordinator |
+| OSE-209 | Production foreground pipelines in the native shell (ADR 0014 enabling card 2; after OSE-208) | MERGED (2026-12-13 as `400d229`; phase 1 VERIFIED r3 `e8af96b`, phase 2 VERIFIED r7 `c03196c`; guest run `20261213T185026Z-46648` 27/27; forced-end largest-block residue revised to 480 KiB) | high, high review | coordinator |
+| OSE-210 | OMVS-style full-screen terminal: output area, input line at the bottom, PF keys (z/OS OMVS alignment; the terminal part of M4, early) | CLAIMED phase 2 (phase 1 VERIFIED r3 `d2fa9a7`; phase 2 approved by the human 2026-12-13: F1 (a), F3 no, F4 as recommended, F5 (a); F2 after probe G-CP; OSE-208 and OSE-209 merged; released 2026-12-13) | high, high review | coordinator |
 
 ## Decisions needed from the human
 Resolved for delivery policy (2026-12-11, human):
@@ -154,6 +154,7 @@ Resolved 2026-11-26:
    OSE-205 IMPLEMENTED 2026-12-11 on `task/OSE-205-m2-architecture-adr-and-gate`: ADR 0015 Proposed, budget note, M2 gate table, OSE-208/209 proposed. Next: independent high review, then the human's M2 decision.
    Review r2 VERIFIED (`8dbd46a`); ADR 0015 accepted and OSE-205 merged 2026-12-12 as `43ea3d5`; OSE-208 READY, OSE-209 released after OSE-208. M2 declaration still open.
    OSE-208 merged 2026-12-13 as `9380717` (phase 2 review r7 VERIFIED); OSE-209 READY. OSE-210 phase 2 approved by the human 2026-12-13 with F1, F3, F4, F5 as recommended.
+   OSE-209 merged 2026-12-13 as `400d229` (phase 2 review r7 VERIFIED); OSE-210 phase 2 released by the human the same day.
 4. ADR 0014 accepted 2026-12-11 (OSE-207). After OSE-205, the planned order is: the libose terminal-descriptor card and the production foreground-pipeline card (each its own review), then the first stream-only utility cards under ADR 0012; path-aware utilities wait for M-5 and the unauthorized libose/UFSD client path. The human releases each card to READY.
    2026-12-12: the human set the rule "align with POSIX and z/OS UNIX as closely as possible" and asked for the z/OS OMVS screen (input line at the bottom, PF keys). OSE-210 (BACKLOG) holds it: phase 1 after OSE-208 phase 1 review, because a screen owner changes how children reach the terminal; phase 2 after OSE-208 and OSE-209.
 4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
@@ -1293,3 +1294,27 @@ Focused independent high review of `fd501b1..3d63c4a` on `review/OSE-210-r2`: **
 ## OSE-210 phase 1 review r3 — 2026-12-12
 
 Focused independent high review of `5768441..cb677fe` on `review/OSE-210-r3`: **VERIFIED; R210-6..8 are closed and phase 1 has independent high review.** The independent FULL/EMPTY word makes zero-byte Ctrl-D publishable with ordered copy/release and generation discard; every attachment reaches persistent session hangup across the clear–check–WAIT window and storage lives through reap; the code-page section correctly records IBM's terminology conflict and separates terminal, program and boundary bytes before F2 is chosen. Host 409 OK; repository, range, scope and password-value checks pass. No guest, lease, authorized execution, code mutation, merge or push. Phase 2 still requires human approval and the OSE-208/OSE-209 dependency gates.
+
+## OSE-209 phase 1 review r1 — 2026-12-13
+
+Independent high review of `67233f5..83b5912` on `review/OSE-209-r1`: **changes requested; phase 2 remains closed.** P1(a) is otherwise recommended. R209-1/P2: the splitter has no rule that rejects an internal unquoted `&`, so `a & | b` contradicts the syntax table. R209-2/P2: closing handles does not prove already-started arbitrary programs terminate after a later stage is refused; the shell can wait forever on its own partial-start failure. R209-3/P2: the card-required ADR-0012 full parser evaluation names candidates without primary-source/licence/fit evidence and omits the reuse-register entry. Host 449 OK/16 skipped; repository, range, scope and password checks pass. Pinned LOAD/DELETE text and the basic POSIX pipeline rules were independently checked. No guest run, lease, authorized execution, mutation, merge or push.
+
+## OSE-209 phase 1 review r3 — 2026-12-13
+
+Focused independent high review of `d85407e..2d364b6` on `review/OSE-209-r3`: **VERIFIED; R209-1..3 closed.** The quote-aware ampersand rule, bounded partial-start cleanup and full ADR-0012 parser evaluation are complete. Ruling: job-scoped `ose_end_set`/`spt_force_set` is an OSE-204 protocol extension because it replaces the accepted global force/end invariant with a checked ownership-set invariant. The replacement is technically sound and has reviewer approval, conditional on separate human approval; OSE-209 phase 2 remains closed until that approval, and OSE-210 phase 2 continues to wait. Host 449 OK/16 skipped; repository, range, scope and password-value checks pass. No guest run, lease, authorized execution, mutation, merge or push.
+
+## OSE-209 phase 2 review r4 — 2026-12-13
+
+Independent high review of `e8af96b..aa8e6da` on `review/OSE-209-r4`: **changes requested; phase 2 is not VERIFIED.** The shell/job lifecycle and approved OSE-204 extension satisfy the reviewed ownership-set invariant: complete preflight before mutation, all selected pipes forced before DETACH, fatal DETACH failure, and no unrelated background end or reap. R209-4/P2: the guest oracle labels 436 KiB as a largest-block bound but compares it only with TOTALK; both author and reviewer runs measured TOTALK 264 KiB and FREEK 480 KiB, so acceptance 3 passes despite exceeding the documented largest-block bound. Independent run `20261213T182511Z-43240` was otherwise 27/27, clean, RC 0 with matching hashes; host 460 OK/16 skipped, repository/range/password checks pass, and the lease was released. No merge, push or shared guest mutation.
+
+## OSE-209 phase 2 review r5 — 2026-12-13
+
+Focused high review of `d899d40..ccddbfc` on `review/OSE-209-r5`: **changes requested.** R209-4 is closed for the forced-end F-E path: TOTALK and FREEK are independently gated, the human-approved 480 KiB largest-block figure matches four runs, and the saved r4 run is 27/27 and clean. R209-5/P2 remains: the same `(280,480)` allowance is now applied to the three caught-ABEND F-A cases, although the budget says caught `try()` returns measured 0/0 and reserves 480 for forced ends and 280 for uncaught ends. This can hide a new caught-path fragmentation regression. Focused 10 and full host 462 tests pass (16 skipped); repository, range and password checks pass. No guest, lease, merge or push.
+
+## OSE-209 phase 2 review r6 — 2026-12-13
+
+Focused high review of `c45f1a7..3d73927` on `review/OSE-209-r6`: **changes requested.** R209-5 is closed in code and tests: F-E alone gets `(280,480)`, caught F-A gets 0/0, and independent boundary replay fails caught residue or fragmentation. R209-6/P3: design §9 still claims caught ABENDs may leave 0–280 KiB from EXP-004, although EXP-004 measured uncaught ends, the budget records caught 0/0, and the next line correctly gates caught cases at 0/0. Focused 11 and full host 463 tests pass (16 skipped); repository, range and password checks pass. No guest, lease, merge or push.
+
+## OSE-209 phase 2 review r7 — 2026-12-13
+
+Focused high review of `52d1939..e389e0c` on `review/OSE-209-r7`: **VERIFIED; R209-6 is closed and phase 2 has independent high review.** Design §9 now distinguishes caught stage ABENDs (observed and required 0/0), uncaught EXP-004 ends (280 KiB total only, not a stage path) and forced F-E (approved 280/480), matching the budget and oracle. Repository-wide wording scan found no remaining current contradictory claim; historical findings remain as records. Focused 11 tests, repository, range and password checks pass; r6's identical-code full-host result was 463 OK/16 skipped. No guest, lease, merge or push.

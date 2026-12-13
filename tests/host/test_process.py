@@ -76,19 +76,24 @@ class SourceRules(unittest.TestCase):
         self.assertNotIn("major_is_shell", text)
 
     def test_end_all_trusts_only_detach_rc_0(self):
-        # R203-13: nothing is synthesized or reaped unless DETACH returned 0
+        # R203-13: nothing is synthesized or reaped unless DETACH returned 0.
+        # OSE-209: the DETACH is end_one(), shared by ose_end_all and ose_endset
         text = (ROOT / "src" / "process" / "prspawn.c").read_text(encoding="utf-8")
+        one = text[text.index("static int end_one(int i)\n{"):]
+        one = one[:one.index("\n}\n")]
+        i_rc, i_tcb = one.index("if (rc != 0)\n        return 0;"), one.index("m->task->tcb = 0;")
+        self.assertLess(i_rc, i_tcb)
         body = text[text.index("int ose_end_all(void)"):]
         body = body[:body.index("\n}\n")]
-        i_rc, i_tcb = body.index("if (rc != 0) {"), body.index("m->task->tcb = 0;")
-        self.assertLess(i_rc, i_tcb)
         self.assertIn("return failed ? -1 : n;", body)
+        self.assertIn("if (end_one(i))", body)
+        self.assertLess(body.index("spt_force(&g_pipes"), body.index("end_one(i)"))
 
     def test_detach_hook_abends_at_the_seam(self):
         # R203-17: hook 5 ABENDs after forced is set and before the DETACH;
         # it invents no DETACH return code
         text = (ROOT / "src" / "process" / "prspawn.c").read_text(encoding="utf-8")
-        body = text[text.index("int ose_end_all(void)"):]
+        body = text[text.index("static int end_one(int i)\n{"):]
         body = body[:body.index("\n}\n")]
         i_forced, i_hook = body.index("m->forced = 1;"), body.index("if (g_hook == 5)")
         i_abend, i_detach = body.index('"ABEND\\t3907"'), body.index('"DETACH (%1)')
@@ -96,6 +101,51 @@ class SourceRules(unittest.TestCase):
         self.assertLess(i_hook, i_abend)
         self.assertLess(i_abend, i_detach)
         self.assertNotRegex(body, r"detach_rc = [1-9]")
+        self.assertEqual(text.count('"DETACH (%1)'), 1, "one DETACH site")
+
+    def test_job_waits_only_for_its_own_pids(self):
+        # OSE-209 §4-§5: the job path never reaps with ose_waitpid (it would
+        # take a background child); ose_endset only after a refused spawn
+        # and T_END, with JSCBAUTH checked after it; a failed DETACH is fatal
+        text = (ROOT / "src" / "omvs" / "omvs.c").read_text(encoding="utf-8")
+        job = text[text.index("static void run_job(char **stage, int n)\n{"):]
+        job = job[:job.index("\n}\n")]
+        self.assertNotIn("ose_waitpid(", job)
+        self.assertNotIn("ose_end_all(", job)
+        self.assertEqual(job.count("ose_endset("), 1)
+        self.assertEqual(text.count("ose_endset("), 1, "only run_job ends a job")
+        i_ref, i_tend = job.index("if (refused >= 0 && live > 0) {"), job.index("g_job.ticks < T_END_TICKS")
+        i_end = job.index("ended = ose_endset(left, n);")
+        self.assertLess(i_ref, i_tend)
+        self.assertLess(i_tend, i_end)
+        after = job[i_end:]
+        self.assertLess(after.index('proc_fatal("omvs: a process could not be ended (DETACH failed).");'),
+                        after.index("if (auth_jscb())"))
+        self.assertIn("#define T_END_TICKS 50", text)
+        self.assertLess(job.index("sh_jobchk("), job.index("ose_spawn("))
+        self.assertLess(job.index("if (auth_end())"), job.index("ose_spawn("))
+        # right to left: the loop counts down from the last stage
+        self.assertIn("for (k = n - 1; k >= 0; k--) {", job)
+
+    def test_endset_order(self):
+        # OSE-209, review r3 conditions for the approved OSE-204 extension:
+        # validate the set, then spt_fset (refuses before any change), then
+        # FORCED before the first DETACH, then reap only listed slots
+        text = (ROOT / "src" / "process" / "prspawn.c").read_text(encoding="utf-8")
+        body = text[text.index("int ose_endset(const int *pids, int n)\n{"):]
+        body = body[:body.index("\n}\n")]
+        order = ["prt_find(&g_tab, pids[j])", "errno = ECHILD;", "spt_fset(&g_pipes, sl, ns, 0, osp_mvsops())",
+                 "errno = EBUSY;", "end_one(sl[k])", "reap(sl[k]);"]
+        pos = [body.index(o) for o in order]
+        self.assertEqual(pos, sorted(pos))
+        self.assertNotIn("spt_force(", body)
+        self.assertNotIn("reap(i)", body, "never reaps an unlisted slot")
+        self.assertIn("return failed ? -1 : ended;", body)
+        ws = text[text.index("int ose_wset(const int *pids, int n"):]
+        ws = ws[:ws.index("\n}\n")]
+        self.assertIn("i = prt_xset(&g_tab, pids, n);", ws)
+        self.assertIn("in_job(pids, n, g_tab.slot[i].pid)", ws)
+        self.assertNotIn("prt_exited(", ws)
 
     def test_forced_reaps_check_jscbauth_before_fs_close(self):
         # R203-13/14: every forced reap goes through end_children(), which

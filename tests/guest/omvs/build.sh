@@ -18,6 +18,8 @@
 #            linked with the OSE file layer and the pipe (src/ipc)
 #   TTYT, TTYR  OSE-208 terminal descriptor test command (one source, two
 #            names), linked with the OSE file layer with its TPUT seam
+#   PIPEC1, PIPEC2, PIPEC3  OSE-209: the pipe test command under three more
+#            names (filter stages of a 5-stage foreground job)
 # OMVS and OMVST include the OSE-102 file layer (src/libose) and libufs
 # from the pinned UFSD source (OSE-104 built-ins). The OSE sources are
 # compiled once more with -Wall alone; any warning fails the build.
@@ -102,7 +104,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         cc370 -O1 -I $s -o $o/LDRCT tests/guest/process/ldrct.c $s/omvsexec.c $s/omvsterm.c \
             -flinker-output=iebcopy > $o/ldrct.log 2>&1
         # OSE-204: the pipe test modules; only they arm the libose close seam
-        for m in PIPEW PIPER; do
+        for m in PIPEW PIPER PIPEC1 PIPEC2 PIPEC3; do
             cc370 -O1 -DOSE_PFD_SEAM $inc -o $o/$m tests/guest/ipc/pipet.c $fs $ipc $s/omvsterm.c $u/client/libufs.c \
                 -flinker-output=iebcopy > $o/pipe-$m.log 2>&1
         done
@@ -117,13 +119,13 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         ld370 --pack $o/OMVS.iebcopy $o/OMVST.iebcopy $o/OSEJSCB.iebcopy $o/HELLO.iebcopy \
             $o/ABENDT.iebcopy $o/ENVT.iebcopy $o/PROCT.iebcopy $o/PROCU.iebcopy $o/LDRCT.iebcopy \
             $o/CTHREAD.iebcopy $o/PIPEW.iebcopy $o/PIPER.iebcopy $o/TTYT.iebcopy $o/TTYR.iebcopy \
-            -o $o/OSELOAD -xmit > $o/pack.log 2>&1
+            $o/PIPEC1.iebcopy $o/PIPEC2.iebcopy $o/PIPEC3.iebcopy -o $o/OSELOAD -xmit > $o/pack.log 2>&1
         # assembler listing of the terminal adapter, for review of the SVC 93/96 code
         cc370 -O1 -S -o $o/omvsterm.s $s/omvsterm.c
         as370 -a=$o/omvsterm.lst -o $o/omvsterm.o $o/omvsterm.s > $o/as370.log 2>&1
         sha256sum $o/OMVS $o/OMVST $o/OSEJSCB $o/HELLO $o/ABENDT $o/ENVT $o/PROCT $o/PROCU $o/LDRCT \
-            $o/CTHREAD $o/PIPEW $o/PIPER $o/TTYT $o/TTYR $o/OSELOAD.xmit > $o/sha256.txt
-        for m in OMVS OMVST OSEJSCB HELLO ABENDT ENVT PROCT PROCU LDRCT CTHREAD PIPEW PIPER TTYT TTYR; do
+            $o/CTHREAD $o/PIPEW $o/PIPER $o/TTYT $o/TTYR $o/PIPEC1 $o/PIPEC2 $o/PIPEC3 $o/OSELOAD.xmit > $o/sha256.txt
+        for m in OMVS OMVST OSEJSCB HELLO ABENDT ENVT PROCT PROCU LDRCT CTHREAD PIPEW PIPER TTYT TTYR PIPEC1 PIPEC2 PIPEC3; do
             file370 -v $o/$m > $o/file370-$m.txt
         done
     ' || { cat "$OUT"/*.log >&2 2>/dev/null; die "build failed (see $OUT/*.log)"; }

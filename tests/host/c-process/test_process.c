@@ -453,6 +453,48 @@ static void test_table(void)
     CHECK(prt_exited(&t, -1) == a, "lowest pid first");
 }
 
+/* OSE-209 (design note 2026-12-13 §5): the job-scoped lookups behind
+** ose_wset never select an unlisted pid, so a background child that ends
+** during a foreground job stays for `wait`. */
+static void test_jobset(void)
+{
+    PR_TAB t;
+    int bg, s1, s2, s3, err, job[5], none[2] = {0, 0};
+
+    prt_init(&t);
+    bg = prt_alloc(&t, "PROCT", &err);          /* a background child */
+    s1 = prt_alloc(&t, "PIPEW", &err);
+    s2 = prt_alloc(&t, "PIPEC1", &err);
+    s3 = prt_alloc(&t, "PIPER", &err);
+    prt_set(&t, bg, PR_RUNNING);
+    prt_set(&t, s1, PR_RUNNING);
+    prt_set(&t, s2, PR_RUNNING);
+    prt_set(&t, s3, PR_RUNNING);
+    job[0] = t.slot[s1].pid;
+    job[1] = t.slot[s2].pid;
+    job[2] = t.slot[s3].pid;
+    job[3] = 0;                                 /* not started */
+    job[4] = -1;
+    CHECK(prt_nset(&t, job, 5, PR_RUNNING) == 3 && prt_nset(&t, job, 5, -1) == 3, "3 of the job running");
+    CHECK(prt_xset(&t, job, 5) == -1, "none ended");
+    prt_set(&t, bg, PR_EXITED);                 /* the background child ends first */
+    CHECK(prt_xset(&t, job, 5) == -1, "an ended background child is never selected");
+    CHECK(prt_exited(&t, -1) == bg, "ose_waitpid(-1) would have taken it");
+    prt_set(&t, s3, PR_EXITED);
+    prt_set(&t, s1, PR_EXITED);
+    CHECK(prt_xset(&t, job, 5) == s1, "the lowest listed pid first");
+    prt_set(&t, s1, PR_FREE);
+    CHECK(prt_xset(&t, job, 5) == s3 && prt_nset(&t, job, 5, -1) == 2, "then the next");
+    prt_set(&t, s3, PR_FREE);
+    CHECK(prt_nset(&t, job, 5, PR_RUNNING) == 1 && prt_nset(&t, job, 5, PR_EXITED) == 0, "one left");
+    prt_set(&t, s2, PR_EXITED);
+    prt_set(&t, s2, PR_FREE);
+    CHECK(prt_nset(&t, job, 5, -1) == 0 && prt_xset(&t, job, 5) == -1, "the job is gone");
+    CHECK(prt_count(&t, PR_EXITED) == 1 && t.slot[bg].state == PR_EXITED, "the background child still waits");
+    CHECK(prt_nset(&t, none, 2, -1) == 0 && prt_xset(&t, none, 2) == -1, "pids <= 0 are ignored");
+    CHECK(prt_nset(&t, job, 0, -1) == 0, "an empty list");
+}
+
 int main(void)
 {
     test_argv();
@@ -461,6 +503,7 @@ int main(void)
     test_bshell();
     test_status();
     test_table();
+    test_jobset();
     printf("SUMMARY %d %d\n", g_ok, g_fail);
     return g_fail ? 1 : 0;
 }

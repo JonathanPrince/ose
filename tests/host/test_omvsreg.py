@@ -48,11 +48,17 @@ class Source(unittest.TestCase):
 
     def test_link_only_with_a_dcb(self):
         """The shell refuses external commands when it has no library DCB, so LINK
-        is never issued without one (a DCB of 0 would search the link list)."""
+        is never issued without one (a DCB of 0 would search the link list).
+        OSE-209 (P1 (a)): typed commands go through ose_spawn, which refuses
+        without a DCB before ext_prepare; the shell no longer calls ext_run,
+        and clears authorization before the first spawn of a job."""
         src = (ROOT / "src" / "omvs" / "omvs.c").read_text(encoding="utf-8")
-        body = src[src.index("static void run_external"):src.index("static int shell(")]
-        self.assertLess(body.index("if (!dcb)"), body.index("ext_run("))
-        self.assertLess(body.index("auth_end()"), body.index("ext_run("))
+        self.assertNotIn("ext_run(", re.sub(r"/\*.*?\*/", "", src, flags=re.S))
+        job = src[src.index("static void run_job(char **stage, int n)\n{"):src.index("static void run_line(const char *line)\n{")]
+        self.assertLess(job.index("auth_end()"), job.index("ose_spawn("))
+        sp = (ROOT / "src" / "process" / "prspawn.c").read_text(encoding="utf-8")
+        spawn = sp[sp.index("int ose_spawn("):sp.index("int ose_pipnew(")]
+        self.assertLess(spawn.index("if (!dcb)"), spawn.index("ext_prepare("))
 
     def test_run_order_in_omvsexec(self):
         """Review R103-1: the module is called only after: no copy of that name in the

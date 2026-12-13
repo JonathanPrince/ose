@@ -622,6 +622,89 @@ static void t_spt(void)
     CHECK(e == 0 && t.last_bytes == 10 && spt_live(&t) == 0, "last_bytes %u", t.last_bytes);
 }
 
+/* ---- OSE-209: the job-scoped forced end (approved OSE-204 extension) */
+
+static void t_fset(void)
+{
+    SPT_TAB t;
+    OSE_PIPE *p1, *p2, *p3;
+    int r1, w1, r2, w2, r3, w3, end, c = 9;
+    int job[3] = {2, 3, 4}, j2[2] = {2, 3}, j1[1] = {4};
+
+    g_allocs = g_frees = g_alloc_fail = 0;
+    reset();
+    spt_init(&t, t_alloc, t_free);
+    /* a 3-stage job in slots 2 | 3 | 4: pipe 1 (2 -> 3), pipe 2 (3 -> 4);
+    ** pipe 3 belongs to a background _pipe -b pair in slots 6 -> 7 */
+    spt_new(&t, &r1, &w1);
+    spt_new(&t, &r2, &w2);
+    spt_new(&t, &r3, &w3);
+    spt_held(&t, r1, &p1, &end);
+    spt_held(&t, r2, &p2, &end);
+    spt_held(&t, r3, &p3, &end);
+    spt_give(&t, r2, 4);
+    spt_give(&t, w2, 3);
+    spt_give(&t, r1, 3);
+    spt_give(&t, w1, 2);
+    spt_give(&t, r3, 7);
+    spt_give(&t, w3, 6);
+    p3->recb = OSP_ECB_WAIT | 0x000777U;    /* the background reader waits */
+    g_st.posts = 0;
+
+    /* the whole job: its two pipes forced, the background pipe untouched */
+    CHECK(spt_fset(&t, job, 3, &c, &OPS) == 0 && c == 2, "job forced: %d pipes", c);
+    CHECK((p1->flags & OSP_FORCED) && (p2->flags & OSP_FORCED), "both job pipes FORCED");
+    CHECK(!(p3->flags & OSP_FORCED) && p3->recb == (OSP_ECB_WAIT | 0x000777U) && g_st.posts == 0,
+          "the background pipe is neither forced nor woken");
+    spt_detached(&t, 2, &OPS);
+    spt_detached(&t, 3, &OPS);
+    spt_detached(&t, 4, &OPS);
+    CHECK(g_st.posts == 0, "forced: the DETACHed ends wake nobody");
+    spt_reap(&t, 2, 0, t_alive, &OPS);
+    spt_reap(&t, 3, 0, t_alive, &OPS);
+    spt_reap(&t, 4, 0, t_alive, &OPS);
+    CHECK(spt_live(&t) == 1 && g_st.posts == 0, "job pipes freed, background pipe live");
+
+    /* a set that leaves a holder outside: EBUSY, nothing changed */
+    reset();
+    spt_new(&t, &r1, &w1);
+    spt_held(&t, r1, &p1, &end);
+    spt_new(&t, &r2, &w2);
+    spt_held(&t, r2, &p2, &end);
+    spt_give(&t, r2, 4);
+    spt_give(&t, w2, 3);
+    spt_give(&t, r1, 3);
+    spt_give(&t, w1, 2);
+    c = 9;
+    CHECK(spt_fset(&t, j2, 2, &c, &OPS) == EBUSY && c == 0, "slot 4 holds pipe 2's read end: EBUSY");
+    CHECK(!(p1->flags & OSP_FORCED) && !(p2->flags & OSP_FORCED), "EBUSY changed nothing (pipe 1 not forced)");
+    CHECK(spt_fset(&t, j1, 1, &c, &OPS) == EBUSY, "slot 4 alone: its writer is outside");
+    CHECK(spt_fset(&t, job, 3, &c, &OPS) == 0 && c == 2, "the whole set: ok");
+
+    /* an end still held by the shell is outside the set: EBUSY */
+    spt_reap(&t, 2, 0, t_alive, &OPS);
+    spt_reap(&t, 3, 0, t_alive, &OPS);
+    spt_reap(&t, 4, 0, t_alive, &OPS);
+    reset();
+    spt_new(&t, &r1, &w1);
+    spt_held(&t, r1, &p1, &end);
+    spt_give(&t, r1, 5);                    /* the shell still holds w1 */
+    CHECK(spt_fset(&t, j1, 1, &c, &OPS) == 0 && c == 0, "a set holding no pipe: nothing forced");
+    {
+        int s5[1] = {5};
+        CHECK(spt_fset(&t, s5, 1, &c, &OPS) == EBUSY && !(p1->flags & OSP_FORCED), "shell-held end: EBUSY");
+        CHECK(spt_drop(&t, w1, &OPS) == 0, "the shell closes it");
+        CHECK(spt_fset(&t, s5, 1, &c, &OPS) == 0 && c == 1 && (p1->flags & OSP_FORCED), "a DONE end is not a holder");
+        spt_detached(&t, 5, &OPS);
+        spt_reap(&t, 5, 0, t_alive, &OPS);
+    }
+    /* the background pipe is still intact; end it as before */
+    CHECK(spt_live(&t) == 1 && !(p3->flags & OSP_FORCED), "background pipe still live and not forced");
+    spt_reap(&t, 6, 1, t_alive, &OPS);
+    spt_reap(&t, 7, 1, t_alive, &OPS);
+    CHECK(spt_live(&t) == 0 && g_allocs == g_frees, "all freed: %d %d", g_allocs, g_frees);
+}
+
 /* ---- libose's pipe descriptors */
 
 static int g_reg_rc, g_regs;
@@ -849,6 +932,7 @@ int main(void)
     t_close();
     t_map();
     t_spt();
+    t_fset();
     t_opfd();
     printf("SUMMARY %d %d\n", g_ok, g_fail);
     return g_fail != 0;

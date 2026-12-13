@@ -48,6 +48,7 @@ class PureParts(unittest.TestCase):
                    "-I", str(ROOT / "src" / "cmds"), "-o", str(exe),
                    str(ROOT / "tests" / "host" / "c-omvs" / "test_omvsenv.c"),
                    str(ROOT / "src" / "omvs" / "omvsargs.c"), str(ROOT / "src" / "omvs" / "omvsenv.c"),
+                   str(ROOT / "src" / "omvs" / "omvsline.c"),
                    str(ROOT / "src" / "cmds" / "oseenvw.c")]
             b = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(b.returncode, 0, f"compile failed:\n{b.stdout}\n{b.stderr}")
@@ -55,7 +56,7 @@ class PureParts(unittest.TestCase):
             m = re.search(r"SUMMARY (\d+) (\d+)", r.stdout)
             self.assertIsNotNone(m, r.stdout)
             self.assertEqual(int(m.group(2)), 0, r.stdout)
-            self.assertGreaterEqual(int(m.group(1)), 70)
+            self.assertGreaterEqual(int(m.group(1)), 150)
             self.assertEqual(r.returncode, 0, r.stdout)
 
 
@@ -178,9 +179,16 @@ class SourceRules(unittest.TestCase):
             self.assertNotIn(word, src)
 
     def test_env_passed_fresh_each_time(self):
+        # OSE-209 (P1 (a)): a typed command is a job; the shell's variables
+        # are rebuilt for each job before its first spawn, and ose_spawn
+        # copies them into the child's own block (prenv.c)
         shell = _code("src/omvs/omvs.c")
-        body = shell[shell.index("static void run_external("):shell.index("static int run_builtin(")]
-        self.assertLess(body.index("sh_env_block(g_envblk"), body.index("ext_run(member, dcb, args"))
+        body = shell[shell.index("static void run_job("):shell.index("static void run_line(const char *line)\n{")]
+        self.assertLess(body.index("build_env();"), body.index("ose_spawn(&g_job.pid[k]"))
+        self.assertNotIn("static void run_external(", shell)
+        sp = _code("src/process/prspawn.c")
+        self.assertIn("envlen = pr_env_build(g_scratch, sizeof g_scratch, envp, cwd);", sp)
+        self.assertIn("memcpy(m->env, g_scratch, (unsigned)envlen);", sp)
         ex = _code("src/omvs/omvsexec.c")
         self.assertIn("g_plist[1] = (unsigned)env | 0x80000000U;", ex)
 
