@@ -1,5 +1,5 @@
 # OSE-209 — Production foreground pipelines in the native shell
-Status: REVIEW (rework r5 for R209-5; R209-4 closed r5; phase 1 VERIFIED r3 `e8af96b`; phase 2 and the OSE-204 forced-end extension approved by the human)
+Status: REVIEW (focused r6 changes requested; R209-5 code/oracle closed, R209-6 design wording open; phase 1 VERIFIED r3 `e8af96b`)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-208 (terminal descriptors); OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -221,3 +221,11 @@ Focused high review of `d899d40..ccddbfc`: **changes requested; R209-4 is closed
 - **R209-5 (P2), `tests/guest/pipe/pipe_guest.py:340-371`; `docs/research/2026-12-13-foreground-pipelines-design.md:207-208`; `docs/research/2026-12-11-m2-comparison-and-storage-budget.md:43,49,63`: the rework also gives the forced/uncaught-end `(280, 480)` allowance to all three caught-ABEND F-A cases.** The budget distinguishes these paths: every measured caught ABEND returned through `try()` with 0 KiB loss in both metrics, while 480 KiB is measured only when a task is forcibly ended and 280 KiB comes from uncaught ends. The human decision revised the **forced-end** largest-block figure; it did not establish 480 KiB as a caught-ABEND allowance. As written, a new 480 KiB fragmentation regression in F-A would pass acceptance 3, and the new host test requires that weakening. Use a separately justified caught-ABEND tuple (0/0 matches all current evidence), keep `(280, 480)` for F-E, and test the two policies independently; alternatively record and obtain an explicit human decision to weaken the caught-ABEND gate despite the evidence.
 
 Checks: focused `py -3.10 -I -m unittest discover -s tests/host -p test_pipe_guest.py` RC 0, 10 tests; unrestricted full host suite RC 0, 462 tests OK and 16 skipped; `python scripts/check_repo.py` RC 0; `git diff --check d899d40..ccddbfc` RC 0; changed-range password-value scan found none. No new guest run was needed because no production source changed and the saved run exercises the revised oracle. No lease, merge or push.
+
+### Review r6 — 2026-12-13 (`review/OSE-209-r6`)
+
+Focused high review of `c45f1a7..3d73927`: **changes requested; R209-5 is closed in the code and oracle, but phase 2 is not yet VERIFIED.** `FORCED_RESIDUE = (280,480)` is now used only by F-E; `CAUGHT_RESIDUE = (0,0)` is used by F-A1–3, and every other case retains the default 0/0. Independent boundary replay confirms that the forced measurement passes only its policy and that a caught case fails on the F-E residue, fragmentation alone, or 1 KiB total loss. The saved run's 13 cases therefore pass the stricter rule without a new guest run.
+
+- **R209-6 (P3), `docs/research/2026-12-13-foreground-pipelines-design.md:207-208`: the design still says a stage whose ABEND is caught by `try()` may leave 0–280 KiB, citing EXP-004, immediately before correctly requiring 0/0 for that path.** EXP-004's 280 KiB is an **uncaught** end, while the budget records every caught ABEND as 0/0. This sentence both contradicts the corrected acceptance rule on the next line and overstates its cited evidence. Make it distinguish caught 0/0 from uncaught/forced residue, consistent with the budget and oracle.
+
+Checks: focused `py -3.10 -I -m unittest discover -s tests/host -p test_pipe_guest.py` RC 0, 11 tests; unrestricted full host suite RC 0, 463 tests OK and 16 skipped; `python scripts/check_repo.py` RC 0; `git diff --check c45f1a7..3d73927` RC 0; changed-range password-value scan found none. No guest, lease, merge or push.
