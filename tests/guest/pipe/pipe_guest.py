@@ -80,12 +80,15 @@ READY, PROMPT = og.READY, og.PROMPT
 
 N = 65536
 EPIPE, EACCES = 32, 13                  # libc370 errno.h
-# Residue allowed per abnormal or forced end, each figure against its own
-# metric (R209-4): total free (TOTALK) and the largest free block (FREEK),
-# on which the 512 KiB spawn floor depends.
-RESIDUE_TOTAL_K = ig.RESIDUE_MAX_K      # EXP-004 / budget §2: 280 KiB total free
-RESIDUE_LARGEST_K = 480                 # budget §2/§3: one forced end, largest block
-END_RESIDUE = (RESIDUE_TOTAL_K, RESIDUE_LARGEST_K)
+# Residue allowed per case as (TOTALK, FREEK) KiB lost, each figure against
+# its own metric (R209-4): total free and the largest free block, on which
+# the 512 KiB spawn floor depends. Two policies (R209-5):
+# - a forced end (F-E, S13E): 280 total (EXP-004 / budget §2) and 480
+#   largest block (budget §2/§3, one forced end, human decision 2026-12-13);
+# - a caught ABEND (F-A, try() returns into the shell): 0 and 0, as every
+#   caught ABEND measured (budget §2), so fragmentation there is a failure.
+FORCED_RESIDUE = (ig.RESIDUE_MAX_K, 480)
+CAUGHT_RESIDUE = (0, 0)
 T_END_TICKS = 50                        # omvs.c: 50 x 100 ms
 LONG = "x" * 110                        # a word longer than PR_PARM_MAX (E2BIG)
 
@@ -332,7 +335,7 @@ def case_fe(s, base):
     DATA["fe_bg_status"] = st
     CHECKS["fe_background_kept"] = (bg is not None and st == "exit status 0" and "PROCT BG ARGC=" in wt
                                     and f"[{bg}]" not in text)
-    k = after_case(s, "fe", base, END_RESIDUE)
+    k = after_case(s, "fe", base, FORCED_RESIDUE)
     CHECKS["fe_residue"] = {"totalk": DATA["totalk_loss"].get("fe"), "freek": DATA["freek_loss"].get("fe")}
     return k
 
@@ -346,7 +349,7 @@ def case_fa(s, base):
     CHECKS["fa_first"] = (j is not None and j["status"] == 0 and at is not None and eof == at
                           and shas(text).get("PIPER") == ig.pattern_sha(25, at)
                           and "omvs: pipew: ended by ABEND U0204" in DATA["fa1"]["msgs"])
-    base = after_case(s, "fa1", base, END_RESIDUE)
+    base = after_case(s, "fa1", base, CAUGHT_RESIDUE)
     # the prompt after the end pattern comes only once every stage is reaped
     text = job(s, f"pipew w n={N} seed=26 | pipec1 c id=1 abend=8100 | piper r", "fa2",
                r"PIPEC1 C ABEND AT=\d+")
@@ -361,14 +364,14 @@ def case_fa(s, base):
                            and "omvs: pipew: exit status 2" in DATA["fa2"]["msgs"]
                            and DATA["fa2"]["msgs"].index("omvs: pipew: exit status 2")
                            < DATA["fa2"]["msgs"].index("omvs: pipec1: ended by ABEND U0204"))
-    base = after_case(s, "fa2", base, END_RESIDUE)
+    base = after_case(s, "fa2", base, CAUGHT_RESIDUE)
     text = job(s, f"pipew w n={N} seed=27 | piper r abend=4096", "fa3", r"PIPEW W (?:ERR|DONE)[^\n]*")
     j = jobinfo(s, "fa3_job")
     werr = tg.field(text, r"PIPEW W ERR=(\d+) AT=(\d+)")
     DATA["fa3"] = {"werr": werr, "msgs": messages(text)}
     CHECKS["fa_last"] = (j is not None and j["status"] == 134 and werr is not None and int(werr[0]) == EPIPE
                          and "omvs: piper: ended by ABEND U0204" in DATA["fa3"]["msgs"])
-    return after_case(s, "fa3", base, END_RESIDUE)
+    return after_case(s, "fa3", base, CAUGHT_RESIDUE)
 
 
 def case_fb(s, base):

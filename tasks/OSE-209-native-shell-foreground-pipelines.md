@@ -1,5 +1,5 @@
 # OSE-209 — Production foreground pipelines in the native shell
-Status: REVIEW (focused r5 changes requested; R209-4 forced-end metric fix is correct, R209-5 caught-ABEND allowance open; phase 1 VERIFIED r3 `e8af96b`)
+Status: REVIEW (rework r5 for R209-5; R209-4 closed r5; phase 1 VERIFIED r3 `e8af96b`; phase 2 and the OSE-204 forced-end extension approved by the human)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-208 (terminal descriptors); OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -160,6 +160,16 @@ Review r4 (`d899d40`) fast-forwarded into the branch.
   - `python -I -m unittest discover -s tests/host -p "test_*.py"` with the worktree's partial `artifacts/` moved aside (results in the commit message); `python scripts/check_repo.py`; `git diff --check`.
 - **Not rerun:** the OSE-101/203/204/208/105 suites. No source under `src/` changed in this rework, only the guest driver, host tests and documents.
 - **Next action:** focused review of R209-4.
+### Rework r5 — 2026-12-13 (coordinator)
+Review r5 (`c45f1a7`) fast-forwarded into the branch. It closes R209-4 for F-E.
+- **R209-5 (caught ABENDs got the forced-end allowance):** rework r4 gave `(280, 480)` to F-E and to the three F-A cases. A caught ABEND (`try()` returns into the shell) lost 0 KiB on both figures in every measured run (budget §2), and the human's decision covered forced ends only. Now there are two policies in `tests/guest/pipe/pipe_guest.py`: `FORCED_RESIDUE = (280, 480)` for F-E, and `CAUGHT_RESIDUE = (0, 0)` for F-A1–3. Every other case keeps the default `(0, 0)`.
+  - `tests/host/test_pipe_guest.py`: `test_caught_abend_allows_no_residue` checks that F-A fails on the F-E residue, on fragmentation alone (largest block lower, total unchanged) and on 1 KiB of total. `test_residue_bounds_are_the_budgets` ties each policy to its budget row and checks that only F-E has an allowance.
+  - Design note §9 states the two policies.
+- **Commands run:**
+  - Host tests (results in the commit message); `python scripts/check_repo.py`; `git diff --check`.
+  - The new rule applied offline to the saved `result.json` of run `20261213T185026Z-46648` (`totalk_loss`/`freek_loss`): all 13 cases pass (F-E 264/480, F-A 0/0).
+- **Not run:** no new guest run. Only the oracle got stricter, no source changed, and the saved run already shows the F-A cases at 0/0.
+- **Next action:** focused review of R209-5.
 
 ## Independent review and gate result
 

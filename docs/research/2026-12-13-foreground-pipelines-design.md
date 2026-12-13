@@ -205,7 +205,7 @@ POSIX and z/OS run every command as a process; (a) aligns with that and with OSE
 
 - Per job: the job record (under 200 bytes, shell stack), one OSE-203 slot per stage (about 8.4 KiB each, OSE-203 §3), one 4144-byte pipe object per `|` (OSE-204 §1). All freed at the reaps; nothing outlives the job.
 - A stage that ABENDs inside `try()` leaves its runtime's residue as any child does (0–280 KiB per abnormal end, EXP-004, budget §2); a forced end (only through OSE-210 F1 or the shell's own end) costs up to 480 KiB of the largest block and 280 KiB of total free storage (budget §2/§3; 480 revised 2026-12-13, R209-4). No new residue source.
-- Acceptance 3 checks `_pstatus` after every case: live pipes 0, pipe bytes 0, children 0, and the free private area back to its level apart from documented abnormal-end residue, checked on both figures: total free (TOTALK) against 280 KiB and largest block (FREEK) against 480 KiB per abnormal or forced end, 0 for every other case (R209-4).
+- Acceptance 3 checks `_pstatus` after every case: live pipes 0, pipe bytes 0, children 0, and the free private area back to its level apart from documented abnormal-end residue, checked on both figures (R209-4): after a forced end (F-E) total free (TOTALK) at most 280 KiB and largest block (FREEK) at most 480 KiB lower; after a caught ABEND (F-A, `try()` returns) and every other case, 0 and 0, as every caught ABEND measured (budget §2; R209-5).
 
 ## 10. Authorization (unchanged rule)
 
