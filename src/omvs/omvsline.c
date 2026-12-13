@@ -5,6 +5,9 @@
 **   exit [n]       leave the shell with exit code n (0..255, default 0);
 **                  any other operand is LINE_BADEXIT
 **   _name ...      a test hook (only acted on in the OMVST test build)
+**   a | b ...      OSE-209: LINE_PIPE, any other line with an unquoted `|`
+**                  (tested before `exit`, so `exit | x` is a pipeline with
+**                  a built-in in it, refused by the shell)
 **   anything else  LINE_OTHER: an external command (omvsreg.c, OSE-103)
 */
 #include <ctype.h>
@@ -29,6 +32,8 @@ int line_classify(const char *line, int *exit_code, const char **arg)
     *arg = p;
     if (*p == '\0')
         return LINE_EMPTY;
+    if (*p != '_' && sh_haspipe(p))
+        return LINE_PIPE;
     /* Case-insensitive until the guest shows whether TGET EDIT folds case. */
     if (tolower((unsigned char)p[0]) == 'e' && tolower((unsigned char)p[1]) == 'x'
         && tolower((unsigned char)p[2]) == 'i' && tolower((unsigned char)p[3]) == 't'

@@ -1,7 +1,9 @@
 /* PIPEW / PIPER - OSE-204 test command for the bounded pipe. SINGLE-USER
 ** LAB ONLY (ADR 0009). Test library and the OMVST test registry only
 ** (/bin/pipew, /bin/piper: one source linked under two names, because one
-** module runs at most once at a time, OSE-203 design §4). Linked with the
+** module runs at most once at a time, OSE-203 design §4). OSE-209: also
+** linked as PIPEC1, PIPEC2 and PIPEC3 (/bin/pipec1..3), so that a 5-stage
+** foreground job has 5 distinct modules (design note 2026-12-13 §6). Linked with the
 ** OSE file layer (src/libose), so read(0), write(1), close and pipe() are
 ** libose's; output goes through TPUT (src/omvs/omvsterm.c), never through
 ** the pipe. Design: docs/research/2026-12-10-bounded-pipe-design.md §8.
@@ -38,7 +40,14 @@
 **   pipew own end=ret|exit|abend [nopipe=1]: pipe() and leave both ends
 **     open, then return 0, exit(3) or ABEND U0204 (R204-4). nopipe=1: the
 **     same without the pipe() (the residue control).
-** <T> is the role tag: PIPEW for w, self and own; PIPER for r.
+**   pipec c [id=N] [chunk=C] [abend=K]  (OSE-209, any of the names)
+**     copies fd 0 to fd 1 in reads of C bytes (default 900) until read
+**     returns 0, then closes fd 1 and prints <T> SHA=<sha256 of the bytes
+**     that passed> and <T> C EOF BYTES=n; a failed read or write prints
+**     <T> C ERR=<errno> AT=n OP=R|W. abend=K: ABEND U0204 once at least K
+**     bytes have passed.
+** <T> is the role tag: PIPEW for w, self and own; PIPER for r; PIPEC<N>
+** for c (N from id=, default 1).
 */
 #include <errno.h>
 #include <stdio.h>
@@ -348,6 +357,51 @@ static int reader(int argc, char **argv)
     return 0;
 }
 
+/* OSE-209: a filter stage (fd 0 -> fd 1). */
+static int copier(int argc, char **argv)
+{
+    static char tag[12];
+    long chunk = opt(argc, argv, "chunk", 900), at = opt(argc, argv, "abend", -1), done = 0;
+    ssize_t r, w;
+    SHA s;
+
+    sprintf(tag, "PIPEC%.4s", sopt(argc, argv, "id")[0] ? sopt(argc, argv, "id") : "1");
+    g_tag = tag;
+    if (chunk < 1 || chunk > (long)sizeof g_buf)
+        chunk = 900;
+    sha_init(&s);
+    for (;;) {
+        r = read(0, g_buf, (size_t)chunk);
+        if (r < 0) {
+            sprintf(g_msg, "%s C ERR=%d AT=%ld OP=R", g_tag, errno, done);
+            out();
+            sha_out(&s);
+            return 2;
+        }
+        if (r == 0)
+            break;
+        w = write(1, g_buf, (size_t)r);
+        if (w != r) {
+            sprintf(g_msg, "%s C ERR=%d AT=%ld OP=W", g_tag, w < 0 ? errno : 0, done);
+            out();
+            sha_out(&s);
+            return 2;
+        }
+        sha_add(&s, g_buf, (unsigned)r);
+        done += r;
+        if (at >= 0 && done >= at) {
+            sprintf(g_msg, "%s C ABEND AT=%ld", g_tag, done);
+            out();
+            abend();
+        }
+    }
+    close(1);
+    sha_out(&s);
+    sprintf(g_msg, "%s C EOF BYTES=%ld", g_tag, done);
+    out();
+    return 0;
+}
+
 /* The in-program pipe (design §8 "in-program"). */
 static int self(int argc, char **argv)
 {
@@ -435,7 +489,9 @@ int main(int argc, char **argv)
         return self(argc, argv);
     if (strcmp(role, "own") == 0)
         return own(argc, argv);
-    sprintf(g_msg, "%s USAGE w|r|self|own", g_tag);
+    if (strcmp(role, "c") == 0)
+        return copier(argc, argv);
+    sprintf(g_msg, "%s USAGE w|r|self|own|c", g_tag);
     out();
     return 2;
 }

@@ -44,6 +44,9 @@ static const REGENT registry[] = {
     {"/bin/piper", "PIPER"},        /* OSE-204: pipe reader */
     {"/bin/ttyt", "TTYT"},          /* OSE-208: terminal descriptor tests */
     {"/bin/ttyr", "TTYR"},          /* OSE-208: the same, a second name */
+    {"/bin/pipec1", "PIPEC1"},      /* OSE-209: pipet.c as a filter stage, */
+    {"/bin/pipec2", "PIPEC2"},      /* three more names, so a 5-stage job  */
+    {"/bin/pipec3", "PIPEC3"},      /* has 5 distinct modules (§6)         */
 #endif
     {0, 0}
 };

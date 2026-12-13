@@ -94,3 +94,35 @@ int prt_count(const PR_TAB *t, int state)
             n++;
     return n;
 }
+
+static int listed(const int *pids, int n, int pid)
+{
+    int j;
+
+    for (j = 0; j < n; j++)
+        if (pids[j] > 0 && pids[j] == pid)
+            return 1;
+    return 0;
+}
+
+int prt_xset(const PR_TAB *t, const int *pids, int n)
+{
+    int i, best = -1;
+
+    for (i = 0; i < PR_SLOTS; i++)
+        if (t->slot[i].state == PR_EXITED && listed(pids, n, t->slot[i].pid)
+            && (best < 0 || t->slot[i].pid < t->slot[best].pid))
+            best = i;
+    return best;
+}
+
+int prt_nset(const PR_TAB *t, const int *pids, int n, int state)
+{
+    int i, c = 0;
+
+    for (i = 0; i < PR_SLOTS; i++)
+        if ((state == -1 ? t->slot[i].state != PR_FREE : t->slot[i].state == state)
+            && listed(pids, n, t->slot[i].pid))
+            c++;
+    return c;
+}

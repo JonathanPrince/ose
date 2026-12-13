@@ -79,6 +79,30 @@ int  ext_test_swap(const char *a, const char *b); /* _swap: next A runs with B's
 #define SH_SPLIT_TOOMANY (-2)               /* more than max words         */
 int  sh_split(char *line, char **argv, int max); /* in place; argc or SH_SPLIT_* */
 
+/* OSE-209 (design docs/research/2026-12-13-foreground-pipelines-design.md
+** §2): split a line into pipeline stages at each unquoted `|`, in place,
+** under sh_split's quote rule, and classify every unquoted `&`. Returns the
+** number of stages (stage[0..n-1] point into line), or SH_PIPE_*. A
+** trailing `&` on a one-stage line is removed and sets *bg; every other
+** unquoted `&` is a syntax error. */
+#define SH_STAGES_MAX    5                  /* 8 slots, 4 pipes (§8)       */
+#define SH_PIPE_EMPTY    (-1)               /* a stage with nothing in it  */
+#define SH_PIPE_QUOTE    (-2)               /* a quote is not closed       */
+#define SH_PIPE_TOOMANY  (-3)               /* more than max stages        */
+#define SH_PIPE_AMP      (-4)               /* an `&` other than a trailing one */
+#define SH_PIPE_BGPIPE   (-5)               /* a trailing `&` after a `|`  */
+int  sh_stages(char *line, char **stage, int max, int *bg);
+int  sh_haspipe(const char *line);          /* 1: an unquoted `|` in line  */
+
+/* OSE-209 §4 checks 2-5, before anything is started (no side effect): n
+** stages whose command words are word[0..n-1]. builtin(w) is 1 for a
+** built-in, `wait` or `exit`; resolve(w) the registered module or 0.
+** Returns SH_JOB_OK, or a refusal with *bad the stage it is about (for
+** SH_JOB_DUP the later of the two). */
+enum { SH_JOB_OK = 0, SH_JOB_BUILTIN, SH_JOB_NOTFOUND, SH_JOB_DUP, SH_JOB_ROOM };
+int  sh_jobchk(int n, char *const word[], int (*builtin)(const char *),
+               const char *(*resolve)(const char *), int free_slots, int free_pipes, int *bad);
+
 /* ---- omvsenv.c (no MVS dependency): the shell's variables, OSE-104 */
 #define SH_ENV_MAX       32                 /* variables                   */
 #define SH_ENV_VALUE_MAX 200                /* characters of a value       */
@@ -108,7 +132,7 @@ int  th_sha(int argc, char **argv);
 #endif
 
 /* ---- omvsline.c (no MVS dependency) */
-enum { LINE_EMPTY, LINE_EXIT, LINE_BADEXIT, LINE_HOOK, LINE_OTHER };
+enum { LINE_EMPTY, LINE_EXIT, LINE_BADEXIT, LINE_HOOK, LINE_OTHER, LINE_PIPE };
 int  line_classify(const char *line, int *exit_code, const char **arg);
 
 #endif

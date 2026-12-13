@@ -22,6 +22,18 @@
 ** session is closed. `exit` with running children is refused once; a
 ** second `exit` ends them (S13E). JSCBAUTH is also checked at every prompt.
 **
+** Foreground jobs (OSE-209, design docs/research/2026-12-13-foreground-
+** pipelines-design.md; decision P1 (a)): every external command line typed
+** without `&` is a foreground job of one stage per `|`-separated command,
+** at most 5. All checks come before any spawn; the stages are spawned
+** right to left, each with the read end of the pipe from its left
+** neighbour as fd 0 and the write end of the pipe to its right neighbour
+** as fd 1 (the terminal at the ends; fd 2 always the terminal). The shell
+** waits for the job's own pids only (ose_wset) and reaps each as it ends;
+** the status is the last stage's. After a refused spawn the shell closes
+** the handles it holds, waits at most T_END for the started stages, then
+** ends only those (ose_endset, the approved OSE-204 extension).
+**
 ** Exit status of the last command (shown by the test build's _rc): a
 ** built-in's own; an external command's return code; 127 command not
 ** found; 126 found but not run (refused, not loaded, arguments too long);
@@ -102,8 +114,13 @@
 **   _hp1       OSE-204 H-P1, once, last: a reader waits, the shell ends
 **              it (DETACH), then POSTs its ECB directly and reports
 **              what the POST did
+**   _job       OSE-209: the last foreground job: stages, the refused
+**              stage, how many the shell ended, the 100 ms ticks it waited
+**              after a refusal, its status, the microseconds spent
+**              spawning (SP) and then waiting (WT), and the pids
 ** The OMVS build treats `_` lines as unknown commands.
 */
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -125,6 +142,8 @@
 #define EXIT_ABEND 134
 #define EXIT_NOSTAX 1
 #define MAX_READ_ERRORS 3
+#define T_END_TICKS 50                  /* OSE-209 T_end: 50 x 100 ms = 5 s */
+#define T_TICK_US 100000U
 
 typedef struct {
     int exit_code;
@@ -140,10 +159,21 @@ static int      g_after_wait;       /* OSE-203: last command was a blocking wait
 static int      g_last_abend;       /* try() code of the module, 0 if none */
 static unsigned g_last_load_code;   /* LOAD's completion code (0x806 ...) */
 static int      g_status;           /* exit status of the last command (OSE-104) */
-static unsigned char g_envblk[OSE_ENVBLK_MAX]; /* built for each external command */
 static int      g_last_bg;          /* pid of the last background command ($!) */
 static char     g_envtext[SH_ENV_MAX][OSE_ENV_NAME_MAX + SH_ENV_VALUE_MAX + 2];
 static char    *g_envp[SH_ENV_MAX + 1];
+
+/* OSE-209: the last foreground job, for the test build's _job hook. */
+typedef struct {
+    int n;                              /* stages                          */
+    int pid[SH_STAGES_MAX];             /* 0: not started                  */
+    int refused;                        /* the refused stage, or -1        */
+    int ended;                          /* stages the shell ended (ose_endset) */
+    int ticks;                          /* 100 ms ticks waited after a refusal */
+    int status;
+    unsigned sp_us, wt_us;              /* H-F2: spawning, then waiting (TOD) */
+} SHJOB;
+static SHJOB g_job;
 
 static void run_line(const char *line);
 static int  end_children(void);
@@ -302,6 +332,13 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
         term_put(msg);
     } else if (strcmp(arg, "_hp1") == 0) {
         run_hp1();
+    } else if (strcmp(arg, "_job") == 0) {
+        int k, at;
+        at = sprintf(msg, "OMVST JOB N=%d REF=%d END=%d T=%d ST=%d SP=%u WT=%u PIDS", g_job.n, g_job.refused,
+                     g_job.ended, g_job.ticks, g_job.status, g_job.sp_us, g_job.wt_us);
+        for (k = 0; k < g_job.n; k++)
+            at += sprintf(msg + at, " %d", g_job.pid[k]);
+        term_put(msg);
     } else if (strncmp(arg, "_childhook ", 11) == 0) {
         ose_test_hook(arg[11] - '0');
         sayn("OMVST CHILDHOOK %d", arg[11] - '0', 0, 0);
@@ -379,85 +416,6 @@ static int end_children(void)
     if (auth_jscb())
         proc_fatal("omvs: SECURITY: JSCBAUTH was set when the processes were ended.");
     return n;
-}
-
-/* An external command (OSE-103): only a registered module, only a copy
-** fetched from the OSE library (omvsexec.c), never authorized. */
-static void run_external(const char *line)
-{
-    char word[OMVS_LINE_MAX + 1];
-    char msg[OMVS_LINE_MAX + 120];
-    const char *args = reg_split(line, word);
-    const char *member = reg_resolve(word, 0);
-    void *dcb;
-    EXTRES res;
-    int envlen;
-
-    if (!member) {
-        sprintf(msg, "omvs: %.200s: command not found", word);
-        say(msg);
-        g_status = 127;
-        return;
-    }
-    g_status = 126;
-    if (strlen(args) > EXT_PARM_MAX) {
-        sprintf(msg, "omvs: %.200s: arguments longer than %d characters", word, EXT_PARM_MAX);
-        say(msg);
-        return;
-    }
-    /* never run a command authorized (acceptance 6); the shell holds no
-    ** authorization here, and a clear that fails ends the shell (R101-1) */
-    if (auth_end())
-        fatal_end(1, attn_off());
-    dcb = ext_library_dcb();
-    if (!dcb) {
-        sprintf(msg, "omvs: %.200s: no OSE load library (CALL OMVS from its library)", word);
-        say(msg);
-        return;
-    }
-    envlen = sh_env_block(g_envblk, sizeof g_envblk);   /* a fresh copy each time */
-    g_last_refused = ext_run(member, dcb, args, envlen > 0 ? g_envblk : 0, &res);
-    if (res.ran)
-        g_status = res.abend ? EXIT_ABEND : res.rc;
-    if (res.ran)
-        g_runs++;
-    g_last_rc = res.rc;
-    g_last_abend = res.abend;
-    g_last_load_code = res.load_code;
-    if (auth_jscb())                        /* a module must not leave it set */
-        fatal_end(1, attn_off());
-    switch (res.refused) {
-    case EXT_IN_JPA:
-        sprintf(msg, "omvs: %.200s: a module %s is already loaded in this job step - not run", word, member);
-        break;
-    case EXT_NOT_IN_LIBRARY:
-        sprintf(msg, "omvs: %.200s: module %s is not in the OSE library", word, member);
-        break;
-    case EXT_LOAD_FAILED:
-        sprintf(msg, "omvs: %.200s: module %s could not be loaded from the OSE library (S%03X)",
-                word, member, res.load_code & 0xFFF);
-        break;
-    case EXT_NOT_FETCHED:
-        sprintf(msg, "omvs: %.200s: module %s did not come from the OSE library - not run", word, member);
-        break;
-    default:
-        if (res.abend != 0 && ((res.abend >> 12) & 0xFFF))
-            sprintf(msg, "omvs: %.200s: ended by ABEND S%03X", word, (res.abend >> 12) & 0xFFF);
-        else if (res.abend != 0)
-            sprintf(msg, "omvs: %.200s: ended by ABEND U%04d", word, res.abend & 0xFFF);
-        else if (res.rc != 0)
-            sprintf(msg, "omvs: %.200s: exit status %d", word, res.rc);
-        else
-            msg[0] = '\0';
-        break;
-    }
-    if (msg[0])
-        say(msg);
-    if (res.ran && (res.delete_rc || res.left_loaded)) {
-        sprintf(msg, "omvs: %.200s: module %s is still loaded (DELETE rc=%d); it will not run again here",
-                word, member, res.delete_rc);
-        say(msg);
-    }
 }
 
 /* A built-in (OSE-104). Those that use files run inside the SVC 244
@@ -819,51 +777,288 @@ static void run_hp1(void)
 }
 #endif
 
-/* 1 if the line ends with a lone `&` (removed from line). */
-static int strip_amp(char *line)
+/* Microseconds of the TOD clock, mod 2^32 (bit 51 = 1 microsecond). */
+static unsigned tod_us(void)
 {
-    int n = (int)strlen(line);
+    unsigned tod[2];
 
-    while (n > 0 && line[n - 1] == ' ')
-        n--;
-    if (n == 0 || line[n - 1] != '&')
-        return 0;
-    line[n - 1] = '\0';
-    return 1;
+    __asm__("STCK\t0(%0)" : : "r"(tod) : "memory");
+    return (tod[0] << 20) | (tod[1] >> 12);
 }
 
-/* A command line: a built-in if its first word names one, else external
-** (which gets the rest of the line unsplit, as in OSE-103). */
+/* OSE-209 §4 check 2: a stage that names a built-in, `wait` or `exit`. */
+static int job_builtin(const char *w)
+{
+    const char *e = "exit";
+    int i;
+
+    if (cmd_find(w) || strcmp(w, "wait") == 0)
+        return 1;
+    for (i = 0; i < 4 && w[i] && tolower((unsigned char)w[i]) == e[i]; i++)
+        ;                               /* exit, as line_classify: any case */
+    return i == 4 && w[4] == '\0';
+}
+
+static const char *job_resolve(const char *w)
+{
+    return reg_resolve(w, 0);
+}
+
+/* How a reaped stage ended: M1's message (nothing for status 0) and its
+** exit status (OSE-209 §5). */
+static int stage_end(const char *word, const PR_EXIT *e)
+{
+    char msg[OMVS_LINE_MAX + 60];
+
+    if (e->how == PR_END_ABEND && ((e->comp >> 12) & 0xFFF)) {
+        sprintf(msg, "omvs: %.200s: ended by ABEND S%03X", word, (e->comp >> 12) & 0xFFF);
+        say(msg);
+        return EXIT_ABEND;
+    }
+    if (e->how == PR_END_ABEND) {
+        sprintf(msg, "omvs: %.200s: ended by ABEND U%04d", word, e->comp & 0xFFF);
+        say(msg);
+        return EXIT_ABEND;
+    }
+    if (e->how == PR_END_NOTRUN) {
+        sprintf(msg, "omvs: %.200s: not run", word);
+        say(msg);
+        return PR_NOTRUN;
+    }
+    if (e->rc & 0xFF) {
+        sprintf(msg, "omvs: %.200s: exit status %d", word, e->rc & 0xFF);
+        say(msg);
+    }
+    return e->rc & 0xFF;
+}
+
+/* One reaped stage: record it; JSCBAUTH after every reap (OSE-203 §2). */
+static int job_reaped(int got, const PR_EXIT *e, int n, PR_EXIT *ends, int *done)
+{
+    int k;
+
+    if (auth_jscb())
+        proc_fatal("omvs: SECURITY: JSCBAUTH was set when the process ended.");
+    for (k = 0; k < n; k++)
+        if (g_job.pid[k] == got && !done[k]) {
+            ends[k] = *e;
+            done[k] = 1;
+            return 1;
+        }
+    return 0;
+}
+
+/* A foreground job (OSE-209 §3-§5): n stages, words already cut by
+** sh_stages. Nothing is started unless every check passes. */
+static void run_job(char **stage, int n)
+{
+    char *av[SH_STAGES_MAX][PR_ARGS_MAX + 3], cwd[OSE_PATH_MAX + 1], msg[OMVS_LINE_MAX + 120];
+    char *word[SH_STAGES_MAX];
+    PR_EXIT ends[SH_STAGES_MAX], e;
+    PR_PSTAT p;
+    int done[SH_STAGES_MAX], fds[3];
+    int k, c, bad, rc = 0, hold = -1, rd, wr, got, st, live, refused = -1, ended = 0, at;
+    unsigned t0, t1;
+
+    memset(&g_job, 0, sizeof g_job);
+    g_job.n = n;
+    g_job.refused = -1;
+    for (k = 0; k < n; k++) {
+        c = sh_split(stage[k], av[k], PR_ARGS_MAX + 2);
+        if (c <= 0) {                   /* quotes were checked by sh_stages */
+            say(c == SH_SPLIT_TOOMANY ? "omvs: a command has too many words" : "omvs: syntax error");
+            g_status = g_job.status = 2;
+            return;
+        }
+        word[k] = av[k][0];
+        done[k] = 0;
+    }
+    ose_proc_status(&p);
+    switch (sh_jobchk(n, word, job_builtin, job_resolve, PR_SLOTS - p.children,
+                      OSE_PIPES_MAX - p.pipes, &bad)) {
+    case SH_JOB_BUILTIN:
+        sprintf(msg, "omvs: %.200s: a built-in cannot run in a pipeline", word[bad]);
+        say(msg);
+        g_status = g_job.status = 2;
+        return;
+    case SH_JOB_NOTFOUND:
+        sprintf(msg, "omvs: %.200s: command not found", word[bad]);
+        say(msg);
+        g_status = g_job.status = 127;
+        return;
+    case SH_JOB_DUP:
+        sprintf(msg, "omvs: %.200s: one module cannot run twice at the same time (ADR 0013); not started",
+                word[bad]);
+        say(msg);
+        g_status = g_job.status = 126;
+        return;
+    case SH_JOB_ROOM:
+        sprintf(msg, "omvs: a pipeline of %d stages needs %d processes and %d pipes; %d processes and %d pipes are free",
+                n, n, n - 1, PR_SLOTS - p.children, OSE_PIPES_MAX - p.pipes);
+        say(msg);
+        g_status = g_job.status = 126;
+        return;
+    default:
+        break;
+    }
+    if (auth_end())                     /* check 6: never start a child authorized */
+        fatal_end(1, attn_off());
+    build_env();
+    getcwd(cwd, sizeof cwd);
+    t0 = tod_us();
+    /* right to left: no writer starts without its reader (§4) */
+    for (k = n - 1; k >= 0; k--) {
+        rd = wr = -1;
+        if (k > 0 && (rc = ose_pipnew(&rd, &wr)) != 0) {
+            sprintf(msg, "omvs: %.200s: not started: no pipe (errno %d)", word[k], rc);
+            say(msg);
+            refused = k;
+            break;
+        }
+        fds[0] = k > 0 ? rd : 0;
+        fds[1] = k == n - 1 ? 1 : hold;
+        fds[2] = 2;
+        rc = ose_spawn(&g_job.pid[k], word[k], av[k], g_envp, cwd, fds);
+        if (rc) {
+            sprintf(msg, "omvs: %.200s: not started: %s", word[k], ose_why_spawn());
+            say(msg);
+            g_job.pid[k] = 0;
+            if (k > 0) {                /* the pipe made for this stage */
+                ose_pipcls(rd);
+                ose_pipcls(wr);
+            }
+            refused = k;
+            break;
+        }
+        hold = k > 0 ? wr : -1;         /* consumed: fds[0] and the old hold */
+    }
+    if (refused >= 0 && hold >= 0)      /* the right neighbour sees EOF (§4) */
+        ose_pipcls(hold);
+    t1 = tod_us();
+    g_job.sp_us = t1 - t0;
+    g_job.refused = refused;
+    live = 0;
+    for (k = 0; k < n; k++)
+        if (g_job.pid[k] > 0)
+            live++;
+    if (refused >= 0 && live > 0) {
+        /* bounded end (R209-2): the started stages get T_END to end */
+        while (live > 0 && g_job.ticks < T_END_TICKS) {
+            got = ose_wset(g_job.pid, n, &st, PR_WNOHANG, &e);
+            if (got > 0) {
+                live -= job_reaped(got, &e, n, ends, done);
+                continue;
+            }
+            if (got < 0)
+                break;
+            usleep(T_TICK_US);
+            g_job.ticks++;
+        }
+        if (live > 0) {
+            int left[SH_STAGES_MAX];
+
+            at = sprintf(msg, "omvs: ending the started commands of this pipeline (pids");
+            for (k = 0; k < n; k++) {
+                left[k] = g_job.pid[k] > 0 && !done[k] ? g_job.pid[k] : 0;
+                if (left[k])
+                    at += sprintf(msg + at, " %d", left[k]);
+            }
+            strcpy(msg + at, ")");
+            say(msg);
+            ended = ose_endset(left, n);
+            if (ended < 0 && errno == EBUSY) {
+                say("omvs: a pipe of this pipeline is held by another process; waiting for the commands to end");
+                ended = 0;
+            } else if (ended < 0) {
+                proc_fatal("omvs: a process could not be ended (DETACH failed).");
+            } else {
+                if (auth_jscb())
+                    proc_fatal("omvs: SECURITY: JSCBAUTH was set when the processes were ended.");
+                g_job.ended = ended;
+                for (k = 0; k < n; k++)
+                    if (left[k])
+                        done[k] = 2;    /* ended by the shell: no PR_EXIT */
+                live = 0;
+            }
+        }
+    }
+    while (live > 0) {                  /* reap each as it ends (§5) */
+        got = ose_wset(g_job.pid, n, &st, 0, &e);
+        if (got <= 0)
+            break;
+        live -= job_reaped(got, &e, n, ends, done);
+    }
+    g_job.wt_us = tod_us() - t1;
+    /* messages in stage order, after the job (§5) */
+    st = 0;
+    for (k = 0; k < n; k++)
+        if (done[k] == 1)
+            st = stage_end(word[k], &ends[k]);
+    if (refused >= 0)
+        g_status = (g_job.ended > 0 || !done[n - 1]) ? (rc == ENOENT ? 127 : 126) : st;
+    else
+        g_status = st;
+    if (n == 1 && done[0] == 1) {       /* _status (OSE-103 fields), test build */
+        g_runs += ends[0].how != PR_END_NOTRUN;
+        g_last_rc = ends[0].how == PR_END_EXIT ? ends[0].rc : -1;
+        g_last_abend = ends[0].how == PR_END_ABEND ? (int)ends[0].comp : 0;
+        g_last_refused = 0;
+    } else if (n == 1) {
+        g_last_rc = -1;
+        g_last_abend = 0;
+        g_last_refused = rc;
+    }
+    g_last_load_code = 0;
+    g_job.status = g_status;
+    if (refused < 0 || g_job.pid[n - 1] > 0)
+        g_after_wait = 1;               /* see run_wait() */
+}
+
+/* A command line (OSE-209 §2): cut into stages first; one stage is a
+** built-in, `wait`, or a one-stage job (decision P1 (a)); a trailing `&` on
+** one stage is a background command (OSE-203). */
 static void run_line(const char *line)
 {
-    char word[OMVS_LINE_MAX + 1], buf[OMVS_LINE_MAX + 1], msg[80];
-    char *argv[SH_ARGS_MAX + 1];
+    char word[OMVS_LINE_MAX + 1], buf[OMVS_LINE_MAX + 1], msg[120];
+    char *argv[SH_ARGS_MAX + 1], *stage[SH_STAGES_MAX];
     const void *b;
-    int argc;
+    int argc, n, bg;
 
     strncpy(buf, line, OMVS_LINE_MAX);
     buf[OMVS_LINE_MAX] = '\0';
-    if (strip_amp(buf)) {
-        run_background(buf);
+    n = sh_stages(buf, stage, SH_STAGES_MAX, &bg);
+    if (n < 0) {
+        say(n == SH_PIPE_QUOTE ? "omvs: a quote is not closed"
+            : n == SH_PIPE_EMPTY ? "omvs: syntax error: a command of the pipeline is empty (|| is not supported)"
+            : n == SH_PIPE_TOOMANY ? "omvs: a pipeline has at most 5 commands"
+            : n == SH_PIPE_BGPIPE ? "omvs: background pipelines are not supported"
+            : "omvs: syntax error: & only at the end of a command (lists are not supported)");
+        g_status = 2;
+        return;
+    }
+    if (bg) {
+        run_background(stage[0]);
+        return;
+    }
+    if (n > 1) {
+        run_job(stage, n);
         return;
     }
     {
-        const char *rest = reg_split(line, word);
+        const char *rest = reg_split(stage[0], word);
         if (strcmp(word, "wait") == 0) {
-            strncpy(buf, rest, OMVS_LINE_MAX);
-            buf[OMVS_LINE_MAX] = '\0';
-            run_wait(buf);
+            strncpy(msg, rest, sizeof msg - 1);
+            msg[sizeof msg - 1] = '\0';
+            run_wait(msg);
             return;
         }
     }
     b = cmd_find(word);
     if (!b) {
-        run_external(line);
+        run_job(stage, 1);
         return;
     }
-    strncpy(buf, line, OMVS_LINE_MAX);
-    buf[OMVS_LINE_MAX] = '\0';
-    argc = sh_split(buf, argv, SH_ARGS_MAX);
+    argc = sh_split(stage[0], argv, SH_ARGS_MAX);
     if (argc == SH_SPLIT_QUOTE || argc == SH_SPLIT_TOOMANY) {
         if (argc == SH_SPLIT_QUOTE)
             sprintf(msg, "omvs: %s: a quote is not closed", cmd_name(b));
