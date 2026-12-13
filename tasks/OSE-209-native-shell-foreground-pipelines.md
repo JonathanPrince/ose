@@ -1,5 +1,5 @@
 # OSE-209 — Production foreground pipelines in the native shell
-Status: IMPLEMENTED (phase 1 rework r1 `d9ac89f`, 2026-12-13: R209-1..3 addressed; review r2 `baccd3e` covered `67233f5..d85407e`, before the rework, and repeats r1's findings; decision P1 (a) by the human; awaiting focused review of the rework)
+Status: REVIEW (phase 1 VERIFIED r3, 2026-12-13; R209-1..3 closed; `ose_end_set` is an OSE-204 protocol extension and phase 2 remains closed pending separate human approval)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-208 (terminal descriptors); OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -127,3 +127,17 @@ Independent high review of `67233f5..d85407e`: **changes requested; phase 2 rema
 - **R209-3 (P2), `docs/research/2026-12-13-foreground-pipelines-design.md:201-204`; this card:39-40: the required ADR-0012 full parser evaluation remains incomplete.** The note names mrsh, dash, BusyBox ash and pdksh/OpenBSD ksh while explicitly saying they were not evaluated in code. It gives no primary-source and licence evidence or fit assessment of parser separability, audit surface and patch burden, and it does not add the required result to `docs/research/reuse-candidates.md`. A desk rejection need not compile the candidates, but it must satisfy ADR 0012 decisions 3, 4 and 7(e).
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check 67233f5..d85407e` RC 0; unrestricted `python -I -m unittest discover -s tests/host -p "test_*.py"` RC 0, 449 tests OK and 16 skipped. The five changed files match the phase-1 allowed list. The changed-range password-value scan found no values. No guest run, lease, authorized execution, code mutation, merge or push.
+
+### Review r3 — 2026-12-13 (`review/OSE-209-r3`)
+
+Focused independent high review of `d85407e..2d364b6`: **VERIFIED; R209-1..3 are closed.** Phase 1 is technically complete, but phase 2 remains closed at the separate escalation gate below.
+
+- **R209-1 closed.** One quote-aware scan now owns `|` and `&` classification for every non-hook line. It accepts only a trailing unquoted `&` on a one-stage line, distinguishes a trailing background-pipeline request, rejects every other unquoted placement, preserves quoted ampersands and gives phase 2 a complete host-test table.
+- **R209-2 closed.** A refused partial start closes retained handles, gives cooperative stages five seconds to finish, then ends and reaps only the job set. F-E covers a non-cooperative started stage and a concurrent background child that must survive; the peer-after-ABEND limitation is explicit.
+- **R209-3 closed.** The ADR-0012 full evaluation now records pinned primary sources, licence evidence, parser coupling, target fit, rejection reasons and reconsideration triggers, and updates `docs/research/reuse-candidates.md`. An independent shallow clone confirmed mrsh's pin, MIT licence, parser/AST sizes and separation of the parser from the fork calls in the executor; mrsh remains the first M4 candidate but is disproportionate for this scanner.
+
+**Escalation ruling — OSE-204 protocol change: yes.** OSE-204's accepted stale-waiter proof states that only `ose_end_all` DETACHes live children, that it ends every child, and that every live pipe is marked `FORCED` before the first DETACH. `ose_end_set`/`spt_force_set` add another live-child DETACH path and replace that global invariant with a checked ownership-set invariant. The byte-ring flags, CS operations and wake algorithm are unchanged, but the forced-end lifecycle protocol and its safety proof are extended; the card's OSE-204 escalation trigger is therefore reached.
+
+The proposed replacement invariant is sound at design level: validate the live job set before mutation; reject the operation before mutation if any end of a selected pipe is held outside that set; mark every selected pipe `FORCED` before the first DETACH; treat any nonzero DETACH result fatally; and prove through host and guest tests that no target remains and no background child is ended or reaped. **Reviewer approval is granted for implementing this reviewed design, conditional on explicit separate human approval of the OSE-204 protocol extension.** Until that approval is recorded, OSE-209 phase 2 remains closed and OSE-210 phase 2 continues to wait.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check d85407e..2d364b6` RC 0; unrestricted `python -I -m unittest discover -s tests/host -p "test_*.py"` RC 0, 449 tests OK and 16 skipped. The five changed files are the design, reuse register and project records; the register exception is required by ADR 0012 decision 7(e). The changed-range password-value scan found no values. Primary remote pins for mrsh, dash and BusyBox matched; no guest run, lease, authorized execution, code mutation, merge or push.
