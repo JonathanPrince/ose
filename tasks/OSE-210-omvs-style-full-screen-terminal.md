@@ -88,6 +88,15 @@ Full evaluation at phase 1: this is a user-facing terminal and a screen format. 
 - **F2 code page:** still open until probe G-CP (§11).
 - **Dependencies at approval:** OSE-208 merged 2026-12-13 as `9380717`. OSE-209 is READY but not started. This card ("Not earlier", "Phase 2 … waits for OSE-208 and OSE-209 to merge") and the note ("Not settled here": the OSE-209 interaction is confirmed against OSE-209's reviewed design before phase 2) still name it. Asked the same day; **the human chose OSE-209 first**: OSE-210 phase 2 code starts once OSE-209 merges, as the card says. The G-CP probe for F2 may run meanwhile.
 
+### Phase 2 start — 2026-12-13 (coordinator)
+- `main` at `a1c3353` (OSE-209 merged as `400d229`) merged into the branch (`fe4f1df`); conflicts only in `docs/research/README.md`, `docs/status.md`, `tasks/usage.jsonl`, all resolved by keeping both sides.
+- **OSE-209 reconciliation (the note's "Not settled here" item):** new note §15 checks §3, §6 and §7 against the merged code. Every stage of a shell-formed job has the terminal as fd 2, so F1's interrupt reaches every stage. One job is one generation. The RUNNING loop reaps with `ose_wset(…, PR_WNOHANG)`. The second-interrupt forced end uses `ose_endset` over the job, not `ose_end_all`; §6 now cites the R209-4 residue figures (480 KiB largest block, about 14 forced ends to the floor). No change to OSE-209's rules is needed.
+- **Order of work** (each step host-tested before the next; guest steps under a lease):
+  1. Channel: `src/ipc/osetty.[ch]` (session object, slot protocol, attachments, ring table), the optional abort test in `osp_write`, map kind `TTY` 4 / eye `OSEFDM03`, libose `TTY` fds; the host tests §14 lists for the slot, hangup and channel.
+  2. Screen model `src/omvs/omvsscr.[ch]`: layout, scrollback, retrieve stack, status, PF dispatch, escape conversion, data stream build and inbound parse; host tests.
+  3. `src/omvs/omvsfs.c` (GTTERM, STFSMODE, STTMPMD, STLINENO, TPUT FULLSCR, TGET ASIS behind an ops table with failure seams) and **probe G-CP** on the guest. Its table goes to the human for **F2** before any code-page-dependent part (default escape character, appendix D brackets, screen substitution).
+  4. `omvs.c` integration: start operands, entry/leave (§9a), RUNNING/INPUT, generations, F1; guest tests S-1..S-15, then the OSE-203, OSE-204, OSE-208, OSE-209 and M1 suites.
+
 ## Independent review and gate result
 
 ### Review r1 — 2026-12-12 (`review/OSE-210-r1`)
