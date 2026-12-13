@@ -69,3 +69,15 @@ Licence evidence below was read from each file's header or the project's `LICENS
 | Linux `https://raw.githubusercontent.com/torvalds/linux/master/include/linux/kfifo.h`; not pinned: rejected at desk review | R2/R3 | 2026-12-11 (OSE-204) | `SPDX-License-Identifier: GPL-2.0-or-later`; not pinned | rejected: copyleft and bound to kernel headers | same, §7 | — |
 | FreeRTOS-Kernel `https://raw.githubusercontent.com/FreeRTOS/FreeRTOS-Kernel/main/stream_buffer.c`; not pinned: rejected at desk review | R2/R3 | 2026-12-11 (OSE-204) | `SPDX-License-Identifier: MIT`; not pinned | rejected: needs the FreeRTOS kernel (`task.h`, task notifications), which is exactly the blocking part OSE builds on WAIT/POST | same, §7 | — |
 | New OSE SPSC ring (`src/ipc/`) | R4 | 2026-12-11 (OSE-204) | OSE's own code | proposed with the design; built in phase 2 after review and the human's approval | same, §1, §2 | a candidate above gains an S/370 port and a compatible licence |
+
+## Shell pipeline syntax (OSE-209 phase 1)
+
+Read from shallow clones of each primary repository on 2026-12-13 (text only, nothing built or run); licence text at the commit named. Full evaluation: `docs/research/2026-12-13-foreground-pipelines-design.md` §11.
+
+| Candidate / version | Class | Evaluated | Licence evidence | Outcome | Evidence | Reconsider when |
+|---|---|---|---|---|---|---|
+| OSE-104 `sh_split` plus a new `sh_stages` scan (unquoted `\|` and `&`) | R0 + R4 | 2026-12-13 (OSE-209) | OSE's own code | selected: the capability is a split under OSE-104's existing quote rule | design note §2, §11 | M4 plans the full grammar |
+| mrsh `4c81598721bc5eeb28f9faa818b3102d0471b7f6` (https://github.com/emersion/mrsh) | R3 | 2026-12-13 (OSE-209) | MIT (`LICENSE` at the pin) | rejected for this card: the parser is separable (`parser/`, no fork), but 103 external `mrsh_` names collide at 8 characters (groups up to 20), C99, a full grammar OSE cannot execute, backslash and `$` semantics unlike OSE-104's; "work in progress" | design note §11 | M4 plans the full shell grammar: first candidate (ADR 0014 decision 7) |
+| dash `0a896bfccbefdd5e79ae8ef6061f7e17e20c03f4` | R3 | 2026-12-13 (OSE-209) | BSD-style `COPYING`; GPL-2-or-later notice for `mksignames.c` (its output is linked) | rejected: `parser.c` includes 20 shell headers (exec, jobs, var, expand, …); generated node sources | design note §11 | a process model with fork |
+| BusyBox `ash` `cbd1f58e998261938eea291f8eb8bcc1353c0821` | R3 | 2026-12-13 (OSE-209) | GPL-2.0 (`LICENSE`); `ash.c`: "GPLv2 or later": copyleft, the human decides | rejected: one 15 370-line file, parser and executor together, `depends on !NOMMU` | design note §11 | a process model with fork **and** the human decides on copyleft |
+| OpenBSD `ksh` (pdksh), `openbsd/src` `8ce620f9e359f8702902e57890743ae87de338a4` | R3 | 2026-12-13 (OSE-209) | `bin/ksh/LEGAL`: "the vast majority … is in the public domain", exceptions "[REMOVED]" | rejected: `syn.c` depends on `sh.h` globals; ksh grammar; fork-based executor | design note §11 | a process model with fork |

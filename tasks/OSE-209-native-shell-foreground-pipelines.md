@@ -1,5 +1,5 @@
 # OSE-209 — Production foreground pipelines in the native shell
-Status: IMPLEMENTED (phase 1 design, 2026-12-13: `docs/research/2026-12-13-foreground-pipelines-design.md`; decision P1 (a) by the human 2026-12-13; awaiting independent high review)
+Status: IMPLEMENTED (phase 1 rework r1, 2026-12-13: R209-1..3 addressed; decision P1 (a) by the human; awaiting focused review)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-208 (terminal descriptors); OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -38,6 +38,7 @@ Phase 1: the design note under `docs/research/`, `docs/research/README.md`, `doc
 
 ## Reuse check
 Full evaluation at phase 1 (a shell parser feature). R0: the OSE-104 tokenizer and `_pipe`. ADR 0014 decision 7 keeps `mrsh` as a later frontend experiment, not a candidate here; record the parsers looked at and the decisive reason.
+- **Done (phase 1, rework r1):** full evaluation in the design note §11; R0 + R4 (`sh_stages`) selected; mrsh, dash, BusyBox `ash`, OpenBSD `ksh` rejected at desk review from pinned primary sources (licence text, parser includes, size, 8-character names); register section "Shell pipeline syntax (OSE-209 phase 1)" in `docs/research/reuse-candidates.md`.
 
 ## Acceptance tests (commands and expected outcomes)
 1. Phase 1 note reviewed; the human approves phase 2.
@@ -80,6 +81,27 @@ Full evaluation at phase 1 (a shell parser feature). R0: the OSE-104 tokenizer a
 - **Usage/cost:** see `tasks/usage.jsonl`.
 ### Human decision — 2026-12-13
 - **P1: (a).** Every external command line without `&` is a foreground job; a simple command is a one-stage job (spawned with fds 0–2 the terminal, then waited for). The costs stated in the note §7 are accepted: one slot and the 512 KiB floor per command, `EINVAL` for a word containing a double quote, and M1 guest oracles updated in phase 2 with the reason for each.
+
+### Rework r1 — 2026-12-13 (coordinator)
+Review r1 (`c62f53e`) merged into the branch. It was based on `83b5912`, before the P1 commit `d85407e`; the `docs/status.md` conflict was resolved to the review's row.
+- **R209-1 (`&` in a pipeline):**
+  - `sh_stages` now recognises every unquoted `&`. A trailing `&` on a one-stage line is the background command, as today. A trailing `&` on a line with `|` is `SH_PIPE_BGPIPE`. Every other unquoted `&` is `SH_PIPE_AMP`, a syntax error: leading, middle, adjacent (`a&|b`, `a|&b`, `a&b`), doubled (`&&`), or anywhere in a line with `|`. A quoted `&` is a word character.
+  - The scan applies to every line except `_` hooks, built-ins included. `echo a&b` is now refused, where M1 printed `a&b`; this is a listed divergence.
+  - The table in note §2 has all those rows; phase 2's host tests take them. The guest suites type `&` only at the end of a line, so no guest oracle changes.
+- **R209-2 (bounded start-up failure):**
+  - After a refused spawn, the shell polls the started stages (`ose_waitset` with `PR_WNOHANG`, plus `usleep`) for at most `T_end` = 5 s. Then it ends only this job's live stages with a new `ose_end_set(pids, n)` and reaps them. The status is 126/127.
+  - `ose_end_set` sets `FORCED` only on the pipes given to the listed children (a new `spt_force_set`). It first checks that no end of those pipes is held outside the list; if one is, it ends nothing (`EBUSY`).
+  - This keeps OSE-204's force rationale: no live holder of a forced pipe remains, so no POST is needed. Background children are untouched. **It is raised for the reviewer under the card's escalation trigger "OSE-204's protocol"**; the note argues the protocol itself (flags, CS, wake) is unchanged.
+  - The limit is now explicit (note §5): the peers of an ended or ABENDed stage are not made to end. A writer that ignores `EPIPE` runs on, because there is no `SIGPIPE`.
+  - OSE-210 F1's forced end should use `ose_end_set` over the job, not `ose_end_all`.
+  - New guest case F-E: a started right stage that does not read (`piper r sleep=600`), with a background child that must survive.
+- **R209-3 (reuse):**
+  - Full ADR 0012 evaluation in note §11. The evidence was read from shallow clones of each primary repository, made 2026-12-13 outside the repository (the web hosts for dash and BusyBox refused automated fetches): mrsh `4c815987`, dash `0a896bfc`, BusyBox `cbd1f58e`, OpenBSD `src` `8ce620f9`.
+  - The note records for each: licence text at the pin, parser separability (its includes), size and fit. mrsh's parser is separable and MIT-licensed, but its 103 `mrsh_` externals collide at 8 characters (groups of up to 20). It is the named first candidate for M4.
+  - The register is updated (`docs/research/reuse-candidates.md`, ADR 0012 decision 7(e)). That file is not in phase 1's allowed list; ADR 0012 decision 7(e) and R209-3 require it.
+- **Commands run:** `git clone --depth 1` of the four repositories into the session scratchpad (text read with `sed`/`grep`/`wc`; nothing built or executed); `python scripts/check_repo.py` and `git diff --check` (results in the commit).
+- **Not run:** no host or guest test (documentation only).
+- **Next action:** focused review of the rework, including the `ose_end_set` escalation question.
 
 ## Independent review and gate result
 

@@ -9,12 +9,12 @@
 
 ## Summary of the design
 
-1. **Syntax.** An unquoted `|` splits a command line into stages, using the OSE-104 quoting rules unchanged (`'…'` and `"…"`, no backslash). `a|b` is a pipeline. An empty stage (leading, trailing or `||`), `|` together with a trailing `&`, and any built-in in a stage are refused with a syntax message and status 2, before anything is started.
+1. **Syntax.** An unquoted `|` splits a command line into stages, using the OSE-104 quoting rules unchanged (`'…'` and `"…"`, no backslash). `a|b` is a pipeline. An empty stage (leading, trailing or `||`), **any unquoted `&` other than one at the very end of a line without `|`** (R209-1), and any built-in in a stage are refused with a syntax message and status 2, before anything is started.
 2. **Every external command line is a foreground job** (decision P1, recommended (a)): a simple command is a one-stage job, spawned with fds 0–2 the terminal and waited for, as OSE-203 §3 already said ("a command without `&` is spawn plus wait") and as OSE-210's RUNNING state requires. M1's on-task `ext_run` path is no longer used for commands typed at the prompt.
-3. **Spawn order: right to left.** The last stage first (fd 1 the terminal), each earlier stage with the write end of the pipe its right neighbour reads; at most one pipe is created per spawn. A refused stage closes the handles the shell still holds, so every stage already started sees end of file on its input and ends; stages to the left of the refused one are not started (one documented divergence).
+3. **Spawn order: right to left.** The last stage first (fd 1 the terminal), each earlier stage with the write end of the pipe its right neighbour reads; at most one pipe is created per spawn. A refused stage closes the handles the shell still holds, so every stage already started sees end of file on its input; stages to the left of the refused one are not started (one documented divergence). Because a started stage need not end on EOF, the shell waits for them at most `T_end` (5 s) and then ends **only this job's** stages (`ose_end_set`, R209-2), so a failure of the shell's own start-up never leaves it waiting without bound.
 4. **Waiting: only on the job's own pids.** A new `ose_waitset(pids, n, …)` blocks on the end ECBs of the job's live stages and reaps each **as it ends** (OSE-204 §4's fallback needs this). It never reaps a background child, so `wait $!` keeps working.
 5. **Status:** the last stage's, as POSIX (rule 3); 134 for a stage that ABENDed, 126/127 for one that was not run. The shell prints M1's messages for each stage that ended abnormally or with a nonzero status, and nothing for a clean end.
-6. **Attention** during a foreground job is absorbed by the shell as for `wait` (OSE-203 §3); a stage in a terminal `read` gets `EINTR` (OSE-208 H-T1, observed). There is no forced end in line mode; OSE-210 F1 adds it.
+6. **Attention** during a foreground job is absorbed by the shell as for `wait` (OSE-203 §3); a stage in a terminal `read` gets `EINTR` (OSE-208 H-T1, observed). Apart from the start-up failure case, there is no forced end in line mode: a stage that ignores EOF or `EPIPE` keeps the job waiting, as any command that never ends does today; OSE-210 F1 adds a forced end, which uses the same job-scoped `ose_end_set`.
 7. **One instance per module name** (ADR 0013 decision 4) is **kept**: `cat | cat` is refused before anything starts, with a message naming the rule. The loading change that would lift it is described (§6) and proposed as its own card, not done here.
 8. **Limits:** a job needs one slot per stage and one live pipe per `|`; 8 slots and 4 pipes give **at most 5 stages**. The shell checks the free slots and pipes first and refuses a job that cannot fit, with the numbers.
 9. **`_pipe` and `_fg` stay** as test-build hooks for the OSE-204 and OSE-208 suites.
@@ -42,10 +42,10 @@
 ### Where pipeline parsing sits
 `shell()` keeps its order: `line_classify` first (empty line, `exit`, `_` hook), then `run_line`. Two changes (P-8):
 - `line_classify` returns a new `LINE_PIPE` for any line that holds an **unquoted** `|` and does not start with `_`, **before** the `exit` test. So `exit | cat` is a pipeline with a built-in in it (refused below), not a bad `exit` operand. A `_` hook line is unchanged (hooks keep their own quoting, e.g. `_pipe '…' '…'`).
-- `run_line` handles a trailing `&` as today, but first rejects `&` on a line that also holds an unquoted `|`.
+- **The `&` rule (R209-1)** replaces M1's `strip_amp` test, for every line that is not a `_` hook: the line is scanned once with the quote rule (below); an unquoted `&` is accepted only as the last non-blank character of a line that holds no unquoted `|`, where it makes a background simple command, as today. Every other unquoted `&` is a syntax error, status 2, nothing started. A quoted `&` is a word character.
 
 ### The splitter (pure C, host-tested)
-`sh_stages(char *line, char **stage, int max)` scans with `sh_split`'s quote rule and cuts at each unquoted `|`, in place. It returns the number of stages, or one of: `SH_PIPE_EMPTY` (a stage with no word: leading `|`, trailing `|`, `| |`, or `||`), `SH_PIPE_QUOTE` (an unclosed quote), `SH_PIPE_TOOMANY` (more than `max`). Each stage is then split by `sh_split` as a command's words.
+`sh_stages(char *line, char **stage, int max, int *bg)` scans with `sh_split`'s quote rule. It cuts at each unquoted `|`, in place, and recognises each unquoted `&`. It returns the number of stages, or one of: `SH_PIPE_EMPTY` (a stage with no word: leading `|`, trailing `|`, `| |`, or `||`), `SH_PIPE_QUOTE` (an unclosed quote), `SH_PIPE_TOOMANY` (more than `max`), `SH_PIPE_AMP` (an unquoted `&` anywhere but the end of a one-stage line: leading, in the middle, adjacent to a word inside the line, doubled, or anywhere in a line with `|`), `SH_PIPE_BGPIPE` (a trailing `&` on a line with `|`). A trailing `&` on a one-stage line is removed and sets `*bg`. Each stage is then split by `sh_split` as a command's words. Every line except a `_` hook goes through it, built-in lines included, so `&` means the same everywhere.
 
 | Input | Result | POSIX |
 |---|---|---|
@@ -53,11 +53,16 @@
 | `echo 'x\|y' \| b`, `a "\|" \| b` | quoted `\|` is a word character: 2 stages | same |
 | `\| a`, `a \|`, `a \| \| b` | syntax error, status 2 | `\| a` error; interactive `a \|` asks for more input (PS2); OSE has no continuation line: **divergence** |
 | `a \|\| b` | syntax error: `\|\|` (an AND-OR list) is not supported | `\|\|` is OR: **not provided** (non-goal) |
-| `a \| b &` | refused: "background pipelines are not supported" (card non-goal) | a background pipeline |
-| `a & \| b` | syntax error | same |
+| `a \| b &` | `SH_PIPE_BGPIPE`: "background pipelines are not supported" (card non-goal) | a background pipeline |
+| `a & \| b`, `a \| & b`, `a&\|b` | `SH_PIPE_AMP`: syntax error | same (an `&` before `\|` ends a list; `\| &` is an error) |
+| `a &`, `a&` | background simple command (as today) | same |
+| `& a` | `SH_PIPE_AMP`: syntax error | same |
+| `a & b`, `a&b`, `a && b` | `SH_PIPE_AMP`: syntax error | `a & b`: two commands, `a` in the background; `&&`: AND list. **Not provided** (lists are non-goals) |
+| `echo 'a&b'`, `x "&"`, `a '&' \| b` | quoted `&` is a word character | same |
+| `echo a&b` (a built-in) | `SH_PIPE_AMP`: syntax error; M1 printed `a&b` | `echo a` in the background, then `b`: **divergence** (refused, not run as two commands) |
 | more than 5 stages | refused before any spawn (§5) | no such limit |
 
-The `&` test keeps M1's rule: only a lone `&` at the end of the line (P-8); quoting is not considered there, as today.
+The host tests take every row of this table, plus leading, middle, trailing, adjacent (`a&|b`, `a|&b`) and quoted (`'&'`, `"a&b"`, `'|&'`) ampersands, for one-stage and multi-stage lines. The guest suites type `&` only at the end of a line (`line &`), so their oracles do not change.
 
 ### Built-ins in a pipeline
 POSIX (not quoted, rule 4) runs each stage of a multi-command pipeline in a subshell environment, or, as an extension, in the current one; with a subshell, `cd /x | cat` changes nothing and `exit | cat` exits only the subshell. OSE has no subshell and the shell cannot hold a pipe end itself (OSE-204 "Not settled here": M4). **Proposed:** any stage whose first word is a built-in (`cmd_find`), `wait` or `exit` is refused before anything starts: "omvs: cd: a built-in cannot run in a pipeline", status 2. This is the rule `&` already applies (`omvs.c:627-632`). Divergence: `echo x | b` is refused, where POSIX runs it; an `echo` module would lift it (ADR 0014 utilities).
@@ -106,15 +111,22 @@ At most one pipe exists that no started child holds (the one just made), so the 
 
 ### A refused spawn (generalises OSE-204 §5)
 A stage can still be refused after the checks: `EAGAIN` (its module already running in the background, P-3; storage floor, P-4; table full because a background spawn raced, which cannot happen while the shell runs one job), `EACCES` (OSE-103 steps 1–4, the binding check), `E2BIG`/`EINVAL` (its words), `EPERM` (JSCBAUTH). Then:
-- the shell closes every handle it still holds (`ose_pipcls`): the write end its right neighbour reads, and the pipe it made for this stage, if any. The right neighbour sees end of file at once (OSE-204 §3), ends, closes its own write end, and so on down the line: **every started stage ends on its own** after reading EOF;
+- the shell closes every handle it still holds (`ose_pipcls`): the write end its right neighbour reads, and the pipe it made for this stage, if any. The right neighbour sees end of file at once (OSE-204 §3). A **cooperative** stage then ends, closes its own write end, and the EOF passes down the line;
 - stages to the left of the refused one are **not started**;
-- the shell prints `omvs: x: not started: <reason>` (as `_pipe` does, `omvs.c:684-686`) and goes on to wait for the started stages (§5).
+- the shell prints `omvs: x: not started: <reason>` (as `_pipe` does, `omvs.c:684-686`);
+- **bounded end (R209-2).** EOF does not make a stage end: a registered program may ignore its input, keep running after EOF, or loop after `EPIPE`. A failure in the shell's own start-up must not leave the shell waiting for ever. So, after a refused spawn, the shell polls the started stages with `ose_waitset(…, PR_WNOHANG)` and `usleep` (a plain STIMER WAIT with no exit, as OSE-210 §3 uses) for at most **`T_end` = 5 s**, reaping each that ends. If any is still running then, it prints `omvs: ending the started commands of this pipeline (pids …)` and ends them with **`ose_end_set`** (below), then reaps them (S13E, OSE-203 §4). The job's status is then 126 or 127 for the refusal (the started stages did not finish their work), whatever the last stage would have returned.
+
+**`ose_end_set(const int *pids, int n)`** (new, `src/process/prspawn.c`): the job-scoped form of `ose_end_all` (`prspawn.c:669-712`). It ends **only the listed live children**; background children are neither ended nor reaped.
+- **Pipes first:** before its first DETACH it sets `FORCED` on every shell pipe an end of which was given to a listed child (a new `spt_force_set`, the subset form of `spt_force`). It first checks that **no end of those pipes is held by a child outside the list**; if one is, it ends nothing and returns −1 `EBUSY` (the shell then keeps waiting, and says so). By construction (§4 spawn order) a job's pipes connect only that job's stages, so the check cannot fail unless the table is corrupt.
+- **Why this keeps OSE-204's force rule:** `FORCED` exists so that nobody POSTs the ECB of a task DETACHed in WAIT (H-P1, S202 observed). `ose_end_all` relies on ending **every** child; `ose_end_set` relies on ending **every holder of the forced pipes**, which the check proves. After it, no live task holds an end of a forced pipe, so no waiter of those pipes remains and no POST is needed. The protocol (flags, CS, wake) is unchanged; only the set of pipes forced is narrower. Raised for the reviewer under the card's escalation trigger "OSE-204's protocol"; this design does not consider it a protocol change.
+- Then, for each listed RUNNING child, DETACH and the same bookkeeping as `ose_end_all` (`forced`, `detach_rc`, `spt_detached`, S13E recorded); a DETACH that does not return 0 ends the shell fatally as today (R203-13).
+- Cost: the forced-end residue, up to 436 KiB of the largest block per stage ended (budget §2). It is paid only after a start-up failure **and** a stage that ignored EOF for `T_end`.
 
 **Divergence:** POSIX would start the stages left of a refused one; their writes would fail (`EPIPE`, with `SIGPIPE` ending them). OSE has no `SIGPIPE`, so they would run to their end with failing writes; not starting them is observably close and costs nothing.
 
 ### Status of a job with a refused stage
 - The **last** stage refused (it is spawned first): nothing is running; status 127 if `ENOENT`, else 126.
-- An earlier stage refused: the last stage ran; the status is its status (POSIX: the last command's).
+- An earlier stage refused: if every started stage ended within `T_end`, the status is the last stage's (POSIX: the last command's); if the shell had to end them, 126/127 for the refusal.
 
 ## 5. Waiting for a job
 
@@ -140,7 +152,8 @@ For a one-stage job this prints exactly what M1 prints today for the same ends, 
 - The shell is in `ose_waitset` (a WAIT on ECBs), not in TGET: attention is absorbed as for `wait` (OSE-203 §3, R203-4; P-10).
 - A stage in a terminal `read(0)` (only the first stage has one) gets −1 `EINTR` (OSE-208 H-T1, observed). A stage writing to the terminal may see one write fail with `EIO` (OSE-208 finding 4, H-T3 false, observed). Stages that only use pipes see nothing.
 - After the job, the first prompt TGET's RC 8 is taken as that attention (`g_after_wait`).
-- **No forced end in line mode.** A job whose stages never end keeps the shell waiting until LOGOFF, exactly as `wait` and an M1 foreground command do today (OSE-203 §3). OSE-210 F1 (accepted 2026-12-13) adds the per-process interrupt flag and the second-interrupt forced end; it acts on the job record defined here.
+- **No forced end in line mode, except after a start-up failure (§4).** Once every stage has started, a job whose stages never end keeps the shell waiting until LOGOFF, exactly as `wait` and an M1 foreground command do today (OSE-203 §3). This includes **the peers of a stage that ended**, normally or by an ABEND: the reader of an ended writer sees EOF and the writer to an ended reader gets `EPIPE` (OSE-204 §4), but neither is made to end; without `SIGPIPE` (non-goal) a writer that ignores `EPIPE` runs on. Stated as a limit in `docs/compatibility.md`.
+- **OSE-210 F1** (accepted 2026-12-13) adds the per-process interrupt flag and the second-interrupt forced end; its forced end should use **`ose_end_set` over the job's pids**, not the `exit`-twice path (`ose_end_all`), which would also end background children. Recorded for OSE-210 phase 2.
 - **Interrupt scope for OSE-210 (P-13, its "Not settled here"):** this design forms a job exactly as OSE-210 §6–§7 assume: all stages share the job's generation; stages with a `TTY` fd are the first (fd 0, fd 2), the last (fd 1, fd 2) and every middle stage (fd 2). So **every stage has a `TTY` fd (fd 2)** and gets OSE-210's interrupt; "none to all-pipe stages" does not arise, because no stage is all-pipe. Recorded for OSE-210 phase 2; no wider interrupt is asked for.
 
 ### `exit` and `wait` with a job running
@@ -196,12 +209,25 @@ POSIX and z/OS run every command as a process; (a) aligns with that and with OSE
 
 ## 10. Authorization (unchanged rule)
 
-No SVC 244 window while any child exists (ADR 0013 decision 2): a job's stages are children, so file built-ins are refused while a job runs, which cannot be typed during it anyway (§5), and the job is fully reaped before the prompt. Every spawn is preceded by `auth_end()` and every reap by the JSCBAUTH check. No authorized code; no escalation trigger of the card applies: the design changes neither ADR 0013's binding or one-instance rule, nor OSE-204's protocol, nor the authorization rule, and no stage can run while the shell holds JSCBAUTH.
+No SVC 244 window while any child exists (ADR 0013 decision 2): a job's stages are children, so file built-ins are refused while a job runs, which cannot be typed during it anyway (§5), and the job is fully reaped before the prompt. Every spawn is preceded by `auth_end()` and every reap by the JSCBAUTH check. No authorized code. Escalation triggers: the design changes neither ADR 0013's binding or one-instance rule nor the authorization rule, and no stage can run while the shell holds JSCBAUTH. `ose_end_set` forces a subset of pipes (§4); this design argues it keeps OSE-204's protocol unchanged and raises it for the reviewer.
 
 ## 11. Reuse check (ADR 0012)
 
-- **R0 (used):** `sh_split` (OSE-104) for quoting, `_pipe` (OSE-204) for the spawn and cleanup order, `ose_waitpid` for the wait (generalised to `ose_waitset`), M1's messages.
-- **Public parsers considered by name, not evaluated in code:** `mrsh` (ADR 0014 decision 7 keeps it as a later frontend experiment, not a candidate here); the parsers of `dash`, BusyBox `ash` and pdksh/OpenBSD `ksh`. **Decisive reason:** what this card needs is a split at unquoted `|` under OSE-104's existing quote rules, about 40 lines on top of `sh_split`; a full POSIX parser brings grammar (AND-OR lists, `;`, redirections, expansions, subshells) that OSE cannot execute yet, and its quoting would differ from OSE-104's, so typed lines would change meaning between `&` lines, built-ins and pipelines. Revisit with `mrsh` when M4 needs the grammar.
+**Level: full evaluation** (ADR 0012 decision 1: a parser beyond a trivial helper, user-facing syntax). Candidate order R0 first (decision 2).
+
+- **R0 (selected):** `sh_split` (OSE-104, `omvsargs.c`, 46 lines) for quoting; `_pipe` (OSE-204) for spawn and cleanup order; `ose_waitpid` and `ose_end_all` for the wait and the end (generalised to `ose_waitset`, `ose_end_set`); M1's messages. The new parsing is `sh_stages` (§2), a scan of one line for unquoted `|` and `&` under the existing quote rule: R4 on top of R0, estimated under 80 lines plus its host tests' table.
+- **R1:** no MVS-ecosystem shell parser among the pins (`dependencies.lock.json`: libc370, ufsd, maclib370, MVP packages, brexx370); the register's earlier searches (OSE-018, OSE-105, OSE-203) found none. BREXX is a REXX interpreter, not a shell grammar.
+- **R2/R3 public shells**, each read from a shallow clone of its primary repository on 2026-12-13 (clones kept outside the repository; only text was read, nothing built or run). Licence text was read at the pinned commit.
+
+| Candidate | Source, pin | Licence evidence (at the pin) | Parser separability | Fit (ADR 0012 decision 4) | Decision |
+|---|---|---|---|---|---|
+| mrsh | https://github.com/emersion/mrsh, `4c81598721bc5eeb28f9faa818b3102d0471b7f6` (2024-03-10) | `LICENSE`: "MIT License / Copyright (c) 2018 emersion" | **Separable**: `parser/` (`parser.c` 370, `program.c` 1364, `word.c` 917, `arithm.c` 534 lines) builds an AST (`ast.c` 1292) and includes only `ast.h`, `parser.h`, `<mrsh/buffer.h>`, `<mrsh/arithm.h>` and the C library; `fork()` appears only in `shell/` and `builtin/` (`shell/task/pipeline.c:62`, `simple_command.c:55`, `redir.c:71`). | **Names:** 103 external `mrsh_` functions in the parser, AST and buffer code; truncated to 8 characters they collide in groups of up to 20 (`MRSH_WOR` 20, `MRSH_COM` 16, `MRSH_PAR` 13), so every one needs renaming (an R3 patch over about 4 500 lines). **Dialect:** `c_std=c99` (`meson.build:8`), `-std=c99 -pedantic` (`configure:198`); cc370's coverage of its C99 use is untested. **Semantics:** a full POSIX grammar (AND-OR lists, `;`, redirections, here-documents, `$` expansion, backslash quoting: `word.c:96, 485`), most of which OSE cannot execute; its quoting differs from OSE-104's (no backslash there), so typed lines would change meaning. README: "This project is a work in progress". Storage: a heap AST per line (24-bit; not measured). | **Rejected for this card at desk review**: the needed capability (split at unquoted `\|` and `&` under OSE-104 quoting) is a small fraction of it, and the rename patch alone is many times the R4 code. **First candidate** when M4 needs the grammar (ADR 0014 decision 7 already names it). |
+| dash | https://git.kernel.org/pub/scm/utils/dash/dash.git, `0a896bfccbefdd5e79ae8ef6061f7e17e20c03f4` (2026-11-11) | `COPYING`: BSD-style (the Regents of the University of California; Christos Zoulas; Herbert Xu), plus a GPL-2-or-later notice for `mksignames.c` ("This file is not directly linked with dash. However, its output is.") | **Not separable**: `src/parser.c` (1816 lines) includes 20 shell headers, among them `exec.h` (`find_builtin`), `jobs.h`, `var.h`, `expand.h`, `input.h`, `alias.h`, `myhistedit.h` (`parser.c:45-72`); its node types are generated by `mknodes.c` from `nodetypes`. | A full shell with fork and job control (ADR 0009); generated sources; GPL-covered generator output to resolve (ADR 0012 decision 6). | **Rejected at desk review**: the parser is bound to the shell's runtime (as the register already found for its lexer, OSE-018, OSE-105). |
+| BusyBox `ash` | https://git.busybox.net/busybox, `cbd1f58e998261938eea291f8eb8bcc1353c0821` (2026-12-13) | `LICENSE`: "BusyBox is distributed under version 2 of the General Public License"; `shell/ash.c` header: "Licensed under GPLv2 or later" | **Not separable**: one file, `shell/ash.c`, 15 370 lines, parser and executor together; `//config: depends on !NOMMU` (fork required). | Copyleft (a human decision, ADR 0012 decisions 6 and 7(d)); needs fork. | **Rejected at desk review.** |
+| OpenBSD `ksh` (pdksh) | https://github.com/openbsd/src (mirror), `bin/ksh` at `8ce620f9e359f8702902e57890743ae87de338a4` (2026-12-13) | `bin/ksh/LEGAL`: "The vast majority of the code that makes pdksh is in the public domain"; the exceptions it lists are "[REMOVED]"; `syn.c` has no licence header. | **Not separable**: `syn.c` (903 lines) includes `sh.h` and `c_test.h` and uses the shell's globals (`source`, `yylval`, `genv`, `herep`); lexer `lex.c` 1694 and `tree.c` 687 lines; `jobs.c` and `exec.c` alongside. | ksh grammar beyond POSIX; shell globals; fork-based executor. | **Rejected at desk review.** |
+
+- **Register:** `docs/research/reuse-candidates.md` gains a section "Shell pipeline syntax (OSE-209)" with these rows (ADR 0012 decision 7(e)).
+- **Reconsider when** M4 plans the full shell grammar (lists, redirections, expansions): start with mrsh's `parser/`, measuring the rename patch, cc370's C99 coverage and the AST's storage.
 
 ## 12. Phase 2 (only after review and the human's approval)
 
@@ -210,18 +236,20 @@ No SVC 244 window while any child exists (ADR 0013 decision 2): a job's stages a
 | `src/omvs/omvsargs.c`, `omvs.h` | `sh_stages` and its codes (§2); pure C. |
 | `src/omvs/omvsline.c` | `LINE_PIPE` before the `exit` test (§2). |
 | `src/omvs/omvs.c` | `run_job`: checks (§4), right-to-left spawn, refused-spawn cleanup, wait loop and messages (§5); P1 (a): simple commands through `run_job`; `&` with `\|` refused. `_pipe` and `_fg` unchanged. |
-| `src/process/prspawn.c`, `process.h` | `ose_waitset` (§5). |
+| `src/process/prspawn.c`, `process.h` | `ose_waitset` (§5); `ose_end_set` (§4). |
+| `src/ipc/osepipe.c`, `osepipe.h` | `spt_force_set`: `FORCED` on the pipes given to a set of slots, after checking that no end is held outside the set (§4). |
 | `tests/guest/ipc/pipet.c`, `build.sh`, `omvsreg.c` (test registry) | a filter mode `pipew c` (copy fd 0 → fd 1, SHA of what passed) linked under three more names, so a 5-stage job has 5 distinct modules (§6). |
-| `tests/host/` | splitter table (§2) including quoted `\|`, empty stages, `\|\|`, `\|` with `&`, 5 and 6 stages; the check order (§4) with a fake process status; `ose_waitset` over a fake table (never reaps an unlisted pid). |
+| `tests/host/` | splitter table (§2): quoted `\|`, empty stages, `\|\|`, every `&` row (leading, middle, trailing, adjacent, doubled, quoted; with and without `\|`), 5 and 6 stages; the check order (§4) with a fake process status; `ose_waitset` over a fake table (never reaps an unlisted pid); `spt_force_set` forces only the set's pipes and refuses when an end is held outside the set. |
 | `tests/guest/pipe/` (new) | the guest suite below. |
 | `docs/compatibility.md` | pipelines, the divergences (§2 continuation line, `\|\|`, built-ins in a pipeline; §4 `nosuch \| cat` status, unstarted left stages; §6 one instance). |
 
 **Guest tests** (under a lease, disposable volume; acceptance 3):
 - **F-2:** `pipew w n=65536 | piper r`: SHA equal at both ends; status 0.
 - **F-5 (H-F1):** `pipew w | pipec1 c | pipec2 c | pipec3 c | piper r`: every SHA equal; status 0; `_pstatus` 0 pipes, 0 children after.
-- **F-R:** a refused stage in each position (a module already running in the background; a word with a double quote): the started stages end with EOF, the left ones are not started, no live pipe after; the job status as §4.
+- **F-R:** a refused stage in each position (a module already running in the background; a word with a double quote): cooperative started stages end with EOF within `T_end`, the left ones are not started, no live pipe after; the job status as §4.
+- **F-E (R209-2):** a refused left stage while the started right stage **does not read its pipe** (`piper r sleep=600`): after `T_end` the shell ends only that stage (`ose_end_set`), reaps it, prints the message and returns to the prompt with 126/127; a background child running at the same time is neither ended nor reaped (`_pstatus`, then `wait $!`); no live pipe after; residue reported.
 - **F-P:** `cat | cat`-style duplicate refused before any spawn; a 6-stage line refused before any spawn; a pipeline with a built-in refused; `a | b &` refused.
-- **F-A:** an ABENDing stage (first, middle, last): its message, the others end (EOF or `EPIPE`), status 134 only when it is the last.
+- **F-A:** an ABENDing stage (first, middle, last) with cooperative peers: its message, the peers end (EOF or `EPIPE`), status 134 only when it is the last. A peer that ignores EOF or `EPIPE` after an ABEND is the documented limit (§5); it is not a guest case, since it would hold the shell until LOGOFF.
 - **F-I:** attention during a job whose first stage reads the terminal: that stage's `read` `EINTR`, the shell's next prompt works; attention during a pipe-only job: absorbed.
 - **F-B:** a background child running during a foreground job and ending during it: not reported by the job; `wait $!` then reaps it with its status.
 - **F-S (P1 a):** a simple command is a one-stage job: `ttyt echo` reads and writes the terminal through libose (no `_fg`); M1 behaviour checks (refused preload, `_swap`, never authorized) through the spawn path.
@@ -235,5 +263,6 @@ No SVC 244 window while any child exists (ADR 0013 decision 2): a job's stages a
 ## Not settled here
 
 - H-F1 (5 concurrent children under the floor) and H-F2 (latency): phase 2 measures.
+- `T_end` (5 s) is a proposed value: long enough for a cooperative stage to see EOF and end, short enough not to hold the prompt; phase 2 reports the time the cooperative F-R stages took.
 - H-L1 (DELETE with two copies of one name): only for the separate loading card (§6).
 - The POSIX rules above are not quoted (the fetch of 2026-12-13 returned a summary for §2.9.2 and §2.12); phase 2's `docs/compatibility.md` entry quotes the published text.
