@@ -42,6 +42,8 @@ static const REGENT registry[] = {
     {"/bin/procu", "PROCU"},        /* OSE-203: the same, a second module name */
     {"/bin/pipew", "PIPEW"},        /* OSE-204: pipe writer, self and own tests */
     {"/bin/piper", "PIPER"},        /* OSE-204: pipe reader */
+    {"/bin/ttyt", "TTYT"},          /* OSE-208: terminal descriptor tests */
+    {"/bin/ttyr", "TTYR"},          /* OSE-208: the same, a second name */
 #endif
     {0, 0}
 };

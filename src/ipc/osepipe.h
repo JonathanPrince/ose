@@ -99,24 +99,38 @@ int      osp_finish(OSE_PIPE *p, int end, const OSP_OPS *o);
 /* The end's DONE bit is set. */
 int      osp_done(OSE_PIPE *p, int end, const OSP_OPS *o);
 
-/* ---- the descriptor map, word 3 of a child's parameter list (§5) */
+/* ---- the descriptor map, word 3 of a child's parameter list (§5).
+** OSE-208 (design docs/research/2026-12-12-libose-terminal-descriptors-
+** design.md §5, D2 (a)): the kind OSE_FDK_NULL (fd 0 of a background
+** child: reads end of file) exists only under the eye OSEFDM02, which the
+** shell writes only when an entry is NULL; every other map stays OSEFDM01,
+** byte for byte as in OSE-204. The entry layout is the same under both. */
 #define OSE_FDM_EYE    "OSEFDM01"
+#define OSE_FDM_EYE2   "OSEFDM02"
 #define OSE_FDM_COUNT  3
-enum { OSE_FDK_TERM = 0, OSE_FDK_PIPER = 1, OSE_FDK_PIPEW = 2 };
+enum { OSE_FDK_TERM = 0, OSE_FDK_PIPER = 1, OSE_FDK_PIPEW = 2, OSE_FDK_NULL = 3 };
 typedef struct {
     unsigned  kind;                     /* OSE_FDK_*                            */
-    OSE_PIPE *pipe;                     /* 0 for OSE_FDK_TERM                   */
+    OSE_PIPE *pipe;                     /* 0 for OSE_FDK_TERM and OSE_FDK_NULL  */
 } OSE_FDMENT;
 typedef struct {
-    char       eye[8];                  /* "OSEFDM01"                           */
+    char       eye[8];                  /* "OSEFDM01", or "OSEFDM02" with NULL  */
     unsigned   count;                   /* OSE_FDM_COUNT                        */
     OSE_FDMENT ent[OSE_FDM_COUNT];
 } OSE_FDMAP;
-void osp_mapinit(OSE_FDMAP *m);                 /* every fd TERM              */
+void osp_mapinit(OSE_FDMAP *m);                 /* every fd TERM, OSEFDM01    */
+/* fd 0 reads end of file: kind OSE_FDK_NULL, pipe 0, eye OSEFDM02. */
+void osp_mapnull(OSE_FDMAP *m);
 /* The kind of fd (0-2) in map: OSE_FDK_*, and *pipe for a pipe end; -1 if
 ** map is 0, its eye or count is wrong, fd is out of range, the kind is
-** unknown, or the pipe object fails osp_check. */
+** unknown (OSE_FDK_NULL under OSEFDM01 included), a NULL entry has a
+** nonzero pipe, or the pipe object fails osp_check. A NULL entry is never
+** given to osp_check. */
 int  osp_mapget(const void *map, int fd, OSE_PIPE **pipe);
+/* The cleanup's filter (prspawn.c do_pclose, R208-3): 1 and *pipe, *end
+** (OSP_READ or OSP_WRITE) if entry fd of a map the shell built is a pipe
+** end; 0 for TERM, NULL and any other value. Reads the entry only. */
+int  osp_mapend(const OSE_FDMAP *m, int fd, OSE_PIPE **pipe, int *end);
 
 /* ---- the shell's pipe table (§4, §5). A handle names one end of one
 ** shell pipe: OSP_HANDLE(i, end). Each end is held by the shell (from

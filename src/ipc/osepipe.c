@@ -220,20 +220,36 @@ void osp_mapinit(OSE_FDMAP *m)
     m->count = OSE_FDM_COUNT;
 }
 
+void osp_mapnull(OSE_FDMAP *m)
+{
+    memcpy(m->eye, OSE_FDM_EYE2, 8);
+    m->ent[0].kind = OSE_FDK_NULL;
+    m->ent[0].pipe = 0;
+}
+
 int osp_mapget(const void *map, int fd, OSE_PIPE **pipe)
 {
     const OSE_FDMAP *m = (const OSE_FDMAP *)map;
     unsigned kind;
+    int v2;
 
     if (pipe)
         *pipe = 0;
-    if (!m || memcmp(m->eye, OSE_FDM_EYE, 8) != 0 || m->count != OSE_FDM_COUNT)
+    if (!m || m->count != OSE_FDM_COUNT)
+        return -1;
+    if (memcmp(m->eye, OSE_FDM_EYE, 8) == 0)
+        v2 = 0;
+    else if (memcmp(m->eye, OSE_FDM_EYE2, 8) == 0)
+        v2 = 1;
+    else
         return -1;
     if (fd < 0 || fd >= OSE_FDM_COUNT)
         return -1;
     kind = m->ent[fd].kind;
     if (kind == OSE_FDK_TERM)
         return OSE_FDK_TERM;
+    if (kind == OSE_FDK_NULL)           /* OSEFDM02 only, never osp_check */
+        return v2 && m->ent[fd].pipe == 0 ? OSE_FDK_NULL : -1;
     if (kind != OSE_FDK_PIPER && kind != OSE_FDK_PIPEW)
         return -1;
     if (!osp_check(m->ent[fd].pipe))
@@ -241,6 +257,17 @@ int osp_mapget(const void *map, int fd, OSE_PIPE **pipe)
     if (pipe)
         *pipe = m->ent[fd].pipe;
     return (int)kind;
+}
+
+int osp_mapend(const OSE_FDMAP *m, int fd, OSE_PIPE **pipe, int *end)
+{
+    unsigned kind = m->ent[fd].kind;
+
+    if (kind != OSE_FDK_PIPER && kind != OSE_FDK_PIPEW)
+        return 0;                       /* TERM, NULL, anything else: skip */
+    *pipe = m->ent[fd].pipe;
+    *end = kind == OSE_FDK_PIPEW ? OSP_WRITE : OSP_READ;
+    return 1;
 }
 
 /* ---- the shell's pipe table */

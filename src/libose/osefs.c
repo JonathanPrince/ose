@@ -38,11 +38,19 @@
 ** - stat: st_uid/st_gid 0 (UFSD keeps names), st_dev 0, one time for all
 **   three; mode as UFSD reports it (files 0644, directories 0755).
 ** - descriptors 0-2 are not UFS files: every call on them gives EBADF,
-**   unless the program was started with pipe ends for them (OSE-204).
+**   unless the program was started with pipe ends for them (OSE-204) or
+**   with the terminal (OSE-208, below).
 ** Pipes (OSE-204, osepfd.c, src/ipc/osepipe.c): read, write, close, isatty,
 ** lseek and fstat on a pipe end, and pipe(), never open a UFSD session, so
 ** an unauthorized program can use them. lseek gives ESPIPE, isatty 0 with
 ** ENOTTY, fstat S_IFIFO and the bytes in the pipe.
+** Terminal (OSE-208, osetfd.c; design docs/research/2026-12-12-libose-
+** terminal-descriptors-design.md): a descriptor 0-2 whose entry in a valid
+** descriptor map is TERM reads TGET lines (fd 0) or writes TPUT lines
+** (fds 1-2); isatty 1, fstat S_IFCHR, lseek ESPIPE. Only the shell builds
+** a map; with none (batch, a direct CALL) 0-2 stay EBADF. A NULL fd 0 (a
+** background child, osepfd.c) reads 0 at once; isatty 0 with ENOTTY,
+** fstat S_IFCHR (as /dev/null). The pipe layer is asked first.
 ** Not thread-safe: one task uses the layer at a time.
 */
 #include <errno.h>
@@ -60,6 +68,7 @@
 #include "libufs.h"
 #include "osemap.h"
 #include "osepfd.h"
+#include "osetfd.h"
 
 typedef struct {
     UFSFILE *fp;                    /* NULL: slot free */
@@ -111,6 +120,7 @@ static void pipe_release(void *p)
 }
 
 static OPFD_ENV g_penv;
+static OTFD_ENV g_tenv;
 
 /* Install the MVS hooks once; then fd's pipe kind (osepfd.h), 0 if none. */
 static int pipe_kind(int fd)
@@ -122,8 +132,19 @@ static int pipe_kind(int fd)
         g_penv.release = pipe_release;
         g_penv.ops = osp_mvsops();
         opfd_env(&g_penv);
+        g_tenv.reg = atexit;            /* OSE-208: the terminal layer */
+        g_tenv.map = pipe_map;
+        otfd_mvsops(&g_tenv);
+        otfd_env(&g_tenv);
     }
     return opfd_kind(fd);
+}
+
+/* OSE-208: 1 if fd is a terminal descriptor (asked after pipe_kind). */
+static int term_fd(int fd)
+{
+    pipe_kind(-1);                      /* hooks only */
+    return otfd_is(fd);
 }
 
 /* 1 if fd is a UFS file of this layer (pipe() must not take it). */
@@ -326,6 +347,10 @@ int close(int fd)
         int e = opfd_close(fd);
         return e ? fail(e) : 0;
     }
+    if (term_fd(fd)) {
+        int e = otfd_close(fd);
+        return e ? fail(e) : 0;
+    }
     o = ofile(fd);
     if (!o)
         return fail(EBADF);
@@ -342,6 +367,8 @@ ssize_t read(int fd, void *buf, size_t n)
 
     if (pipe_kind(fd))
         return pipe_rc(opfd_read(fd, buf, n));
+    if (term_fd(fd))
+        return pipe_rc(otfd_read(fd, buf, n));
     o = ofile(fd);
     if (!o || o->write)
         return fail(EBADF);
@@ -372,12 +399,14 @@ int fsync(int fd)
     return 0;
 }
 
-/* A UFS file is never a terminal. 0-2 are not the layer's: EBADF, as for
-** every other call on them. */
+/* A UFS file, a pipe end and a NULL fd 0 are never a terminal; a TERM
+** descriptor is (OSE-208). Other 0-2: EBADF, as for every call on them. */
 int isatty(int fd)
 {
     if (pipe_kind(fd))
         errno = ENOTTY;
+    else if (term_fd(fd))
+        return 1;
     else if (!ofile(fd))
         errno = EBADF;
     else
@@ -397,6 +426,8 @@ ssize_t write(int fd, const void *buf, size_t n)
 
     if (pipe_kind(fd))
         return pipe_rc(opfd_write(fd, buf, n));
+    if (term_fd(fd))
+        return pipe_rc(otfd_write(fd, buf, n));
     o = ofile(fd);
     if (!o || !o->write)
         return fail(EBADF);
@@ -435,7 +466,7 @@ off_t lseek(int fd, off_t offset, int whence)
     long size = 0, target;
     int e;
 
-    if (pipe_kind(fd))
+    if (pipe_kind(fd) || term_fd(fd))
         return fail(ESPIPE);
     o = ofile(fd);
     if (!o)
@@ -515,9 +546,18 @@ int fstat(int fd, struct stat *st)
         if (!st)
             return fail(EINVAL);
         memset(st, 0, sizeof *st);
-        st->st_mode = S_IFIFO | 0600;
+        /* OSE-208: a NULL fd 0 is a character device, as /dev/null */
+        st->st_mode = (pipe_kind(fd) == OSE_FDK_NULL ? S_IFCHR : S_IFIFO) | 0600;
         st->st_nlink = 1;
         st->st_size = (off_t)opfd_size(fd);
+        return 0;
+    }
+    if (term_fd(fd)) {                  /* OSE-208 */
+        if (!st)
+            return fail(EINVAL);
+        memset(st, 0, sizeof *st);
+        st->st_mode = S_IFCHR | 0600;
+        st->st_nlink = 1;
         return 0;
     }
     o = ofile(fd);

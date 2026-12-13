@@ -184,10 +184,14 @@ typedef struct {
     int      reap_post_abends;          /* reap wakes whose POST ABENDed (caught; R204-10) */
 } PR_PSTAT;
 /* fds: 0 for the terminal, or (OSE-204) fds[0] a read-end handle and fds[1]
-** a write-end handle of ose_pipnew; fds[2] must be 2. A successful spawn
-** consumes the handles it was given; a refused one leaves them with the
-** shell. 0 or an errno value (ENOTSUP: another descriptor; EBADF: a
-** handle the shell no longer holds). */
+** a write-end handle of ose_pipnew; fds[2] must be 2. OSE-208: fds[0] may
+** be OSE_SPAWN_NULL, an fd 0 that reads end of file (a background child,
+** design D2 (a)); in fds[1] it gives ENOTSUP. A successful spawn consumes
+** the handles it was given; a refused one leaves them with the shell. 0
+** or an errno value (ENOTSUP: another descriptor; EBADF: a handle the
+** shell no longer holds). Every child gets the descriptor map as word 3
+** (OSE-208: a TERM entry is the terminal the shell is using). */
+#define OSE_SPAWN_NULL (-2)
 int  ose_spawn(int *pid, const char *path, char *const argv[], char *const envp[],
                const char *cwd, const int fds[3]);
 /* OSE-204 shell pipes (src/ipc/osepipe.h): a new pipe's two handles; 0,

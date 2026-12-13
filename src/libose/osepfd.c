@@ -12,7 +12,7 @@
 #include "osepfd.h"
 
 typedef struct {
-    int       kind;                     /* 0, OSE_FDK_PIPER, OSE_FDK_PIPEW */
+    int       kind;                     /* 0, OSE_FDK_PIPER, _PIPEW, _NULL */
     int       own;                      /* an end of this program's pipe() */
     OSE_PIPE *p;
 } PFD;
@@ -67,9 +67,11 @@ static void take(void)
         k[fd] = osp_mapget(map, fd, &p[fd]);
         if (k[fd] == OSE_FDK_PIPER || k[fd] == OSE_FDK_PIPEW)
             any = 1;
+        else if (k[fd] == OSE_FDK_NULL && !g_fd[fd].kind)
+            g_fd[fd].kind = OSE_FDK_NULL;   /* no object, no terminator */
     }
     if (!any) {
-        g_taken = 1;                    /* no map, or terminal only */
+        g_taken = 1;                    /* no map, terminal or NULL only */
         return;
     }
     if (registered() != 0)
@@ -103,6 +105,8 @@ long opfd_read(int fd, void *buf, unsigned long n)
 {
     PFD *e = pfd(fd);
 
+    if (e && e->kind == OSE_FDK_NULL)
+        return 0;                       /* end of file at once */
     if (!e || e->kind != OSE_FDK_PIPER)
         return -EBADF;
     return osp_read(e->p, buf, n, g_env->ops);
@@ -125,6 +129,10 @@ int opfd_close(int fd)
 
     if (!e)
         return EBADF;
+    if (e->kind == OSE_FDK_NULL) {
+        memset(e, 0, sizeof *e);        /* nothing shared to close */
+        return 0;
+    }
     p = e->p;
     own = e->own;
     end = e->kind == OSE_FDK_PIPEW ? OSP_WRITE : OSP_READ;
@@ -178,7 +186,7 @@ unsigned opfd_size(int fd)
 {
     PFD *e = pfd(fd);
 
-    return e ? osp_avail(e->p, g_env->ops) : 0;
+    return e && e->p ? osp_avail(e->p, g_env->ops) : 0;
 }
 
 void opfd_term(void)
