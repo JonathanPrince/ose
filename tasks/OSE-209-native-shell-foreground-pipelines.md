@@ -1,15 +1,15 @@
 # OSE-209 — Production foreground pipelines in the native shell
-Status: READY (OSE-208 merged 2026-12-13 as `9380717`; released by the human 2026-12-12; proposed 2026-12-11 by OSE-205 under ADR 0014 item 8)
+Status: CLAIMED (phase 1 design, 2026-12-13; OSE-208 merged as `9380717`; the human chose OSE-209 before OSE-210 phase 2)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-208 (terminal descriptors); OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
-Owner:
+Owner: coordinator
 Risk: medium (shell syntax and process lifecycle; no authorized code expected)
 Model tier: high
 Reviewer tier: high (independent)
 Budget: local-only
 Branch: task/OSE-209-native-shell-foreground-pipelines
 Guest resources: lease required (see tasks/README.md)
-Baseline commit:
+Baseline commit: 67233f5
 
 ## Goal and non-goals
 Goal: `a | b` (and longer foreground pipelines within the limits) in the production OMVS shell, replacing the test-build `_pipe` built-in as the way users connect programs. ADR 0014 decision 1 moves this before M4, as to timing only; OSE-204's pipe protocol, limits and safety decisions are unchanged. Two phases, each reviewed:
