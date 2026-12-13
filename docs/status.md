@@ -98,7 +98,7 @@ Gate review by OSE-205 (2026-12-11): `docs/research/2026-12-11-m2-comparison-and
 | OSE-206 | M2 experiment EXP-008: task key isolation in one address space | MERGED (2026-12-07 as `ab462ad`; review r2 `cdf73b9`; Phase A: P8-1 not met, Phase B not run, PM-A stays single-user; note `docs/research/2026-12-07-exp008-task-key-isolation.md`) | high, high review | coordinator |
 | OSE-207 | Functionality-led utilities proposal (ADR 0014) | MERGED (2026-12-11 as `8284359`; ADR 0014 Accepted by the human, no separate independent review) | high and human | coordinator |
 | OSE-208 | libose terminal descriptors: fds 0–1 to TGET/TPUT when not pipes (ADR 0014 enabling card 1) | MERGED (2026-12-13 as `9380717`; phase 1 VERIFIED r4 `2806f3b`, phase 2 VERIFIED r7 `6cc03cd`; guest run `20261213T115719Z-20462` 23/23; H-T3 false, finding 4) | high, high review | coordinator |
-| OSE-209 | Production foreground pipelines in the native shell (ADR 0014 enabling card 2; after OSE-208) | IMPLEMENTED phase 1 (2026-12-13: design note `docs/research/2026-12-13-foreground-pipelines-design.md`; decision P1 (a) by the human; awaiting independent high review; OSE-210 phase 2 waits for OSE-209) | high, high review | coordinator |
+| OSE-209 | Production foreground pipelines in the native shell (ADR 0014 enabling card 2; after OSE-208) | REVIEW phase 1 (2026-12-13: changes requested r2; P1 (a) accepted by the human; R209-1..3 remain open; phase 2 closed) | high, high review | coordinator |
 | OSE-210 | OMVS-style full-screen terminal: output area, input line at the bottom, PF keys (z/OS OMVS alignment; the terminal part of M4, early) | BACKLOG (proposed 2026-12-12 at the human's request; phase 1 after OSE-208 phase 1 review, phase 2 after OSE-208 and OSE-209 merge; the human releases it) | high, high review | — |
 
 ## Decisions needed from the human
@@ -1281,3 +1281,7 @@ Focused high review of `2ef0835..a05043a` on `review/OSE-208-r6`: **changes requ
 ## OSE-208 phase 2 review r7 — 2026-12-13
 
 Focused high review of `967dd4f..0e608d7` on `review/OSE-208-r7`: **VERIFIED; R208-10..12 closed.** The test seam and report preserve every TPUT byte and equal-sum/per-byte mutations fail; H-T2 requires the exact 255+46 bytes, no errors, RC12 and normal exit with negative regressions; the out-of-scope toolchain edit is reverted to the baseline and the remaining wording is limited to the observed escape. Host 449 OK/16 skipped; repository, range and password checks pass. Saved guest run `20261213T115719Z-20462` is 23/23, clean, with matching byte evidence. No new guest run, lease, authorized execution, mutation, merge or push.
+
+## OSE-209 phase 1 review r2 — 2026-12-13
+
+Independent high review of `67233f5..d85407e` on `review/OSE-209-r2`: **changes requested; phase 2 remains closed.** The human's P1(a) decision is consistent with the design, but the reviewed tree does not resolve R209-1/P2 (internal unquoted `&` is not rejected by the specified parser), R209-2/P2 (a partial-start failure can wait forever on a non-cooperative started stage), or R209-3/P2 (the ADR-0012 full parser evaluation and reuse-register entry are missing). Host 449 OK/16 skipped; repository, range, scope and password-value checks pass. No guest run, lease, authorized execution, mutation, merge or push.

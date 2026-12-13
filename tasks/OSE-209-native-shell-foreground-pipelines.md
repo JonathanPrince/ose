@@ -1,5 +1,5 @@
 # OSE-209 — Production foreground pipelines in the native shell
-Status: IMPLEMENTED (phase 1 design, 2026-12-13: `docs/research/2026-12-13-foreground-pipelines-design.md`; decision P1 (a) by the human 2026-12-13; awaiting independent high review)
+Status: REVIEW (phase 1 changes requested r2, 2026-12-13; decision P1 (a) by the human; phase 2 remains closed)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-208 (terminal descriptors); OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -82,3 +82,13 @@ Full evaluation at phase 1 (a shell parser feature). R0: the OSE-104 tokenizer a
 - **P1: (a).** Every external command line without `&` is a foreground job; a simple command is a one-stage job (spawned with fds 0–2 the terminal, then waited for). The costs stated in the note §7 are accepted: one slot and the 512 KiB floor per command, `EINVAL` for a word containing a double quote, and M1 guest oracles updated in phase 2 with the reason for each.
 
 ## Independent review and gate result
+
+### Review r2 — 2026-12-13 (`review/OSE-209-r2`)
+
+Independent high review of `67233f5..d85407e`: **changes requested; phase 2 remains closed.** The human's P1(a) decision is clear and consistent with the foreground-job model: simple external commands become one-stage jobs with terminal descriptors and the same lifecycle as pipeline stages. The decision-only delta after `83b5912` does not, however, resolve the three independently reproduced design gaps below.
+
+- **R209-1 (P2), `docs/research/2026-12-13-foreground-pipelines-design.md:42-65`: the stated `a & | b` syntax error still has no rule that can produce it.** `sh_stages` recognizes quotes and unquoted `|`, `sh_split` treats `&` as an ordinary word, and the separate rejection covers only an `&` at the end of the whole line. Thus the specified parser can form stage argv `{"a", "&"}` instead of rejecting the line. Define rejection of every unquoted `&` in a pipeline and cover leading, middle, trailing, adjacent and quoted ampersands in host tests.
+- **R209-2 (P2), `docs/research/2026-12-13-foreground-pipelines-design.md:107-117,121-149`; this card:43-46: partial-start cleanup still assumes EOF/EPIPE makes every started stage terminate.** Closing retained handles wakes pipe operations, but an arbitrary registered program may ignore input, loop after EOF, or continue after `EPIPE`. The shell then enters an unbounded `ose_waitset`, while the design expressly has no forced end in line mode. Define a job-scoped cancellation/end policy that cannot affect unrelated background children, or preclude partial-start failures strongly enough to prove termination. Test a started right-hand stage that does not read its pipe, and state the corresponding limit for peers after an ABEND.
+- **R209-3 (P2), `docs/research/2026-12-13-foreground-pipelines-design.md:201-204`; this card:39-40: the required ADR-0012 full parser evaluation remains incomplete.** The note names mrsh, dash, BusyBox ash and pdksh/OpenBSD ksh while explicitly saying they were not evaluated in code. It gives no primary-source and licence evidence or fit assessment of parser separability, audit surface and patch burden, and it does not add the required result to `docs/research/reuse-candidates.md`. A desk rejection need not compile the candidates, but it must satisfy ADR 0012 decisions 3, 4 and 7(e).
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check 67233f5..d85407e` RC 0; unrestricted `python -I -m unittest discover -s tests/host -p "test_*.py"` RC 0, 449 tests OK and 16 skipped. The five changed files match the phase-1 allowed list. The changed-range password-value scan found no values. No guest run, lease, authorized execution, code mutation, merge or push.
