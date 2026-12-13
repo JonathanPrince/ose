@@ -230,7 +230,7 @@ No SVC 244 window while any child exists (ADR 0013 decision 2): a job's stages a
 
 ## Decisions for the human
 
-- **P1:** simple commands as one-stage jobs: (a) recommended (§7), or (b) keep M1's path.
+- **P1:** simple commands as one-stage jobs. **Decided (a)** by the human on 2026-12-13 (§7).
 
 ## Not settled here
 

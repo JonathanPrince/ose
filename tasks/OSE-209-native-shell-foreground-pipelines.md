@@ -1,5 +1,5 @@
 # OSE-209 — Production foreground pipelines in the native shell
-Status: IMPLEMENTED (phase 1 design, 2026-12-13: `docs/research/2026-12-13-foreground-pipelines-design.md`; decision P1 for the human; awaiting independent high review)
+Status: IMPLEMENTED (phase 1 design, 2026-12-13: `docs/research/2026-12-13-foreground-pipelines-design.md`; decision P1 (a) by the human 2026-12-13; awaiting independent high review)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-208 (terminal descriptors); OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -78,5 +78,7 @@ Full evaluation at phase 1 (a shell parser feature). R0: the OSE-104 tokenizer a
 - **Escalation triggers:** none reached. No change to ADR 0013's binding or one-instance rule, OSE-204's protocol or the authorization rule. No stage can run while JSCBAUTH is held.
 - **Next action:** independent high review of the note; then the human's approval of phase 2 and decision P1.
 - **Usage/cost:** see `tasks/usage.jsonl`.
+### Human decision — 2026-12-13
+- **P1: (a).** Every external command line without `&` is a foreground job; a simple command is a one-stage job (spawned with fds 0–2 the terminal, then waited for). The costs stated in the note §7 are accepted: one slot and the 512 KiB floor per command, `EINVAL` for a word containing a double quote, and M1 guest oracles updated in phase 2 with the reason for each.
 
 ## Independent review and gate result
