@@ -1,5 +1,5 @@
 # OSE-210 — OMVS-style full-screen terminal: output area, input line at the bottom, PF keys
-Status: VERIFIED phase 1 (review r3 `d2fa9a7`); phase 2 approved by the human 2026-12-13 with F1 (a), F3 not provided, F4 as recommended, F5 (a); F2 after probe G-CP; OSE-208 merged 2026-12-13 as `9380717`; OSE-209 not started (the card's other phase 2 dependency)
+Status: VERIFIED phase 1 (review r3 `d2fa9a7`); phase 2 approved by the human 2026-12-13 with F1 (a), F3 not provided, F4 as recommended, F5 (a); F2 after probe G-CP; OSE-208 merged 2026-12-13 as `9380717`; phase 2 code waits for OSE-209 to merge (the human, 2026-12-13)
 Milestone: post-M2 functionality track (ADR 0014), delivering the "terminal" part of spec §5's M4 row early on its own card; single-user lab
 Dependencies: OSE-208 (terminal descriptors: the `TERM` ops boundary this card replaces under a screen owner); OSE-209 (foreground pipelines: the shell's foreground/background distinction drives the INPUT/RUNNING state); ADR 0013, 0014, 0015 (Accepted)
 Owner: coordinator
@@ -86,7 +86,7 @@ Full evaluation at phase 1: this is a user-facing terminal and a screen format. 
 - **F4 LINES:** default 4 output areas, range 25–3000, refused if it would leave less than the spawn floor plus 1 MiB.
 - **F5 HELP: (a).** A one-panel key and subcommand summary.
 - **F2 code page:** still open until probe G-CP (§11).
-- **Dependencies at approval:** OSE-208 merged 2026-12-13 as `9380717`. OSE-209 is READY but not started. This card ("Not earlier", "Phase 2 … waits for OSE-208 and OSE-209 to merge") and the note ("Not settled here": the OSE-209 interaction is confirmed against OSE-209's reviewed design before phase 2) still name it. How to proceed is asked of the human.
+- **Dependencies at approval:** OSE-208 merged 2026-12-13 as `9380717`. OSE-209 is READY but not started. This card ("Not earlier", "Phase 2 … waits for OSE-208 and OSE-209 to merge") and the note ("Not settled here": the OSE-209 interaction is confirmed against OSE-209's reviewed design before phase 2) still name it. Asked the same day; **the human chose OSE-209 first**: OSE-210 phase 2 code starts once OSE-209 merges, as the card says. The G-CP probe for F2 may run meanwhile.
 
 ## Independent review and gate result
 
