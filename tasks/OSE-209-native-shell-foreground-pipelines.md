@@ -1,5 +1,5 @@
 # OSE-209 — Production foreground pipelines in the native shell
-Status: REVIEW (phase 1 VERIFIED r3, 2026-12-13; R209-1..3 closed; `ose_end_set` is an OSE-204 protocol extension and phase 2 remains closed pending separate human approval)
+Status: CLAIMED (phase 2, 2026-12-13: phase 1 VERIFIED r3 `e8af96b`; the human approved phase 2 and the OSE-204 forced-end extension `ose_end_set`/`spt_force_set`)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-208 (terminal descriptors); OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -106,6 +106,9 @@ Review r1 (`c62f53e`) merged into the branch. It was based on `83b5912`, before 
 - Review r2 (`baccd3e`) examined `67233f5..d85407e`, which ends before rework r1 (`d9ac89f`); its R209-1..3 text repeats r1's. It was merged to keep the record (conflicts in `docs/status.md`, this card's Status line and `tasks/usage.jsonl` resolved in favour of the rework; usage attempts renumbered so the author's rework entry is attempt 4).
 - No design change in response: rework r1 already addresses each point (note §2 `&` rule and table; §4 `T_end` and `ose_end_set`, §5 limits, guest case F-E; §11 full evaluation and the register section).
 - **Next action:** focused review of `d85407e..` this commit, i.e. the rework itself.
+### Human decisions — 2026-12-13 (after review r3)
+- **Phase 2 approved** ("I approve 209 phase 2").
+- **OSE-204 protocol extension approved** explicitly, as review r3 required: `ose_end_set`/`spt_force_set`, a second forced-end path for live children, limited to one foreground job. The conditions are review r3's: check the live job set before any change; if an end of a selected pipe is held outside the set, refuse before any change; set `FORCED` on every selected pipe before the first DETACH; treat a nonzero DETACH as fatal; host and guest tests prove that no target is left and no background child is ended or reaped.
 
 ## Independent review and gate result
 
