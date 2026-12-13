@@ -128,7 +128,7 @@ MEASURED = {
     "fe_residue": "F-E: TOTALK and FREEK lost by the forced end",
     "throughput_5": "F-5: wait microseconds of the 5-stage job",
     "fi_lines_after_attention": ("F-I: the stages' TPUT lines written after the attention, before the shell's "
-                                 "next TGET, are shown (run 20261213T161935Z-38034: they were not)"),
+                                 "next TGET, are shown (lost in run 20261213T161935Z-38034, shown in 20261213T163729Z-38248)"),
 }
 
 CHECKS, DATA = {}, {}
@@ -394,7 +394,8 @@ def case_fi(s, base):
     DATA["fi1"] = {"sha": h, "alive": alive}
     # Judged by what the shell sees, not by the stages' report lines: in run
     # 20261213T161935Z-38034 no TPUT line written by the stages after the
-    # attention reached the screen (TSO; cf. OSE-208 finding 4, H-T3)
+    # attention reached the screen (TSO; cf. OSE-208 finding 4, H-T3); in
+    # run 20261213T163729Z-38248 they all did, so it varies between runs
     CHECKS["fi_lines_after_attention"] = h.get("PIPER") == ig.pattern_sha(29, N) == h.get("PIPEW")
     base = after_case(s, "fi1", base)
     p = DATA["pstatus"].get("fi1")

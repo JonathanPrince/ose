@@ -1,5 +1,5 @@
 # OSE-209 — Production foreground pipelines in the native shell
-Status: CLAIMED (phase 2, 2026-12-13: phase 1 VERIFIED r3 `e8af96b`; the human approved phase 2 and the OSE-204 forced-end extension `ose_end_set`/`spt_force_set`)
+Status: REVIEW (phase 2 implemented 2026-12-13; phase 1 VERIFIED r3 `e8af96b`; phase 2 and the OSE-204 forced-end extension approved by the human)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-208 (terminal descriptors); OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -109,6 +109,42 @@ Review r1 (`c62f53e`) merged into the branch. It was based on `83b5912`, before 
 ### Human decisions — 2026-12-13 (after review r3)
 - **Phase 2 approved** ("I approve 209 phase 2").
 - **OSE-204 protocol extension approved** explicitly, as review r3 required: `ose_end_set`/`spt_force_set`, a second forced-end path for live children, limited to one foreground job. The conditions are review r3's: check the live job set before any change; if an end of a selected pipe is held outside the set, refuse before any change; set `FORCED` on every selected pipe before the first DETACH; treat a nonzero DETACH as fatal; host and guest tests prove that no target is left and no background child is ended or reaped.
+### Phase 2 — 2026-12-13 (coordinator)
+- **Changed files** (`e8af96b..` this commit):
+  - Shell: `src/omvs/omvs.c`, `omvs.h`, `omvsargs.c`, `omvsline.c`, `omvsreg.c`.
+  - Process and IPC: `src/process/process.h`, `prtab.c`, `prspawn.c`; `src/ipc/osepipe.h`, `osepipe.c`.
+  - Tests: `tests/guest/pipe/` (new: `pipe_guest.py`, `run.sh`); `tests/guest/ipc/pipet.c`, `tests/guest/omvs/build.sh`, `omvs_guest.py`; `tests/host/c-ipc/test_osepipe.c`, `c-omvs/test_omvsenv.c`, `test_omvsreg.c`, `c-process/test_process.c`; `tests/host/test_ipc.py`, `test_omvscmd.py`, `test_omvsreg.py`, `test_process.py`, `test_pipe_guest.py` (new).
+  - Docs: `docs/compatibility.md`, `docs/status.md` (this row), this card, `tasks/usage.jsonl`.
+- **Names.** cc370 keeps external names unique only in 8 characters, so the design's names are shortened: `ose_waitset` → `ose_wset`, `ose_end_set` → `ose_endset`, `spt_force_set` → `spt_fset`. The design note keeps the long names; the code comments give both.
+- **What was built** (design note §2–§10):
+  - `sh_stages` (one scan: quotes, the `&` rule, `|` split, at most 5 stages) and `sh_jobchk` (built-in, not found, duplicate module, room), both pure and host-tested on the full §2 table.
+  - `run_job`: checks before any spawn; `auth_end`, then stages spawned right to left (fds `{rd|0, hold|1, 2}`); on a refusal the shell closes its handles, polls `ose_wset(WNOHANG)` for `T_end` = 50 × 100 ms, then `ose_endset` on the job's live pids; a blocking `ose_wset` loop; M1 messages per stage; status of the last stage, 126/127 after a refusal.
+  - Every typed external command without `&` is a one-stage job (P1 a); the shell no longer calls M1's `ext_run`.
+  - `ose_wset` reaps only the listed pids. `ose_endset` follows review r3's conditions in this order: validate every pid (`ECHILD`), `spt_fset` checks every end of every selected pipe and refuses with `EBUSY` before any change, `FORCED` on all of them, then DETACH per stage (`end_one`, shared with `ose_end_all`); a nonzero DETACH makes the shell call `proc_fatal`.
+  - Test hook `_job` prints the last job's record (`OMVST JOB N= REF= END= T= ST= SP= WT= PIDS …`). Copier mode `c` in `pipet.c` (modules PIPEC1–3) for middle stages.
+- **Guest oracle changes caused by P1 (a)** (`tests/guest/omvs/omvs_guest.py`), each because the command now goes through `ose_spawn` instead of `ext_run`:
+  - br14: `br14: not started: module not in the OSE library`, refusal errno `EACCES` (step 1 of OSE-103's check, reached through the spawn path).
+  - The preloaded-module case: `hello: not started: a module of that name is already loaded`, `EACCES`.
+  - `envt`: one more imported variable (`PWD`, added by `ose_spawn`), so IMPORTED/CHANGED 3 and status 3; 2 in the unset case.
+  - REFUSED words are compared with their quotes removed (the job prints the split word).
+- **Commands run** (snapshots from the main checkout, `OSE_SNAPSHOT_DIR`; leases taken and released by each `run.sh`):
+  - `tests/guest/pipe/run.sh` run `20261213T161935Z-38034`: RC 1, 25/27. Two driver faults fixed: the F-P duplicate-module message wraps at 80 columns (regex), and F-I judged by stage report lines that were not shown (now judged by the job record and `_pstatus`; the lines are a measured item).
+  - Chain, all RC 0, `ok=True`: pipe `20261213T163729Z-38248` (27/27 required); omvs (OSE-101) `20261213T165227Z-38386`; process (OSE-203) `20261213T170438Z-38524`; ipc (OSE-204) `20261213T171717Z-38662`; tty (OSE-208) `20261213T173055Z-38800`; m1 (OSE-105) `20261213T173920Z-38938`. Evidence is in `artifacts/evidence/ose-*/guest/runs/<id>/` of the main checkout.
+  - Host: `python -I -m unittest discover -s tests/host -p "test_*.py"` with the worktree's partial `artifacts/` moved aside (it holds a copied toolchain and `ufsd` cache for the build, which made cache-dependent tests run against an incomplete tree): RC 0, 460 tests, OK, 16 skipped.
+  - `python scripts/check_repo.py` and `git diff --check` (results in the commit).
+- **Results against the acceptance tests:**
+  - (2) host: done, above.
+  - (3) guest (storage: see the F-E finding below): F-2 and F-5 move 64 KiB intact (sha256 at both ends and of the pattern); F-R left, middle and last; F-E (the shell ends only the started stage after `T_end`; the background child survives and `wait $!` reaps it); F-A first, middle and last stage ABEND; F-B; F-I pipe-only and terminal reader (`EINTR`); F-S; after every case no child, no live pipe, no pipe bytes; storage back to its level apart from the F-E residue.
+  - (4) OSE-203, OSE-204, OSE-208, M1 and OSE-101 suites pass.
+- **Measured (for the reviewer and OSE-210):**
+  - H-F1 holds: 5 concurrent stages; 5-stage 64 KiB job waited 182713 µs (241937 µs in run 1).
+  - H-F2: one-stage `hello` spawn about 12.4–13.0 ms, wait about 12.3–13.2 ms. The first sample's 2.0 s wait includes a full-screen `MORE` hold (`ft0-more` screen), not the job.
+  - `T_end` was never reached by cooperative stages: they ended in 1 tick (100 ms) in both runs.
+  - F-E residue: TOTALK 264 KiB, FREEK (largest free block) 480 KiB lost. **Finding, open for the reviewer:** the storage budget gives 436 KiB per forced end, as a largest-block figure. The driver compared the TOTALK loss (264) with 436, so `storage` passed; compared like for like, the largest block lost 44 KiB more than the budget documents. Acceptance 3 ("apart from documented abnormal-end residue") is therefore met for TOTALK only. The budget is outside this card's files and was not changed; the driver comparison is left as is so the record matches the run.
+  - **Finding (F-I):** the stages' terminal lines written after an attention, until the next prompt, were lost in run 1 and shown in run 2. The job itself ends correctly in both. Recorded as a limit in `docs/compatibility.md` (Attention row); same cause class as OSE-208 finding 4.
+- **Escalation triggers:** the OSE-204 extension was raised and approved (above); nothing else. No change to ADR 0013's binding or one-instance rule or to the authorization rule. Every typed command runs after `auth_end`, and F-S checks JSCBAUTH clear inside a command.
+- **Next action:** independent high review of phase 2, including the approved `ose_endset`/`spt_fset` extension against review r3's conditions. Then OSE-210 phase 2 can follow the merge.
+- **Usage/cost:** see `tasks/usage.jsonl`.
 
 ## Independent review and gate result
 
