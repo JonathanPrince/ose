@@ -1,5 +1,5 @@
 # OSE-209 — Production foreground pipelines in the native shell
-Status: REVIEW (focused r6 changes requested; R209-5 code/oracle closed, R209-6 design wording open; phase 1 VERIFIED r3 `e8af96b`)
+Status: REVIEW (rework r6 for R209-6; R209-4 and R209-5 closed; phase 1 VERIFIED r3 `e8af96b`; phase 2 and the OSE-204 forced-end extension approved by the human)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-208 (terminal descriptors); OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -170,6 +170,11 @@ Review r5 (`c45f1a7`) fast-forwarded into the branch. It closes R209-4 for F-E.
   - The new rule applied offline to the saved `result.json` of run `20261213T185026Z-46648` (`totalk_loss`/`freek_loss`): all 13 cases pass (F-E 264/480, F-A 0/0).
 - **Not run:** no new guest run. Only the oracle got stricter, no source changed, and the saved run already shows the F-A cases at 0/0.
 - **Next action:** focused review of R209-5.
+### Rework r6 — 2026-12-13 (coordinator)
+Review r6 (`52d1939`) fast-forwarded into the branch. It closes R209-5 in the code and the oracle.
+- **R209-6 (design note §9 contradicted the acceptance rule):** the sentence that gave a caught stage ABEND "0–280 KiB per abnormal end, EXP-004" now says what the budget §2 says. A caught ABEND left 0 KiB on both figures in every measured run, and acceptance 3 requires 0/0. EXP-004's 280 KiB is for an uncaught end, which in the prototype is only an ABEND outside `try()` and ends the shell (OSE-203 `p_abend_outside`), so it does not apply to a stage. The forced-end figures (480 KiB largest block, 280 KiB total) are unchanged.
+- **Commands run:** full host suite with the worktree's partial `artifacts/` moved aside (results in the commit message); `python scripts/check_repo.py`; `git diff --check`. Documentation only; no guest run.
+- **Next action:** focused review of R209-6.
 
 ## Independent review and gate result
 
