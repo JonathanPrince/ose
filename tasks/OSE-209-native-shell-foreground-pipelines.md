@@ -1,5 +1,5 @@
 # OSE-209 — Production foreground pipelines in the native shell
-Status: CLAIMED (phase 1 design, 2026-12-13; OSE-208 merged as `9380717`; the human chose OSE-209 before OSE-210 phase 2)
+Status: IMPLEMENTED (phase 1 design, 2026-12-13: `docs/research/2026-12-13-foreground-pipelines-design.md`; decision P1 for the human; awaiting independent high review)
 Milestone: post-M2 functionality track (ADR 0014; single-user lab)
 Dependencies: OSE-208 (terminal descriptors); OSE-203, OSE-204 (merged); ADR 0013, ADR 0014, ADR 0015 (Accepted 2026-12-12)
 Owner: coordinator
@@ -51,12 +51,32 @@ Full evaluation at phase 1 (a shell parser feature). R0: the OSE-104 tokenizer a
 - A pipeline stage can run while the shell holds JSCBAUTH.
 
 ## Handoff
-- Changed files / commits:
-- Commands run, RC, evidence paths:
-- Tests not run and why:
-- Decisions / ADRs:
-- Known defects / blockers:
-- Next action:
-- Usage/cost if available:
+### Phase 1 — 2026-12-13 (coordinator)
+- **Changed files:** `docs/research/2026-12-13-foreground-pipelines-design.md` (new), `docs/research/README.md`, `docs/status.md` (this card's row), this card, `tasks/usage.jsonl`.
+- **Sources read:**
+  - Shell at baseline `67233f5`: `src/omvs/omvs.c` (all), `omvsline.c`, `omvsargs.c`, `omvsexec.c` (steps 1–4); `src/process/process.h`, `prtab.c`, `prspawn.c` (`room`, `ose_waitpid`).
+  - Design notes OSE-203 (§1, §3–§5), OSE-204 (§3–§5, "Not settled here"), OSE-208 (D2, §7), the storage budget, and OSE-210's verified note (`task/OSE-210-omvs-style-full-screen-terminal`, review r3 `d2fa9a7`).
+  - ADR 0013.
+  - GC28-0683-3 txt:1790-1877 (LOAD of a non-reusable module; DELETE and the responsibility count).
+  - POSIX Issue 7 2018 (IEEE Std 1003.1-2017) Shell Command Language page, opened 2026-12-13. The §2.9.2/§2.12 part came back only as a summary, so the note labels its four POSIX rules "not quoted", and phase 2 quotes them.
+- **Design in brief:**
+  - An unquoted `|` splits stages under OSE-104 quoting. Every external command line without `&` is a foreground job; decision P1 (a) makes simple commands one-stage jobs.
+  - Checks come before any spawn: syntax, built-ins, registry, duplicate modules, free slots and pipes.
+  - Stages are spawned right to left. A refused stage closes the shell's handles: the stages to its right get EOF, and those to its left are not started.
+  - A new `ose_waitset` reaps only the job's pids, as each ends, so background children stay for `wait`.
+  - Exit status is the last stage's. M1's messages are printed per abnormal or nonzero stage.
+  - Attention is absorbed, and the first stage's terminal `read` gets `EINTR`. At most 5 stages.
+  - The one-instance rule is kept. The LOAD-based change is described and left to its own card (H-L1).
+  - The job is defined as OSE-210's generations expect. Every stage has a `TTY` fd 2, so OSE-210's interrupt reaches every stage.
+- **Found while designing (for the reviewer):**
+  1. **P-7:** commands typed without `&` still run through M1's on-task `ext_run`, although OSE-203 §3 said "spawn plus wait". So libose fds 0–1 are `EBADF` for them, and OSE-210's RUNNING state cannot poll them. This is decision P1.
+  2. `_pipe` reaps with `ose_waitpid(-1)`, which would steal background children from `wait $!` if copied into a production foreground loop. Hence `ose_waitset`.
+  3. MVS gives a new copy for every LOAD of a non-reusable module (GC28-0683-3 txt:1851). The one-instance limit comes from OSE's own checks, not from MVS. Which copy a DELETE by name affects with two copies is not documented (H-L1).
+- **Commands run:** `python scripts/check_repo.py` and `git diff --check` (results in the commit). Documentation only; no host or guest test in phase 1.
+- **Tests not run:** none planned for phase 1. H-F1 (5 concurrent children) and H-F2 (latency) are phase 2 guest measurements.
+- **Decisions for the human:** P1, simple commands as one-stage jobs. (a) is recommended.
+- **Escalation triggers:** none reached. No change to ADR 0013's binding or one-instance rule, OSE-204's protocol or the authorization rule. No stage can run while JSCBAUTH is held.
+- **Next action:** independent high review of the note; then the human's approval of phase 2 and decision P1.
+- **Usage/cost:** see `tasks/usage.jsonl`.
 
 ## Independent review and gate result
