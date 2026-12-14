@@ -51,6 +51,11 @@
 ** a map; with none (batch, a direct CALL) 0-2 stay EBADF. A NULL fd 0 (a
 ** background child, osepfd.c) reads 0 at once; isatty 0 with ENOTTY,
 ** fstat S_IFCHR (as /dev/null). The pipe layer is asked first.
+** TTY (OSE-210, osettyf.c; design docs/research/2026-12-12-omvs-full-
+** screen-design.md §7): under the full-screen shell a descriptor 0-2 whose
+** entry is TTY reads records from the session's input slot (fd 0) or
+** writes into the child's output ring (fds 1-2); isatty 1, fstat
+** S_IFCHR, lseek ESPIPE. Asked after the pipe and terminal layers.
 ** Not thread-safe: one task uses the layer at a time.
 */
 #include <errno.h>
@@ -69,6 +74,7 @@
 #include "osemap.h"
 #include "osepfd.h"
 #include "osetfd.h"
+#include "osettyf.h"
 
 typedef struct {
     UFSFILE *fp;                    /* NULL: slot free */
@@ -121,6 +127,7 @@ static void pipe_release(void *p)
 
 static OPFD_ENV g_penv;
 static OTFD_ENV g_tenv;
+static OTTF_ENV g_yenv;
 
 /* Install the MVS hooks once; then fd's pipe kind (osepfd.h), 0 if none. */
 static int pipe_kind(int fd)
@@ -136,6 +143,9 @@ static int pipe_kind(int fd)
         g_tenv.map = pipe_map;
         otfd_mvsops(&g_tenv);
         otfd_env(&g_tenv);
+        g_yenv.map = pipe_map;          /* OSE-210: the TTY layer */
+        g_yenv.ops = osp_mvsops();
+        ottf_env(&g_yenv);
     }
     return opfd_kind(fd);
 }
@@ -145,6 +155,13 @@ static int term_fd(int fd)
 {
     pipe_kind(-1);                      /* hooks only */
     return otfd_is(fd);
+}
+
+/* OSE-210: 1 if fd is a TTY descriptor (asked after term_fd). */
+static int tty_fd(int fd)
+{
+    pipe_kind(-1);                      /* hooks only */
+    return ottf_is(fd);
 }
 
 /* 1 if fd is a UFS file of this layer (pipe() must not take it). */
@@ -351,6 +368,10 @@ int close(int fd)
         int e = otfd_close(fd);
         return e ? fail(e) : 0;
     }
+    if (tty_fd(fd)) {
+        int e = ottf_close(fd);
+        return e ? fail(e) : 0;
+    }
     o = ofile(fd);
     if (!o)
         return fail(EBADF);
@@ -369,6 +390,8 @@ ssize_t read(int fd, void *buf, size_t n)
         return pipe_rc(opfd_read(fd, buf, n));
     if (term_fd(fd))
         return pipe_rc(otfd_read(fd, buf, n));
+    if (tty_fd(fd))
+        return pipe_rc(ottf_read(fd, buf, n));
     o = ofile(fd);
     if (!o || o->write)
         return fail(EBADF);
@@ -405,7 +428,7 @@ int isatty(int fd)
 {
     if (pipe_kind(fd))
         errno = ENOTTY;
-    else if (term_fd(fd))
+    else if (term_fd(fd) || tty_fd(fd))
         return 1;
     else if (!ofile(fd))
         errno = EBADF;
@@ -428,6 +451,8 @@ ssize_t write(int fd, const void *buf, size_t n)
         return pipe_rc(opfd_write(fd, buf, n));
     if (term_fd(fd))
         return pipe_rc(otfd_write(fd, buf, n));
+    if (tty_fd(fd))
+        return pipe_rc(ottf_write(fd, buf, n));
     o = ofile(fd);
     if (!o || !o->write)
         return fail(EBADF);
@@ -466,7 +491,7 @@ off_t lseek(int fd, off_t offset, int whence)
     long size = 0, target;
     int e;
 
-    if (pipe_kind(fd) || term_fd(fd))
+    if (pipe_kind(fd) || term_fd(fd) || tty_fd(fd))
         return fail(ESPIPE);
     o = ofile(fd);
     if (!o)
@@ -552,7 +577,7 @@ int fstat(int fd, struct stat *st)
         st->st_size = (off_t)opfd_size(fd);
         return 0;
     }
-    if (term_fd(fd)) {                  /* OSE-208 */
+    if (term_fd(fd) || tty_fd(fd)) {    /* OSE-208, OSE-210 */
         if (!st)
             return fail(EINVAL);
         memset(st, 0, sizeof *st);

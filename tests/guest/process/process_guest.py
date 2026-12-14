@@ -119,8 +119,10 @@ CHECKS, DATA = {}, {}
 
 
 def norm(scr):
-    """The screen as text, with the 3270 code page's Y-acute and diaeresis
-    read as [ and ]. Rows are not joined: every row is padded to 80 columns,
+    """The screen as text, with Y-acute and diaeresis read as [ and ]: what
+    s3270's default code page "bracket" showed for cc370's [ ]. Sessions run
+    cp037 since OSE-210 F2 (b), where [ ] show as written; kept for old
+    evidence and harmless otherwise. Rows are not joined: every row is padded to 80 columns,
     so a wrapped line cannot be told from a full one; the hooks this driver
     parses print lines shorter than 80 columns."""
     return "\n".join(r.rstrip() for r in scr.split("\n")).replace("Ý", "[").replace("¨", "]")

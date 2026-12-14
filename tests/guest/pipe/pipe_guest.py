@@ -84,10 +84,13 @@ EPIPE, EACCES = 32, 13                  # libc370 errno.h
 # its own metric (R209-4): total free and the largest free block, on which
 # the 512 KiB spawn floor depends. Two policies (R209-5):
 # - a forced end (F-E, S13E): 280 total (EXP-004 / budget §2) and 480
-#   largest block (budget §2/§3, one forced end, human decision 2026-12-13);
+#   largest block (budget §2/§3, one forced end, human decision 2026-12-13),
+#   488 since OSE-210 (human decision 2026-12-14: the larger shell module
+#   left 488 in case fe in runs 20261214T150744Z-14208 and
+#   20261214T160904Z-15195, total free unchanged at 264);
 # - a caught ABEND (F-A, try() returns into the shell): 0 and 0, as every
 #   caught ABEND measured (budget §2), so fragmentation there is a failure.
-FORCED_RESIDUE = (ig.RESIDUE_MAX_K, 480)
+FORCED_RESIDUE = (ig.RESIDUE_MAX_K, 488)
 CAUGHT_RESIDUE = (0, 0)
 T_END_TICKS = 50                        # omvs.c: 50 x 100 ms
 LONG = "x" * 110                        # a word longer than PR_PARM_MAX (E2BIG)

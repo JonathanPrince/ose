@@ -3,7 +3,8 @@
 ** module from that library by name (it stays in this task's job pack area),
 ** then LOADs OMVST and calls it, so OMVST starts with a CTHREAD already in
 ** the job pack area (design §1 collision test). When OMVST returns, both
-** are DELETEd.
+** are DELETEd. OSE-210: OMVST gets the operand LINEMODE (the OSE-203
+** driver drives a line-mode shell; without it the shell enters full screen).
 **   LDRCT ENTER  LOAD CTHREAD rc/epa, then the shell runs
 **   LDRCT LEAVE  rc of OMVST, DELETE results
 */
@@ -32,7 +33,8 @@ int main(void)
         return 8;
     sh = ext_load("OMVST", dcb, &code2);
     if (sh) {
-        g_parm.len = 0;
+        memcpy(g_parm.text, "LINEMODE", 8);
+        g_parm.len = 8;
         plist[0] = (unsigned)&g_parm | 0x80000000U;
         rc = __call(sh, plist);
     }

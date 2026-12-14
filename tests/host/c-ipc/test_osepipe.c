@@ -474,8 +474,11 @@ static void t_map(void)
         n.ent[0].pipe = 0;
         n.ent[2].kind = 4;
         CHECK(osp_mapget(&n, 2, &got) == -1, "kind 4 refused under OSEFDM02");
-        n.eye[7] = '3';
-        CHECK(osp_mapget(&n, 0, &got) == -1, "OSEFDM03 refused");
+        n.eye[7] = '3';                 /* OSE-210: NULL and TTY are valid there */
+        CHECK(osp_mapget(&n, 0, &got) == OSE_FDK_NULL, "NULL under OSEFDM03");
+        CHECK(osp_mapget(&n, 2, &got) == -1, "kind 4 without an attachment refused under OSEFDM03");
+        n.eye[7] = '4';
+        CHECK(osp_mapget(&n, 0, &got) == -1, "OSEFDM04 refused");
         /* do_pclose's filter: pipe ends only */
         osp_mapinit(&n);
         osp_mapnull(&n);

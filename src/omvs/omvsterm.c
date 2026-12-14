@@ -31,6 +31,11 @@
 ** Return codes other than TGET/TPUT 0 are recorded, not interpreted, until
 ** the guest shows them (OSE-101 acceptance 2).
 **
+** OSE-210 (design docs/research/2026-12-12-omvs-full-screen-design.md §7
+** "Shell's own output"): while the shell owns the full screen, term_put
+** hands each line to the hook the shell set (term_hook), which puts it in
+** the scrollback; a line-mode TPUT there would break into the screen.
+**
 ** Residual (recorded for review): the queued TAXE also keeps the address of
 ** the STAX list (IKJTAXE TAXESTAX), which is static storage of this module.
 ** With no buffers it is not known to be used after STAX returns; that is not
@@ -51,7 +56,21 @@ void thook_badcancel(void)
 }
 #endif
 
+static int (*put_hook)(const char *text);
+
+void term_hook(int (*fn)(const char *text))
+{
+    put_hook = fn;
+}
+
 int term_put(const char *text)
+{
+    if (put_hook)
+        return put_hook(text);
+    return term_tput(text);
+}
+
+int term_tput(const char *text)
 {
     volatile unsigned r1 = (unsigned)text & 0x00FFFFFFU;
     volatile unsigned r0 = (unsigned)strlen(text) & 0x7FFFU;

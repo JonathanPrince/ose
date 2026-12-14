@@ -118,7 +118,19 @@
 **              stage, how many the shell ended, the 100 ms ticks it waited
 **              after a refusal, its status, the microseconds spent
 **              spawning (SP) and then waiting (WT), and the pids
+**   _fsfail K, _fsstat, _tput text  OSE-210 (fs_hook below)
+**   _fsabendx  OSE-210 S-15 (H-S10): leave shell() and ABEND U3909 with
+**              the full screen still on and no recovery active
+** Start operands (CALL parameter, OSE-210 design §10, any case): LINEMODE,
+** ESCAPE('...'), LINES(n), PFn(function), PFSHOW/NOPFSHOW, ALARM/NOALARM,
+** AUTOSCROLL/NOAUTOSCROLL; the test build also _NOSTAX and _FSFAIL(k)
+** (k an OSC_FS_* kind fails at entry, 9 fails E2).
 ** The OMVS build treats `_` lines as unknown commands.
+**
+** Full screen (OSE-210, design docs/research/2026-12-12-omvs-full-screen-
+** design.md): without LINEMODE the shell enters a 3270 full screen (E1-E5)
+** before any line-mode output and draws the z/OS OMVS layout; it leaves it
+** (L1-L6) on every way out, first. See the block after tod_us().
 */
 #include <ctype.h>
 #include <stdio.h>
@@ -134,6 +146,8 @@
 #include "../cmds/oseenv.h"
 #include "../process/process.h"
 #include "../ipc/osepipe.h"
+#include "../ipc/osetty.h"
+#include "omvsscr.h"
 
 #define BANNER1 "OMVS (OSE-101 skeleton) - SINGLE-USER LAB ONLY."
 #define BANNER2 "Not a multi-user or secure system. Type exit to return to TSO."
@@ -178,6 +192,23 @@ static SHJOB g_job;
 static void run_line(const char *line);
 static int  end_children(void);
 static void build_env(void);
+/* OSE-210: the full-screen terminal (below tod_us) */
+#define JW_ENDED (-2)                   /* a confirmed end (F1): g_fs.ended */
+#define JW_INTR  (-3)                   /* `wait` interrupted              */
+static void fs_leave(void);
+static int  fs_active(void);
+static int  fs_ended(void);
+static int  job_wait(const int *pids, int n, int pid, int *st, PR_EXIT *e);
+#ifdef OMVS_TEST_HOOKS
+static void fs_tr(const char *what, int v);
+#endif
+static void fg_begin(void);
+static void fg_end(void);
+static void fs_tick(void);
+static void proc_fatal(const char *why);
+#ifdef OMVS_TEST_HOOKS
+static int  fs_hook(const char *arg);
+#endif
 #ifdef OMVS_TEST_HOOKS
 static void run_pipe(const char *arg);
 static void run_fg(const char *arg);
@@ -231,6 +262,9 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
         return 1;
     } else if (strncmp(arg, "_abendx", 7) == 0 && arg[7] == '\0') {
         ctx->raw_abend = 1;
+        return 1;
+    } else if (strcmp(arg, "_fsabendx") == 0) {
+        ctx->raw_abend = 2;             /* OSE-210 S-15 (H-S10) */
         return 1;
     } else if (strncmp(arg, "_abend", 6) == 0 && arg[6] == '\0') {
         sayn("OMVST ABEND BEGIN rc=%d", auth_begin(), 0, 0);
@@ -332,6 +366,8 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
         term_put(msg);
     } else if (strcmp(arg, "_hp1") == 0) {
         run_hp1();
+    } else if (fs_hook(arg)) {
+        ;                               /* OSE-210: _fsfail, _fsstat, _tput */
     } else if (strcmp(arg, "_job") == 0) {
         int k, at;
         at = sprintf(msg, "OMVST JOB N=%d REF=%d END=%d T=%d ST=%d SP=%u WT=%u PIDS", g_job.n, g_job.refused,
@@ -362,6 +398,7 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
 /* The failure end (R101-1, R101-2): never returns. */
 static void fatal_end(int auth_set, int stax_rc)
 {
+    fs_leave();                         /* OSE-210 §9a: messages in line mode */
     if (ose_children() > 0 && ose_end_all() < 0)   /* OSE-203: no child outlives the shell */
         say("omvs: a process could not be ended (DETACH failed).");
     if (auth_jscb())                    /* a child may have set it (R203-14) */
@@ -383,7 +420,10 @@ static void fatal_end(int auth_set, int stax_rc)
 ** are proven done. */
 static void finish(void)
 {
-    int auth_set = auth_end();
+    int auth_set;
+
+    fs_leave();                         /* OSE-210 §9a: first */
+    auth_set = auth_end();
     int stax_rc = attn_off();
 
     if (auth_set || stax_rc)
@@ -397,6 +437,7 @@ static void finish(void)
 ** may still exist, JSCBAUTH is only read, not cleared through SVC 244. */
 static void proc_fatal(const char *why)
 {
+    fs_leave();                         /* OSE-210 §9a */
     g_proc_fatal = 1;
     say(why);
     fatal_end(ose_children() > 0 ? auth_jscb() : auth_end(), attn_off());
@@ -531,11 +572,22 @@ static void run_wait(char *args)
     }
     g_status = 0;
     for (;;) {
-        got = ose_waitpid(pid, &st, 0, &e);
+        got = job_wait(0, 0, pid, &st, &e);     /* OSE-210: the screen stays alive */
+        if (got == JW_INTR) {
+            say("omvs: wait: interrupted");
+            g_status = 130;
+            return;
+        }
+#ifdef OMVS_TEST_HOOKS
+        fs_tr("WAITGOT", got);
+#endif
         if (got <= 0)
             break;
         any = 1;
         report_end(got, &e);
+#ifdef OMVS_TEST_HOOKS
+        fs_tr("REPORTED", got);
+#endif
         if (pid != -1)
             break;
     }
@@ -651,7 +703,7 @@ static int spawn_end(char *line, int fd0, int fd1, int *pid)
 static void run_pipe(const char *arg)
 {
     char w[OMVS_LINE_MAX + 1], r[OMVS_LINE_MAX + 1], msg[160];
-    int bg = 0, rd, wr, pr = 0, pw = 0, rc, got, st, left;
+    int bg = 0, rd, wr, pr = 0, pw = 0, rc, got, st, left, set[2];
     PR_EXIT e;
     PR_PSTAT p;
 
@@ -669,16 +721,20 @@ static void run_pipe(const char *arg)
     if (auth_end())                     /* never start a child authorized */
         fatal_end(1, attn_off());
     build_env();
+    if (!bg)
+        fg_begin();                     /* OSE-210: W's fd 0 is the terminal */
     rc = ose_pipnew(&rd, &wr);
     if (rc) {
         sayn("OMVST PIPE NEW RC=%d", rc, 0, 0);
         g_status = 1;
+        fg_end();
         return;
     }
     if (spawn_end(r, rd, 1, &pr) != 0) {
         ose_pipcls(rd);
         ose_pipcls(wr);
         g_status = 126;
+        fg_end();
         return;
     }
     if (spawn_end(w, bg ? OSE_SPAWN_NULL : 0, wr, &pw) != 0) {
@@ -691,14 +747,26 @@ static void run_pipe(const char *arg)
     if (bg)
         return;
     left = pw ? 2 : 1;
+    set[0] = pr;
+    set[1] = pw;
     while (left > 0) {                  /* reap each as it ends (design §4) */
-        got = ose_waitpid(-1, &st, 0, &e);
+        /* OSE-210: in full screen only these two; in line mode any child, as before */
+        got = fs_active() ? job_wait(set, 2, 0, &st, &e) : ose_waitpid(-1, &st, 0, &e);
+        if (got == JW_ENDED) {
+            sayn("omvs: ended %d processes", fs_ended(), 0, 0);
+            left = 0;
+            break;
+        }
         if (got <= 0)
             break;
         report_end(got, &e);
-        if (got == pr || got == pw)
+        if (got == set[0] || got == set[1]) {
+            set[got == set[0] ? 0 : 1] = 0;     /* reaped: out of the set */
             left--;
+        }
     }
+    if (left == 0)
+        fg_end();
     ose_proc_status(&p);
     sprintf(msg, "OMVST PIPE DONE RW=%u WW=%u LEFT=%u LIVE=%d", p.last_rwaits, p.last_wwaits,
             p.last_left, p.pipes);
@@ -723,14 +791,20 @@ static void run_fg(const char *arg)
     if (auth_end())                     /* never start a child authorized */
         fatal_end(1, attn_off());
     build_env();
+    fg_begin();                         /* OSE-210: fds 0-2 the terminal */
     if (spawn_end(line, 0, 1, &pid) != 0) {
         g_status = 126;
+        fg_end();
         return;
     }
     sayn("OMVST FG %d", pid, 0, 0);
-    got = ose_waitpid(pid, &st, 0, &e);
+    got = job_wait(&pid, 1, 0, &st, &e);
     if (got == pid)
         report_end(got, &e);
+    if (got == JW_ENDED)
+        sayn("omvs: ended %d processes", fs_ended(), 0, 0);
+    if (got == pid || got == JW_ENDED)
+        fg_end();
     g_after_wait = 1;                   /* see run_wait() */
 }
 
@@ -784,6 +858,1004 @@ static unsigned tod_us(void)
 
     __asm__("STCK\t0(%0)" : : "r"(tod) : "memory");
     return (tod[0] << 20) | (tod[1] >> 12);
+}
+
+/* ==== OSE-210: the full-screen terminal (design docs/research/2026-12-12-
+** omvs-full-screen-design.md; phase 2 step 4). The shell owns a 3270 full
+** screen (§2) unless LINEMODE is given or entry fails (§9, §9a). Its own
+** lines go into the scrollback through term_hook; children reach it
+** through the terminal channel (src/ipc/osetty.h, §7). Keys: §4. While a
+** foreground job runs the shell polls (RUNNING) and waits for a key only
+** when the job's reader waits or it was quiet for T_QUIET (INPUT, §3).
+** Attention: under STTMPMD KEYS=ALL PA1 arrives as the AID X'6C' (H-S12,
+** run 20261214T105026Z-1922), not as TGET RC 8 (H-S3 as first written);
+** it and escape + c/v drive F1 (a) (§6). */
+#define FS_T_POLL   100000U             /* T_poll, us (§3)                 */
+#define FS_T_DRAW   500000U             /* T_draw                          */
+#define FS_T_QUIET  2000000U            /* T_quiet                         */
+#define FS_T_READER 200000U             /* a reader waiting this long after
+                                           a key or output means INPUT     */
+#define FS_T_INTR2  5000000U            /* second interrupt (§6)           */
+#define FS_T_BURST  50000U              /* R210-9: draws closer than this  */
+#define FS_T_SETTLE 500000U             /* ... get one recovery write after */
+#define FS_ROOM     (1536U * 1024U)     /* F4: spawn floor 512 KiB + 1 MiB */
+#define FS_IN_MAX   512                 /* one inbound record              */
+#define FS_WARN_MAX 6
+#define FS_E2_SEAM  9                   /* test build: _FSFAIL(9) fails E2 */
+
+enum { FK_NONE = 0, FK_LINE, FK_QUIT, FK_REFRESH, FK_ENDJOB, FK_WINTR };
+enum { FSG_LINE = 0, FSG_QUIT, FSG_OFF };
+
+typedef struct {
+    /* start operands (§10) */
+    int           linemode;
+    unsigned      lines;                /* 0: the default (F4)             */
+    unsigned char esc[OSC_ESC_MAX];
+    unsigned      nesc;
+    int           pfn[24];
+    char          pff[24][16];
+    int           npf;
+    int           pfshow, alarm, autoscroll;    /* -1: the default        */
+    char          warn[FS_WARN_MAX][100];
+    int           nwarn;
+    int           fail;                 /* test build: _FSFAIL(k), -1 none */
+    /* state */
+    int           on, e3, e4;           /* owner; STFSMODE, STTMPMD done   */
+    OSC_FSOPS     op;
+    OSC_SCR       scr;
+    void         *sbmem;
+    unsigned char *obuf;
+    unsigned long obufn;
+    unsigned char in[FS_IN_MAX];
+    unsigned      gen, gens;            /* foreground generation; last given */
+    unsigned      act_t, draw_t;        /* last output or key; last draw   */
+    int           dirty;
+    int           popen;                /* the open last row is the prompt */
+    unsigned      intr_t, intr_gen;     /* the first interrupt (§6)        */
+    int           confirm;              /* asked: end the foreground job?  */
+    const int    *wp;                   /* the pids being waited for       */
+    int           wn;
+    int           ended;                /* processes a confirmed end ended */
+    unsigned      polls, inwaits, draws;/* _fsstat                         */
+    int           settle;               /* R210-9: a recovery write is due */
+    unsigned      settle_t, settles;    /* its delay (us); how many sent   */
+    int           trace;                /* test build: _wtrace (fs_wait steps) */
+    int           lrc[3];               /* last leave: L2, L3, L4 RCs      */
+} FSH;
+
+static FSH      g_fs;
+static OSE_TTYS g_sess;                 /* static: outlives every child    */
+static char     g_lsb[OMVS_LINE_MAX + 1];
+static unsigned g_lsn;
+
+static const unsigned char g_nl[1] = { OSC_E_NL };
+
+/* ---- start operands (§10): z/OS spelling, any case; unknown ones warned */
+static void fs_warn(const char *m)
+{
+    if (g_fs.nwarn < FS_WARN_MAX) {
+        strncpy(g_fs.warn[g_fs.nwarn], m, sizeof g_fs.warn[0] - 1);
+        g_fs.warn[g_fs.nwarn++][sizeof g_fs.warn[0] - 1] = '\0';
+    }
+}
+
+/* 1 if w is k (k upper case), any case */
+static int opt_is(const char *w, const char *k)
+{
+    while (*k && toupper((unsigned char)*w) == (unsigned char)*k) {
+        w++;
+        k++;
+    }
+    return *k == '\0' && *w == '\0';
+}
+
+/* "K(text)": text into out (size bytes), or 0 */
+static const char *opt_arg(const char *w, const char *k, char *out, unsigned size)
+{
+    unsigned n;
+
+    while (*k && toupper((unsigned char)*w) == (unsigned char)*k) {
+        w++;
+        k++;
+    }
+    n = (unsigned)strlen(w);
+    if (*k || n < 2 || w[0] != '(' || w[n - 1] != ')' || n - 2 >= size)
+        return 0;
+    memcpy(out, w + 1, n - 2);
+    out[n - 2] = '\0';
+    return out;
+}
+
+static void fs_opts(int argc, char **argv)
+{
+    char v[40], m[100];
+    const char *a;
+    unsigned n;
+    long l;
+    int i, k;
+
+    g_fs.pfshow = g_fs.alarm = g_fs.autoscroll = -1;
+    g_fs.fail = -1;
+    for (i = 1; i < argc; i++) {
+        a = argv[i];
+        if (opt_is(a, "_NOSTAX"))
+            continue;
+        if (opt_is(a, "LINEMODE")) {
+            g_fs.linemode = 1;
+        } else if (opt_is(a, "PFSHOW") || opt_is(a, "NOPFSHOW")) {
+            g_fs.pfshow = toupper((unsigned char)a[0]) != 'N';
+        } else if (opt_is(a, "ALARM") || opt_is(a, "NOALARM")) {
+            g_fs.alarm = toupper((unsigned char)a[0]) != 'N';
+        } else if (opt_is(a, "AUTOSCROLL") || opt_is(a, "NOAUTOSCROLL")) {
+            g_fs.autoscroll = toupper((unsigned char)a[0]) != 'N';
+        } else if (opt_arg(a, "LINES", v, sizeof v)) {
+            l = strtol(v, 0, 10);
+            if (l < OSC_LINES_MIN || l > OSC_LINES_MAX) {
+                sprintf(m, "omvs: LINES(%.20s): the range is %d-%d; the default is used", v, OSC_LINES_MIN,
+                        OSC_LINES_MAX);
+                fs_warn(m);
+            } else {
+                g_fs.lines = (unsigned)l;
+            }
+        } else if (opt_arg(a, "ESCAPE", v, sizeof v)) {
+            const char *e = v;
+
+            n = (unsigned)strlen(v);
+            if (n >= 2 && v[0] == '\'' && v[n - 1] == '\'') {
+                e = v + 1;
+                n -= 2;
+            }
+            for (k = 0; k < (int)n && (unsigned char)e[k] > OSC_E_BLANK && (unsigned char)e[k] != 0xFF; k++)
+                ;
+            if (n < 1 || n > OSC_ESC_MAX || k < (int)n) {
+                fs_warn("omvs: ESCAPE: 1-8 printable characters; the default is used");
+            } else {
+                memcpy(g_fs.esc, e, n);
+                g_fs.nesc = n;
+            }
+        } else if (toupper((unsigned char)a[0]) == 'P' && toupper((unsigned char)a[1]) == 'F'
+                   && isdigit((unsigned char)a[2])) {
+            const char *p = a + 2;
+
+            k = 0;
+            while (isdigit((unsigned char)*p))
+                k = k * 10 + (*p++ - '0');
+            if (k < 1 || k > 24 || !opt_arg(p, "", v, sizeof g_fs.pff[0]) || osc_fname(v) == OSC_F_NONE
+                || g_fs.npf >= 24) {
+                sprintf(m, "omvs: %.40s: not a PFn(function) operand; ignored", a);
+                fs_warn(m);
+            } else {
+                g_fs.pfn[g_fs.npf] = k;
+                strcpy(g_fs.pff[g_fs.npf++], v);
+            }
+#ifdef OMVS_TEST_HOOKS
+        } else if (opt_arg(a, "_FSFAIL", v, sizeof v)) {
+            g_fs.fail = (int)strtol(v, 0, 10);
+#endif
+        } else {
+            sprintf(m, "omvs: operand %.40s is not known; ignored", a);
+            fs_warn(m);
+        }
+    }
+}
+
+/* A conditional GETMAIN and FREEMAIN of len bytes (as prspawn.c room()). */
+static int fs_room(unsigned len)
+{
+    unsigned sp = 0;
+    void *addr = 0;
+    int rc = 0, frc = 0;
+
+    __asm__("GETMAIN RC,LV=(%2),SP=(%3)\n\t"
+            "LR\t%0,15\n\t"
+            "LR\t%1,1"
+            : "=r"(rc), "=r"(addr)
+            : "r"(len), "r"(sp)
+            : "0", "1", "14", "15", "memory");
+    if (rc != 0)
+        return 0;
+    __asm__("FREEMAIN RC,A=(%1),LV=(%2),SP=(%3)\n\t"
+            "LR\t%0,15"
+            : "=r"(frc)
+            : "r"(addr), "r"(len), "r"(sp)
+            : "0", "1", "14", "15", "memory");
+    return frc == 0;
+}
+
+/* ---- output: the shell's lines (term_hook) and the children's rings */
+
+/* Output other than the echo of the input starts below an open prompt. */
+static void fs_unprompt(void)
+{
+    if (g_fs.popen && g_fs.scr.sb.open)
+        osc_put(&g_fs.scr, g_nl, 1);
+    g_fs.popen = 0;
+}
+
+static int fs_put(const char *text)
+{
+    fs_unprompt();
+    osc_put(&g_fs.scr, (const unsigned char *)text, (unsigned)strlen(text));
+    osc_put(&g_fs.scr, g_nl, 1);
+    g_fs.dirty = 1;
+    return 0;
+}
+
+static void fs_sink(int pid, const unsigned char *b, unsigned n, void *ctx)
+{
+    (void)pid;
+    (void)ctx;
+    fs_unprompt();
+    osc_put(&g_fs.scr, b, n);
+    g_fs.dirty = 1;
+    g_fs.act_t = tod_us();
+}
+
+/* After the leave: what a reap drains goes to the line-mode terminal. */
+static void line_flush(void)
+{
+    if (g_lsn == 0)
+        return;
+    g_lsb[g_lsn] = '\0';
+    term_tput(g_lsb);
+    g_lsn = 0;
+}
+
+static void line_sink(int pid, const unsigned char *b, unsigned n, void *ctx)
+{
+    unsigned i;
+
+    (void)pid;
+    (void)ctx;
+    for (i = 0; i < n; i++) {
+        if (b[i] == OSC_E_NL) {
+            if (g_lsn == 0)
+                g_lsb[g_lsn++] = ' ';
+            line_flush();
+            continue;
+        }
+        if (g_lsn == OMVS_LINE_MAX)
+            line_flush();
+        g_lsb[g_lsn++] = b[i] ? (char)b[i] : ' ';
+    }
+}
+
+/* Children's output into the scrollback, unless MORE... holds it (§3: the
+** rings fill and their writers wait; nothing is lost). In chunks, so that
+** the drain stops within FS_DRAIN bytes of the row where MORE... begins
+** (run 20261214T122955Z-2297: a whole ring at once ran past it). */
+#define FS_DRAIN 512U
+static void fs_drain(void)
+{
+    while (g_fs.on && !osc_more(&g_fs.scr) && ose_tdrain(FS_DRAIN) > 0)
+        ;
+}
+
+static void fs_setstate(int st)
+{
+    if (g_fs.scr.state != OSC_S_SUBCMD)
+        g_fs.scr.state = st;
+}
+
+/* ---- entry and leave (§9a) */
+static void fs_free(void)
+{
+    free(g_fs.obuf);
+    free(g_fs.sbmem);
+    g_fs.obuf = 0;
+    g_fs.sbmem = 0;
+}
+
+/* L1-L6, on every way out; each step only if done, so a repeat is safe. */
+static void fs_leave(void)
+{
+    char m[180];
+    int r2 = 0, r3 = 0, r4 = 0, any = g_fs.e3 || g_fs.e4;
+
+    if (g_fs.on) {
+        ose_thup();                     /* L1: hangup, then one wake each  */
+        g_fs.on = 0;
+        term_hook(0);
+        ose_tsink(line_sink, 0);
+        ose_tset(0, 0);
+    }
+    if (g_fs.e3) {
+        r2 = g_fs.op.stlineno(1);       /* L2 (BREXX order, X-3)           */
+        r3 = g_fs.op.stfsmode(0);       /* L3                              */
+        g_fs.e3 = 0;
+    }
+    if (g_fs.e4) {
+        r4 = g_fs.op.sttmpmd(0);        /* L4                              */
+        g_fs.e4 = 0;
+    }
+    fs_free();                          /* L5                              */
+    if (!any)
+        return;
+    g_fs.lrc[0] = r2;
+    g_fs.lrc[1] = r3;
+    g_fs.lrc[2] = r4;
+    if (r2 || r3 || r4) {               /* L6                              */
+        sprintf(m, "omvs: terminal mode not fully restored (STLINENO/STFSMODE/STTMPMD rc=%d/%d/%d); "
+                "press CLEAR; LOGOFF if the screen stays unusable", r2, r3, r4);
+        term_tput(m);
+    }
+}
+
+static int fs_draw(void);
+
+/* E1-E5; any failure leaves line mode with one message (§9a). */
+static void fs_enter(void)
+{
+    unsigned pr = 0, pc = 0, ar = 0, ac = 0, rows, cols, lines, def;
+    char m[120];
+    int rc, i;
+
+    osc_mvsops(&g_fs.op);
+#ifdef OMVS_TEST_HOOKS
+    if (g_fs.fail >= 0 && g_fs.fail < OSC_FS_N)
+        osc_fsfail[g_fs.fail] = 1;
+#endif
+    /* E1: the larger of the two sizes, as BREXX and FSPROBE (Erase/Write
+    ** Alternate is used for every write) */
+    rc = g_fs.op.gtterm(&pr, &pc, &ar, &ac);
+    rows = pr;
+    cols = pc;
+    if (ar * ac > pr * pc) {
+        rows = ar;
+        cols = ac;
+    }
+    if (rc != 0 || rows < OSC_ROWS_MIN || cols < OSC_COLS_MIN || rows > OSC_ROWS_MAX || cols > OSC_COLS_MAX) {
+        sprintf(m, "omvs: full screen not available (GTTERM rc=%d, %ux%u); line mode", rc, rows, cols);
+        term_tput(m);
+        return;
+    }
+    /* E2: scrollback (F4: LINES refused below the spawn floor + 1 MiB) */
+    def = osc_deflines(rows, cols);
+    lines = g_fs.lines ? g_fs.lines : def;
+    for (;;) {
+        g_fs.sbmem = malloc(osc_sbsize(lines, cols));
+        if (g_fs.sbmem && fs_room(FS_ROOM))
+            break;
+        free(g_fs.sbmem);
+        g_fs.sbmem = 0;
+        if (lines == def)
+            break;
+        sprintf(m, "omvs: LINES(%u) refused: less than 1.5 MiB would stay free; LINES(%u) used", lines, def);
+        fs_warn(m);
+        lines = def;
+    }
+#ifdef OMVS_TEST_HOOKS
+    if (g_fs.fail == FS_E2_SEAM) {
+        free(g_fs.sbmem);
+        g_fs.sbmem = 0;
+    }
+#endif
+    if (g_fs.sbmem && osc_init(&g_fs.scr, rows, cols, lines, g_fs.sbmem) == 0) {
+        g_fs.obufn = osc_bufsize(&g_fs.scr);
+        g_fs.obuf = (unsigned char *)malloc(g_fs.obufn);
+    }
+    if (!g_fs.obuf) {
+        fs_free();
+        term_tput("omvs: full screen not available (no storage for the screen); line mode");
+        return;
+    }
+    if (g_fs.nesc == 0) {
+        g_fs.esc[0] = OSC_E_CENT;       /* F2 (b): the default escape ¢ X'4A' */
+        g_fs.nesc = 1;
+    }
+    osc_setesc(&g_fs.scr, g_fs.esc, g_fs.nesc);
+    for (i = 0; i < g_fs.npf; i++)
+        osc_setpf(&g_fs.scr, g_fs.pfn[i], g_fs.pff[i]);
+    if (g_fs.pfshow >= 0)
+        g_fs.scr.pfshow = g_fs.pfshow;
+    if (g_fs.alarm >= 0)
+        g_fs.scr.alarm = g_fs.alarm;
+    if (g_fs.autoscroll >= 0)
+        g_fs.scr.autoscroll = g_fs.autoscroll;
+    ott_sinit(&g_sess);
+    /* E3 */
+    rc = g_fs.op.stfsmode(1);
+    if (rc != 0) {
+        fs_free();
+        sprintf(m, "omvs: full screen not available (STFSMODE rc=%d); line mode", rc);
+        term_tput(m);
+        return;
+    }
+    g_fs.e3 = 1;
+    /* E4: KEYS=ALL, so that Clear and PA1 reach TGET (H-S12) */
+    rc = g_fs.op.sttmpmd(1 | OSC_TMP_KEYS);
+    if (rc != 0) {
+        fs_leave();
+        sprintf(m, "omvs: full screen not available (STTMPMD rc=%d); line mode", rc);
+        term_tput(m);
+        return;
+    }
+    g_fs.e4 = 1;
+    /* E5 */
+    g_fs.on = 1;
+    g_fs.settle_t = FS_T_SETTLE;
+    g_fs.scr.state = OSC_S_RUNNING;
+    if (fs_draw() != 0)
+        return;                         /* fs_draw left and said why       */
+    term_hook(fs_put);
+    ose_tsink(fs_sink, 0);
+    ose_tset(&g_sess, 0);
+    g_fs.act_t = tod_us();
+}
+
+/* A TPUT or TGET failure after entry: leave, say why, go on in line mode. */
+static void fs_fail(const char *what, int rc)
+{
+    char m[100];
+
+    fs_leave();
+    sprintf(m, "omvs: full screen ended: %s rc=%d; continuing in line mode", what, rc);
+    term_tput(m);
+}
+
+/* Erase/Write the whole screen. 0, or -1 after a failure (now line mode). */
+static int fs_draw(void)
+{
+    unsigned n, now;
+    int rc;
+
+    if (!g_fs.on)
+        return -1;
+    n = osc_build(&g_fs.scr, g_fs.obuf, g_fs.obufn);
+    rc = n ? g_fs.op.tputfs(g_fs.obuf, n) : -1;
+    if (rc != 0) {
+        fs_fail("TPUT FULLSCR", rc);
+        return -1;
+    }
+    g_fs.dirty = 0;
+    now = tod_us();
+    /* R210-9 (H-S13): writes within FS_T_BURST of each other were twice
+    ** not all shown; one recovery write follows FS_T_SETTLE after the last */
+    if (g_fs.draws && now - g_fs.draw_t < FS_T_BURST)
+        g_fs.settle = 1;
+    g_fs.draws++;
+    g_fs.draw_t = now;
+    return 0;
+}
+
+/* R210-9: the recovery write (osc_settle: output rows and status only, so
+** what the user is typing is kept), once, FS_T_SETTLE after a burst. */
+static void fs_resettle(void)
+{
+    unsigned n;
+    int rc;
+
+    if (!g_fs.settle || !g_fs.on || tod_us() - g_fs.draw_t < g_fs.settle_t)
+        return;
+    g_fs.settle = 0;
+    n = osc_settle(&g_fs.scr, g_fs.obuf, g_fs.obufn);
+    rc = n ? g_fs.op.tputfs(g_fs.obuf, n) : -1;
+    if (rc != 0) {
+        fs_fail("TPUT FULLSCR", rc);
+        return;
+    }
+    g_fs.settles++;
+}
+
+/* ---- generations (§7): one per foreground job */
+static void fg_begin(void)
+{
+    if (!g_fs.on)
+        return;
+    g_fs.gen = ++g_fs.gens;             /* never 0 within the session      */
+    if (g_fs.gen == 0)
+        g_fs.gen = ++g_fs.gens;
+    if (ott_newgen(&g_sess, g_fs.gen, osp_mvsops()) != 0)
+        say("omvs: the input slot was not empty at a new job (unexpected)");
+    ose_tset(&g_sess, g_fs.gen);
+    g_fs.intr_gen = 0;
+    g_fs.confirm = 0;
+}
+
+/* After every process of the generation was reaped (step 4). */
+static void fg_end(void)
+{
+    if (g_fs.gen == 0)
+        return;
+    ose_tset(g_fs.on ? &g_sess : 0, 0);
+    if (ott_endgen(&g_sess, osp_mvsops()) == 1)
+        say("omvs: input not read by the command was discarded (RETRIEVE recalls it)");
+    g_fs.gen = 0;
+    g_fs.confirm = 0;
+    if (g_fs.on) {
+        g_fs.scr.intr = 0;
+        g_fs.scr.notacc = 0;            /* the job that refused it has ended */
+    }
+}
+
+/* ---- keys (§4) */
+static void fs_echo(const unsigned char *b, unsigned n, int hidden)
+{
+    g_fs.popen = 0;                     /* the echo goes after the prompt */
+    if (hidden)
+        return;
+    osc_put(&g_fs.scr, b, n);
+    osc_put(&g_fs.scr, g_nl, 1);
+}
+
+/* F1 (a), design §6: escape + c/v alone, or PA1. */
+static int fs_intr(int prompt)
+{
+    char m[OSC_MSG_MAX + 1];
+    unsigned now = tod_us();
+    int k, at;
+
+    if (prompt)                         /* nothing to interrupt: a new prompt */
+        return FK_LINE;
+    if (g_fs.gen == 0)                  /* `wait`: it ends                 */
+        return FK_WINTR;
+    if (g_fs.intr_gen == g_fs.gen && now - g_fs.intr_t < FS_T_INTR2 && g_fs.wp) {
+        at = sprintf(m, "omvs: end the foreground command (pids");
+        for (k = 0; k < g_fs.wn; k++)
+            if (g_fs.wp[k] > 0)
+                at += sprintf(m + at, " %d", g_fs.wp[k]);
+        strcpy(m + at, ")? Type y and press Enter");
+        osc_setmsg(&g_fs.scr, m);
+        g_fs.confirm = 1;
+        return FK_NONE;
+    }
+    ose_tintr(g_fs.gen);
+    g_fs.intr_gen = g_fs.gen;
+    g_fs.intr_t = now;
+    g_fs.scr.intr = 1;
+    return FK_NONE;
+}
+
+/* Enter with the input field (§3, §5, §7 "Publish"). */
+static int fs_line(int prompt, int control, char *line, int *len)
+{
+    OSC_SCR *s = &g_fs.scr;
+    unsigned char out[OTTY_SLOT + 1], echo[OSC_INPUT_MAX];
+    unsigned outn = 0, flags = 0, en = s->inlen;
+    int cv, hid = s->hidden;
+
+    memcpy(echo, s->in, en);
+    if (g_fs.confirm && !prompt) {
+        g_fs.confirm = 0;
+        if (en == 1 && (echo[0] == 'y' || echo[0] == 'Y')) {
+            osc_accept(s);
+            fs_echo(echo, en, hid);
+            return FK_ENDJOB;
+        }
+    }
+    cv = osc_conv(s, s->in, s->inlen, control, out, &outn, &flags);
+    if (cv == OSC_CV_LONG) {
+        osc_setmsg(s, "omvs: input longer than 255 bytes is not accepted");
+        return FK_NONE;
+    }
+    if (cv == OSC_CV_INTR) {
+        osc_accept(s);
+        fs_echo(echo, en, hid);
+        return fs_intr(prompt);
+    }
+    if (prompt) {                       /* the shell's own line: as typed, as in line mode */
+        osc_accept(s);
+        fs_echo(echo, en, hid);
+        memcpy(line, echo, en);
+        *len = (int)en;
+        return FK_LINE;
+    }
+    if (g_fs.gen == 0) {                /* `wait`: no job reads the terminal */
+        s->notacc = 1;
+        return FK_NONE;
+    }
+    if (en == 0 && flags == 0 && !ott_rwaiting(&g_sess, osp_mvsops()))
+        return FK_REFRESH;              /* an empty Enter nobody waits for */
+    if (!(flags & (OSC_FL_CTRLD | OSC_FL_NONL)))
+        out[outn++] = OSC_E_NL;
+    if (ott_publish(&g_sess, out, outn, flags, osp_mvsops()) != 0) {
+        s->notacc = 1;                  /* the slot is full: NOT ACCEPTED  */
+        return FK_NONE;
+    }
+    osc_accept(s);
+    fs_echo(echo, en, hid);
+    return FK_REFRESH;
+}
+
+static void fs_help(void)
+{
+    static const char *const h[] = {
+        "omvs: HELP (OSE-210, one panel). Keys:",
+        "  PF1 Help  PF2 SubCmd  PF3 Return  PF4 Top  PF5 Bottom",
+        "  PF6 TSO (not provided)  PF7 BackScr  PF8 Scroll",
+        "  PF9 NextSess (not provided: one session)  PF10 Refresh",
+        "  PF11 FwdRetr  PF12 Retrieve  (PF13-24 the same)",
+        "  PA1 interrupt (twice: offer to end the command)",
+        "  Clear, PA2 redraw  PA3 refresh",
+        "Escape (ESC= on the PF line) + c or v alone: interrupt;",
+        "  + d at the end: end of file; + a letter: Ctrl-letter;",
+        "  at the end alone: no newline; twice: the character.",
+        "Subcommands (PF2): RETURN QUIT HIDE NOHIDE PFSHOW NOPFSHOW",
+        "  ALARM NOALARM AUTOSCROLL NOAUTOSCROLL TOP BOTTOM SCROLL",
+        "  BACKSCR HALFSCR REFRESH RETRIEVE FWDRETR HELP",
+        0
+    };
+    int i;
+
+    for (i = 0; h[i]; i++)
+        fs_put(h[i]);
+}
+
+static int fs_kres(int k, int prompt, char *line, int *len);
+
+/* A subcommand typed with PF2 or in SUBCOMMAND mode (§10). */
+static int fs_subcmd(int prompt, char *line, int *len)
+{
+    OSC_SCR *s = &g_fs.scr;
+    char w[16], m[80];
+    unsigned i = 0, j = 0;
+    int fn;
+
+    while (i < s->inlen && s->in[i] == OSC_E_BLANK)
+        i++;
+    while (i < s->inlen && s->in[i] != OSC_E_BLANK && j < sizeof w - 1)
+        w[j++] = (char)s->in[i++];
+    w[j] = '\0';
+    osc_accept(s);
+    if (j == 0)
+        return FK_NONE;
+    fn = osc_fname(w);
+    if (fn == OSC_F_NONE) {
+        sprintf(m, "omvs: %.15s is not a subcommand", w);
+        osc_setmsg(s, m);
+        return FK_NONE;
+    }
+    return fs_kres(osc_key(s, fn), prompt, line, len);
+}
+
+static int fs_kres(int k, int prompt, char *line, int *len)
+{
+    switch (k) {
+    case OSC_K_LINE:
+        return fs_line(prompt, 0, line, len);
+    case OSC_K_CONTROL:
+        return fs_line(prompt, 1, line, len);
+    case OSC_K_SUBCMD:
+        return fs_subcmd(prompt, line, len);
+    case OSC_K_REFRESH:
+        return FK_REFRESH;
+    case OSC_K_RETURN:
+        if (g_fs.scr.state == OSC_S_SUBCMD)
+            g_fs.scr.state = prompt ? OSC_S_INPUT : OSC_S_RUNNING;
+        return FK_NONE;
+    case OSC_K_HELP:
+        fs_help();
+        return FK_NONE;
+    case OSC_K_QUIT:
+        return FK_QUIT;
+    default:
+        return FK_NONE;
+    }
+}
+
+/* One inbound record (H-S4: AID first). */
+static int fs_key(unsigned n, int prompt, char *line, int *len)
+{
+    unsigned char aid;
+
+    g_fs.dirty = 1;
+    if (osc_parse(&g_fs.scr, g_fs.in, n, &aid) != 0)
+        return FK_NONE;
+    if (aid == OSC_AID_PA1)
+        return fs_intr(prompt);
+    return fs_kres(osc_key(&g_fs.scr, osc_aidfn(&g_fs.scr, aid)), prompt, line, len);
+}
+
+/* Test build (H-S13 hunt): every step of fs_wait goes into a silent log
+** with its time (_wlog shows it; it changes no timing); _wtrace also shows
+** each step at once (one draw per step: it changes the timing). */
+#ifdef OMVS_TEST_HOOKS
+#define FS_WLOG 48
+static struct { const char *w; int v; unsigned t; } g_wlog[FS_WLOG];
+static unsigned g_wlogn;
+
+static void fs_tr(const char *what, int v)
+{
+    char l[60];
+    unsigned i = g_wlogn++ % FS_WLOG;
+
+    g_wlog[i].w = what;
+    g_wlog[i].v = v;
+    g_wlog[i].t = tod_us();
+    if (!g_fs.trace || !g_fs.on)
+        return;
+    sprintf(l, "OMVST W %s %d", what, v);
+    fs_put(l);
+    fs_draw();
+}
+#define FS_TR(w, v) fs_tr(w, v)
+#else
+#define FS_TR(w, v) ((void)0)
+#endif
+
+/* ---- the prompt (INPUT) and the wait for a job (RUNNING/INPUT, §3) */
+
+/* The next command line; FSG_QUIT; or FSG_OFF if the screen was left. */
+static int fs_getline(char *line, int *len)
+{
+    unsigned n = 0;
+    int rc, k, shown = 0;
+
+    *len = 0;
+    fs_setstate(OSC_S_INPUT);
+    for (;;) {
+        fs_drain();
+        /* the prompt is the last row: again after output that came below
+        ** it (background output, HELP; run 20261214T122955Z-2297) */
+        if (!shown || !g_fs.popen) {
+            if (g_fs.scr.sb.open)
+                osc_put(&g_fs.scr, g_nl, 1);
+            osc_put(&g_fs.scr, (const unsigned char *)PROMPT " ", (unsigned)strlen(PROMPT " "));
+            g_fs.popen = 1;
+            shown = 1;
+        }
+        if (fs_draw() != 0)
+            return FSG_OFF;
+        FS_TR("PROMPT", g_fs.draws);
+        rc = OSC_TG_NONE;
+        while (g_fs.settle && g_fs.on) {    /* R210-9: no WAIT before it   */
+            rc = g_fs.op.tgetas(g_fs.in, sizeof g_fs.in, 0, &n);
+            if (rc != OSC_TG_NONE)
+                break;
+            usleep(FS_T_POLL);
+            fs_resettle();
+        }
+        if (!g_fs.on)
+            return FSG_OFF;
+        if (rc == OSC_TG_NONE)
+            rc = g_fs.op.tgetas(g_fs.in, sizeof g_fs.in, 1, &n);
+        FS_TR("PTGET", rc);
+        if (rc == OSC_TG_ATTN)          /* not expected under KEYS=ALL */
+            continue;
+        if (rc != OSC_TG_DATA) {
+            fs_fail("TGET ASIS", rc);
+            return FSG_OFF;
+        }
+        k = fs_key(n, 1, line, len);
+        if (k == FK_LINE) {
+            fs_setstate(OSC_S_RUNNING);
+            return FSG_LINE;
+        }
+        if (k == FK_QUIT)
+            return FSG_QUIT;
+    }
+}
+
+
+/* As ose_wset (pids) or ose_waitpid (pid), blocking, with the screen kept
+** alive. Never WAITs on an ECB: TGET NOWAIT, ose_wset/ose_waitpid
+** PR_WNOHANG and usleep (R210-4). */
+static int fs_wait(const int *pids, int n, int pid, int *st, PR_EXIT *e)
+{
+    unsigned now, len = 0;
+    int got, rc, k, input, first = 1;
+
+    g_fs.wp = pids;
+    g_fs.wn = pids ? n : 0;
+    g_fs.act_t = tod_us();
+    fs_setstate(OSC_S_RUNNING);
+    FS_TR("START", pid);
+    for (;;) {
+        if (!g_fs.on)                   /* left meanwhile: line mode       */
+            return pids ? ose_wset(pids, n, st, 0, e) : ose_waitpid(pid, st, 0, e);
+        FS_TR("REAP", pid);
+        got = pids ? ose_wset(pids, n, st, PR_WNOHANG, e) : ose_waitpid(pid, st, PR_WNOHANG, e);
+        FS_TR("GOT", got);
+        if (got != 0)
+            return got;
+        if (first) {
+            /* the echo and RUNNING, once something is left to wait for: a
+            ** child already ended costs no draw. Several full-screen writes
+            ** within a few ms, then TGET WAIT, lost the later ones at least
+            ** once (run 20261214T133100Z-7747, `wait`: 3 draws in 3 ms; the
+            ** shell was at its prompt). B-16. */
+            int drc;
+
+            first = 0;
+            drc = fs_draw();
+            FS_TR("STARTDRAW", drc);
+            (void)drc;
+        }
+        fs_drain();
+        fs_resettle();
+        FS_TR("DRAINED", 0);
+        now = tod_us();
+        input = now - g_fs.act_t >= FS_T_QUIET
+                || (now - g_fs.act_t >= FS_T_READER && ott_rwaiting(&g_sess, osp_mvsops()));
+        if (input) {
+            /* INPUT is shown, but TGET stays NOWAIT: a TGET WAIT here is not
+            ** ended by a child's exit, so `wait` on a silent background job
+            ** stalled until a key (H-S13, runs 20261214T122955Z-2297 and
+            ** 20261214T125917Z-7282). */
+            if (g_fs.scr.state == OSC_S_RUNNING) {
+                fs_setstate(OSC_S_INPUT);
+                if (fs_draw() != 0)
+                    continue;
+            } else if (g_fs.dirty && now - g_fs.draw_t >= FS_T_DRAW && fs_draw() != 0) {
+                continue;
+            }
+            g_fs.inwaits++;
+            rc = g_fs.op.tgetas(g_fs.in, sizeof g_fs.in, 0, &len);
+            FS_TR("INOWAIT", rc);
+            if (rc == OSC_TG_NONE) {
+                usleep(FS_T_POLL);
+                FS_TR("SLEPT", 1);
+                continue;
+            }
+        } else {
+            if (g_fs.dirty && now - g_fs.draw_t >= FS_T_DRAW && fs_draw() != 0)
+                continue;
+            g_fs.polls++;
+            rc = g_fs.op.tgetas(g_fs.in, sizeof g_fs.in, 0, &len);
+            FS_TR("NOWAIT", rc);
+            if (rc == OSC_TG_NONE) {
+                usleep(FS_T_POLL);
+                FS_TR("SLEPT", 0);
+                continue;
+            }
+        }
+        if (rc == OSC_TG_ATTN) {
+            k = fs_intr(0);
+        } else if (rc != OSC_TG_DATA) {
+            fs_fail("TGET ASIS", rc);
+            continue;
+        } else {
+            k = fs_key(len, 0, 0, 0);
+        }
+        g_fs.act_t = tod_us();
+        fs_setstate(OSC_S_RUNNING);
+        if (k == FK_WINTR)
+            return JW_INTR;
+        if (k == FK_QUIT)
+            osc_setmsg(&g_fs.scr, "omvs: QUIT: a command is running; interrupt it first (PA1)");
+        if (k == FK_ENDJOB && pids) {
+            int ended = ose_endset(pids, n);
+
+            if (ended < 0 && errno == EBUSY) {
+                say("omvs: a pipe of this job is held by another process; not ended");
+            } else if (ended < 0) {
+                proc_fatal("omvs: a process could not be ended (DETACH failed).");
+            } else {
+                if (auth_jscb())
+                    proc_fatal("omvs: SECURITY: JSCBAUTH was set when the processes were ended.");
+                g_fs.ended = ended;
+                return JW_ENDED;
+            }
+        }
+        fs_drain();
+        fs_draw();
+    }
+}
+
+static int fs_active(void)
+{
+    return g_fs.on;
+}
+
+static int fs_ended(void)
+{
+    return g_fs.ended;
+}
+
+/* Every blocking wait of the shell for its children. */
+static int job_wait(const int *pids, int n, int pid, int *st, PR_EXIT *e)
+{
+    if (g_fs.on)
+        return fs_wait(pids, n, pid, st, e);
+    return pids ? ose_wset(pids, n, st, 0, e) : ose_waitpid(pid, st, 0, e);
+}
+
+#ifdef OMVS_TEST_HOOKS
+/* OSE-210 test hooks (S-12, S-14, S-16): 1 if arg was one of them.
+**   _fsfail K  the next call of kind K (OSC_FS_*: 0 GTTERM, 1 STFSMODE,
+**              2 STTMPMD, 3 STLINENO, 4 TPUT, 5 TGET) fails with RC 99
+**   _fsstat    OMVST FS ON= R= C= L= GEN= P= W= D= S= LRC=l2/l3/l4 (S: recovery
+**              writes, R210-9)
+**   _settle MS the recovery write's delay
+**   _tput text a line-mode TPUT under the screen, as a child's own TPUT
+**              (H-S11)
+**   _drawtest N G  N full-screen writes G ms apart, each after a line
+**              "OMVST DRAW k OF N"; then "OMVST DRAWTEST ... RCS rc/ms ..."
+**              (which consecutive writes reach the terminal, H-S13) */
+static int fs_hook(const char *arg)
+{
+    char m[120];
+
+    if (strncmp(arg, "_fsfail ", 8) == 0 && arg[8] >= '0' && arg[8] < '0' + OSC_FS_N) {
+        osc_fsfail[arg[8] - '0'] = 1;
+        sprintf(m, "OMVST FSFAIL %c", arg[8]);
+        say(m);
+        return 1;
+    }
+    if (strcmp(arg, "_fsstat") == 0) {
+        sprintf(m, "OMVST FS ON=%d R=%u C=%u L=%u GEN=%u P=%u W=%u D=%u S=%u LRC=%d/%d/%d", g_fs.on,
+                g_fs.scr.rows, g_fs.scr.cols, g_fs.scr.sb.lines, g_fs.gen, g_fs.polls, g_fs.inwaits,
+                g_fs.draws, g_fs.settles, g_fs.lrc[0], g_fs.lrc[1], g_fs.lrc[2]);
+        say(m);
+        return 1;
+    }
+    if (strncmp(arg, "_settle ", 8) == 0) {
+        /* the recovery write's delay in ms (R210-9 test: time to type) */
+        g_fs.settle_t = (unsigned)atoi(arg + 8) * 1000U;
+        sprintf(m, "OMVST SETTLE %u", g_fs.settle_t / 1000U);
+        say(m);
+        return 1;
+    }
+    if (strcmp(arg, "_wlog") == 0) {
+        /* the last steps, oldest first, packed: name value +ms (since the
+        ** previous step) */
+        unsigned i, k, n = g_wlogn < FS_WLOG ? g_wlogn : FS_WLOG, prev = 0;
+        char e[40];
+
+        strcpy(m, "OMVST WL");
+        for (k = 0; k < n; k++) {
+            i = (g_wlogn - n + k) % FS_WLOG;
+            sprintf(e, " %s %d +%u", g_wlog[i].w, g_wlog[i].v,
+                    k ? (g_wlog[i].t - prev) / 1000 : 0);
+            prev = g_wlog[i].t;
+            if (strlen(m) + strlen(e) > 78) {
+                say(m);
+                strcpy(m, "OMVST WL");
+            }
+            strcat(m, e);
+        }
+        say(m);
+        say("OMVST WL END");
+        g_wlogn = 0;
+        return 1;
+    }
+    if (strcmp(arg, "_wtrace") == 0) {
+        g_fs.trace = !g_fs.trace;
+        sprintf(m, "OMVST WTRACE %d", g_fs.trace);
+        say(m);
+        return 1;
+    }
+    if (strncmp(arg, "_drawtest ", 10) == 0 && g_fs.on) {
+        /* N draws G ms apart, each after a line naming it; the TPUT RCs */
+        int n = 0, g = 0, k, at;
+        unsigned t0;
+
+        sscanf(arg + 10, "%d %d", &n, &g);
+        if (n < 1 || n > 9)
+            n = 3;
+        at = sprintf(m, "OMVST DRAWTEST N=%d G=%d RCS", n, g);
+        for (k = 1; k <= n && g_fs.on; k++) {
+            char l[40];
+            unsigned len;
+
+            sprintf(l, "OMVST DRAW %d OF %d", k, n);
+            fs_put(l);
+            t0 = tod_us();
+            len = osc_build(&g_fs.scr, g_fs.obuf, g_fs.obufn);
+            at += sprintf(m + at, " %d/%u", g_fs.op.tputfs(g_fs.obuf, len), (tod_us() - t0) / 1000);
+            if (g > 0)
+                usleep((unsigned)g * 1000U);
+        }
+        say(m);
+        return 1;
+    }
+    if (strncmp(arg, "_tput ", 6) == 0) {
+        sprintf(m, "OMVST TPUT RC=%d", term_tput(arg + 6));
+        say(m);
+        return 1;
+    }
+    return 0;
+}
+#endif
+
+/* The T_end poll of a refused pipeline (OSE-209 J-4): the screen drains. */
+static void fs_tick(void)
+{
+    if (!g_fs.on)
+        return;
+    fs_drain();
+    if (g_fs.dirty && tod_us() - g_fs.draw_t >= FS_T_DRAW)
+        fs_draw();
 }
 
 /* OSE-209 §4 check 2: a stage that names a built-in, `wait` or `exit`. */
@@ -905,6 +1977,7 @@ static void run_job(char **stage, int n)
         fatal_end(1, attn_off());
     build_env();
     getcwd(cwd, sizeof cwd);
+    fg_begin();                         /* OSE-210 §7 step 1: one job, one generation */
     t0 = tod_us();
     /* right to left: no writer starts without its reader (§4) */
     for (k = n - 1; k >= 0; k--) {
@@ -952,6 +2025,7 @@ static void run_job(char **stage, int n)
             if (got < 0)
                 break;
             usleep(T_TICK_US);
+            fs_tick();                  /* OSE-210 J-4: the screen keeps draining */
             g_job.ticks++;
         }
         if (live > 0) {
@@ -983,11 +2057,26 @@ static void run_job(char **stage, int n)
         }
     }
     while (live > 0) {                  /* reap each as it ends (§5) */
-        got = ose_wset(g_job.pid, n, &st, 0, &e);
+        int left[SH_STAGES_MAX];
+
+        for (k = 0; k < n; k++)         /* OSE-210: the live ones (F1 ends only these) */
+            left[k] = done[k] ? 0 : g_job.pid[k];
+        got = job_wait(left, n, 0, &st, &e);
+        if (got == JW_ENDED) {          /* F1: the user confirmed the end (§6) */
+            for (k = 0; k < n; k++)
+                if (left[k])
+                    done[k] = 2;        /* ended by the shell: no PR_EXIT */
+            g_job.ended += fs_ended();
+            sayn("omvs: ended %d processes", fs_ended(), 0, 0);
+            live = 0;
+            break;
+        }
         if (got <= 0)
             break;
         live -= job_reaped(got, &e, n, ends, done);
     }
+    if (live == 0)
+        fg_end();                       /* OSE-210 §7 step 4 */
     g_job.wt_us = tod_us() - t1;
     /* messages in stage order, after the job (§5) */
     st = 0;
@@ -996,6 +2085,8 @@ static void run_job(char **stage, int n)
             st = stage_end(word[k], &ends[k]);
     if (refused >= 0)
         g_status = (g_job.ended > 0 || !done[n - 1]) ? (rc == ENOENT ? 127 : 126) : st;
+    else if (g_job.ended > 0)
+        g_status = EXIT_ATTN;           /* OSE-210 F1: ended after an interrupt */
     else
         g_status = st;
     if (n == 1 && done[0] == 1) {       /* _status (OSE-103 fields), test build */
@@ -1144,38 +2235,52 @@ static int shell(SHELLCTX *ctx)
 {
     char line[OMVS_LINE_MAX + 1];
     const char *arg;
-    int len, rc, code, errors = 0, warned = 0, kind;
+    int len, rc, code, errors = 0, warned = 0, kind, fr;
     PR_PSTAT p;
 
     for (;;) {
         if (auth_jscb())                /* OSE-203: at every prompt */
             proc_fatal("omvs: SECURITY: JSCBAUTH is set at the prompt.");
-        say(PROMPT);
         memset(line, 0, sizeof line);
-        rc = term_get(line, OMVS_LINE_MAX, &len);
-        if (g_after_wait) {             /* see run_wait() */
-            g_after_wait = 0;
-            if (attn_seen()) {
-                say("omvs: attention during wait ignored");
-                continue;
+        len = 0;
+        /* OSE-210: the input line of the full screen, else line mode */
+        fr = fs_active() ? fs_getline(line, &len) : FSG_OFF;
+        if (fr != FSG_OFF) {
+            g_after_wait = 0;           /* no TGET RC 8 to absorb there */
+        } else {
+            say(PROMPT);
+            memset(line, 0, sizeof line);
+            rc = term_get(line, OMVS_LINE_MAX, &len);
+            if (g_after_wait) {         /* see run_wait() */
+                g_after_wait = 0;
+                if (attn_seen()) {
+                    say("omvs: attention during wait ignored");
+                    continue;
+                }
             }
-        }
-        if (attn_seen()) {
-            sayn("omvs: attention (TGET rc=%d) - leaving the shell", rc, 0, 0);
-            ctx->exit_code = EXIT_ATTN;
-            return 0;
-        }
-        if (rc != 0) {
-            sayn("omvs: terminal read failed, TGET rc=%d length=%d", rc, len, 0);
-            if (++errors >= MAX_READ_ERRORS) {
-                ctx->exit_code = 1;
+            if (attn_seen()) {
+                sayn("omvs: attention (TGET rc=%d) - leaving the shell", rc, 0, 0);
+                ctx->exit_code = EXIT_ATTN;
                 return 0;
             }
-            continue;
+            if (rc != 0) {
+                sayn("omvs: terminal read failed, TGET rc=%d length=%d", rc, len, 0);
+                if (++errors >= MAX_READ_ERRORS) {
+                    ctx->exit_code = 1;
+                    return 0;
+                }
+                continue;
+            }
+            errors = 0;
         }
-        errors = 0;
         line[len] = '\0';
-        kind = line_classify(line, &code, &arg);
+        if (fr == FSG_QUIT) {           /* QUIT (§10): as exit */
+            kind = LINE_EXIT;
+            code = 0;
+            arg = line;
+        } else {
+            kind = line_classify(line, &code, &arg);
+        }
         if (kind != LINE_EXIT)
             warned = 0;
         switch (kind) {
@@ -1216,9 +2321,7 @@ int main(int argc, char **argv)
 
     ctx.exit_code = 0;
     ctx.raw_abend = 0;
-
-    say(BANNER1);
-    say(BANNER2);
+    fs_opts(argc, argv);                /* OSE-210 start operands (§10) */
 #ifdef OMVS_TEST_HOOKS
     if (argc > 1 && (strcmp(argv[1], "_nostax") == 0 || strcmp(argv[1], "_NOSTAX") == 0))
         attn_rc = 99;
@@ -1229,11 +2332,21 @@ int main(int argc, char **argv)
 #endif
         attn_rc = attn_on();
     if (attn_rc != 0) {
+        say(BANNER1);
+        say(BANNER2);
         sayn("omvs: attention exit could not be set (STAX rc=%d) - not starting", attn_rc, 0, 0);
         finish();
         sayn("omvs: exit %d", EXIT_NOSTAX, 0, 0);
         return EXIT_NOSTAX;
     }
+    /* OSE-210: full screen before any line-mode output, which TSO would
+    ** hold with *** (probe G-CP run 20261214T053513Z-64123) */
+    if (!g_fs.linemode)
+        fs_enter();
+    say(BANNER1);
+    say(BANNER2);
+    for (attn_rc = 0; attn_rc < g_fs.nwarn; attn_rc++)
+        say(g_fs.warn[attn_rc]);
 
     /* Can this user obtain the authorization libufs needs? Released at once,
     ** and proven released before the prompt. */
@@ -1248,6 +2361,16 @@ int main(int argc, char **argv)
     }
 
     rc = try(shell, &ctx);
+#ifdef OMVS_TEST_HOOKS
+    if (ctx.raw_abend == 2 && fs_active()) {
+        /* OSE-210 S-15 (H-S10): an unrecovered ABEND while the full screen
+        ** is on. The attention exit is cancelled and authorization is not
+        ** held (only read); no leave sequence runs. */
+        attn_off();
+        __asm__("ABEND\t3909" : : : "0", "1", "14", "15", "memory");
+    }
+#endif
+    fs_leave();                         /* OSE-210 §9a: before every message below */
     if (rc != 0 && !g_proc_fatal) {
         sayn("omvs: recovered from ABEND S%03X U%04d", (rc >> 12) & 0xFFF, rc & 0xFFF, 0);
         ctx.exit_code = EXIT_ABEND;
@@ -1256,6 +2379,7 @@ int main(int argc, char **argv)
         end_children();                 /* fatal here, outside try(), if not clean */
     if (g_proc_fatal)                   /* a process-side fatal end in shell() */
         fatal_end(auth_end(), attn_off());
+    line_flush();                       /* OSE-210: a child's last partial line */
     fs_left = fs_close();
     finish();
     if (fs_left)
@@ -1264,7 +2388,7 @@ int main(int argc, char **argv)
         say("omvs: authorization cleared (JSCBAUTH checked)");
 
 #ifdef OMVS_TEST_HOOKS
-    if (ctx.raw_abend) {
+    if (ctx.raw_abend == 1) {
         sayn("OMVST ABENDX BEGIN rc=%d", auth_begin(), 0, 0);
         hook_state("ABENDX-HELD");
         __asm__("ABEND\t3902" : : : "0", "1", "14", "15", "memory");

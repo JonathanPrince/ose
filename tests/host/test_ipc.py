@@ -22,8 +22,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CC = os.environ.get("OSE_HOST_CC") or shutil.which("gcc") or shutil.which("cc")
-IPC = ["src/ipc/osepipe.c", "src/ipc/osepipw.c"]
-PFD = ["src/libose/osepfd.c"]
+IPC = ["src/ipc/osepipe.c", "src/ipc/osepipw.c", "src/ipc/osetty.c"]   # osetty.c: OSE-210
+PFD = ["src/libose/osepfd.c", "src/libose/osettyf.c"]
 
 
 def _code(path):
@@ -102,6 +102,85 @@ class DriverOracles(unittest.TestCase):
         self.assertIn('CHECKS["a_own_exit"] = st == "exit status 3" and kept(b, a)', text)
         self.assertIn('CHECKS["h_hp1_s202"], DATA["hp1"]["facts"] = hp1_result(text, alive)', text)
         self.assertNotIn("h_hp1_measured", text)
+
+
+@unittest.skipUnless(CC, "no host C compiler (gcc); set OSE_HOST_CC")
+class TtyChannel(unittest.TestCase):
+    """OSE-210: the terminal channel (design 2026-12-12 §7, §14): the slot
+    and hangup tests (R210-6, R210-7) and the channel tests, with the stub
+    machine of test_osepipe.c."""
+
+    def test_osetty(self):
+        with tempfile.TemporaryDirectory() as t:
+            exe = Path(t) / "test_osetty.exe"
+            cmd = [CC, "-std=gnu99", "-Wall", "-Werror", "-I", str(ROOT / "src" / "ipc"),
+                   "-I", str(ROOT / "src" / "libose"), "-o", str(exe),
+                   str(ROOT / "tests" / "host" / "c-ipc" / "test_osetty.c"),
+                   str(ROOT / "src" / "ipc" / "osetty.c"), str(ROOT / "src" / "ipc" / "osepipe.c"),
+                   str(ROOT / "src" / "libose" / "osettyf.c")]
+            b = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(b.returncode, 0, f"compile failed:\n{b.stdout}\n{b.stderr}")
+            r = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+            m = re.search(r"SUMMARY (\d+) (\d+)", r.stdout)
+            self.assertIsNotNone(m, r.stdout)
+            self.assertEqual(int(m.group(2)), 0, r.stdout)
+            self.assertGreaterEqual(int(m.group(1)), 150)
+            self.assertEqual(r.returncode, 0, r.stdout)
+
+
+class TtySourceRules(unittest.TestCase):
+    """OSE-210 rules the host test cannot run (prspawn.c is MVS code)."""
+
+    def test_wrabt_is_osp_write_without_abort(self):
+        text = _code("src/ipc/osepipe.c")
+        self.assertIn("return osp_wrabt(p, buf, n, o, 0, 0);", _body(text, "long osp_write("))
+        body = _body(text, "long osp_wrabt(")
+        # the abort test only after the clear and its re-check, and after a wake
+        i_clear, i_abort, i_wait = (body.index("clear_ecb(&p->wecb, o);"),
+                                    body.rindex("if (abort && (e = abort(actx)) != 0)"),
+                                    body.index("o->wait(&p->wecb, o->ctx);"))
+        self.assertLess(i_clear, i_abort)
+        self.assertLess(i_abort, i_wait)
+        self.assertIn("if (abort && woke) {", body)
+
+    def test_force_before_detach(self):
+        body = _body(_code("src/process/prspawn.c"), "static int end_one(int i)")
+        self.assertLess(body.index("ott_force(m->att, osp_mvsops());"), body.index("DETACH (%1)"))
+
+    def test_cleanup_closes_the_ring(self):
+        text = _code("src/process/prspawn.c")
+        body = _body(text, "static int do_pclose(PR_MVS *m)")
+        self.assertIn("osp_setf(m->ring, OSP_WCLOSED, o);", body)
+        self.assertIn("osp_finish(m->ring, OSP_WRITE, o);", body)
+        self.assertIn("if (m->pipes || m->ring) {", _body(text, "static int pr_thread("))
+
+    def test_reap_drains_before_it_frees(self):
+        body = _body(_code("src/process/prspawn.c"), "static void reap(int i)")
+        i_det = body.index("cthread_detach(m->task)")
+        i_drain = body.index("ott_drain(m->ring")
+        i_free = body.index("free(m->ring);")
+        self.assertLess(i_det, i_drain)
+        self.assertLess(i_drain, i_free)
+
+    def test_spawn_reader_rules(self):
+        body = _body(_code("src/process/prspawn.c"), "int ose_spawn(")
+        self.assertIn('"a terminal fd 0 only for a foreground job"', body)
+        self.assertIn('"a second terminal reader in one job"', body)
+        # the map gets TTY entries only under a session (full screen)
+        self.assertIn("if (g_sess) {", body)
+        self.assertIn("osp_maptty(&m->fdmap, k, m->att);", body)
+
+    def test_hangup_before_the_wakes(self):
+        body = _body(_code("src/process/prspawn.c"), "void ose_thup(void)")
+        self.assertLess(body.index("ott_hangup(g_sess"), body.index("ott_hupw(m->att"))
+        self.assertIn("!m->forced", body)
+
+    def test_channel_has_no_svc_or_lock(self):
+        for f in ("src/ipc/osetty.c", "src/libose/osettyf.c"):
+            text = _code(f)
+            self.assertNotIn("__asm__", text, f)
+            self.assertNotRegex(text, r"\bENQ\b|\b(lock|unlock)\s*\(", f)
+            self.assertNotRegex(text, r"#include\s*<(mvs|ibm|s370)/", f)
 
 
 class SourceRules(unittest.TestCase):
@@ -187,7 +266,7 @@ class SourceRules(unittest.TestCase):
     def test_pr_thread_closes_in_a_second_try(self):
         text = _code("src/process/prspawn.c")
         body = _body(text, "static int pr_thread(")
-        i_call, i_done = body.index("try(do_call, &m->req)"), body.index("m->req.done = 1;\n    if (m->pipes)")
+        i_call, i_done = body.index("try(do_call, &m->req)"), body.index("m->req.done = 1;\n    if (m->pipes || m->ring)")
         i_pc = body.index("try(do_pclose, m)")
         self.assertLess(i_call, i_done)
         self.assertLess(i_done, i_pc)

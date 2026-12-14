@@ -4,7 +4,10 @@
 ** because one module runs at most once at a time, OSE-203 design §4).
 ** Linked with the OSE file layer (src/libose) built with -DOSE_TFD_SEAM, so
 ** read(0), write(1), write(2), close, isatty and fstat are libose's.
-** Reports go through TPUT (src/omvs/omvsterm.c term_put), never through
+** OSE-210 (design 2026-12-12 §16): under the full-screen shell, where fd
+** 2 is a TTY descriptor (osettyf.h), every report goes to fd 2 with write
+** instead, so that it reaches the screen through the channel; otherwise
+** reports go through TPUT (src/omvs/omvsterm.c term_put), never through
 ** the descriptors under test, except in probe mode (printf: it also runs as
 ** a batch step, where there is no terminal). Design:
 ** docs/research/2026-12-12-libose-terminal-descriptors-design.md §9.
@@ -30,6 +33,8 @@
 **   ttyt fail         T-F1: the TPUT seam (otfd_failput) at each flush site;
 **                     TTYT F1..F4 lines (below); F4's line is never shown
 **   ttyt flood n=N    T-A2 (H-T3): N lines on fd 1; TTYT FLOOD OK=k ERR=e E=..
+**                     SHORT=s (E= the errno of the last failed write, s the
+**                     writes that returned a partial count; OSE-210)
 **   ttyt probe        T-N1, T-I1: printf
 **                       TTYT PROBE R0=r E0=.. W1=w E1=.. TTY0=t ET0=.. TTY1=t
 **                       M0=<st_mode octal or -1>
@@ -43,8 +48,20 @@
 #include <sys/stat.h>
 #include "omvs.h"
 #include "osetfd.h"                   /* otfd_failput (-DOSE_TFD_SEAM) */
+#include "osettyf.h"                  /* ottf_is (OSE-210)                */
 
 static char g_msg[OMVS_LINE_MAX + 40];
+
+/* One report line: TPUT, or fd 2 under the full-screen shell (OSE-210). */
+static void say_line(const char *t)
+{
+    if (ottf_is(2)) {
+        write(2, t, strlen(t));
+        write(2, "\n", 1);             /* X'15' (cc370) */
+    } else {
+        term_put(t);
+    }
+}
 static unsigned char g_buf[400];
 static unsigned char g_all[400];
 static int g_nall;
@@ -111,7 +128,7 @@ static int do_echo(int n)
     }
     hex(h, g_all, g_nall, 100);
     sprintf(g_msg, "TTYT ECHO READS=%d BYTES=%ld X=%s", k, total, h);
-    term_put(g_msg);
+    say_line(g_msg);
     return r < 0 ? 2 : 0;
 }
 
@@ -126,7 +143,7 @@ static int do_hex(void)
     }
     hex(h, g_all, g_nall, 100);
     sprintf(g_msg, "TTYR HEX BYTES=%ld R=%ld E=%s X=%s", total, r, ename(r < 0 ? errno : 0), h);
-    term_put(g_msg);
+    say_line(g_msg);
     return r < 0 ? 2 : 0;
 }
 
@@ -145,15 +162,15 @@ static int do_dump(int n)
         hex(h, g_buf, (int)r, DUMP_LINE);
         sprintf(g_msg, "TTYT D%d N=%ld E=%s X=%s", i, r, ename(r < 0 ? errno : 0),
                 r > DUMP_LINE ? "" : h);
-        term_put(g_msg);
+        say_line(g_msg);
         for (k = 0; r > DUMP_LINE && k < (int)r; k += DUMP_ROW) {  /* every byte, R208-11 */
             hex(h, g_buf + k, (int)r - k, DUMP_ROW);
             sprintf(g_msg, "TTYT D%d R=%s", i, h);
-            term_put(g_msg);
+            say_line(g_msg);
         }
     }
     sprintf(g_msg, "TTYT DUMP DONE RC=%d", otfd_lastrc());
-    term_put(g_msg);
+    say_line(g_msg);
     return 0;
 }
 
@@ -182,17 +199,17 @@ static int do_lines(void)
     otfd_tron = 0;
     for (i = 0; i < otfd_ntrace; i++) {
         sprintf(g_msg, "TTYT P%d F=%d L=%d", i + 1, otfd_trace[i].fd, otfd_trace[i].len);
-        term_put(g_msg);
+        say_line(g_msg);
         for (k = 0; k < otfd_trace[i].len; k += TRACE_ROW) {   /* every byte */
             hex(h, otfd_trace[i].b + k, otfd_trace[i].len - k, TRACE_ROW);
             sprintf(g_msg, "TTYT P%d X=%s", i + 1, h);
-            term_put(g_msg);
+            say_line(g_msg);
         }
     }
     sprintf(g_msg, "TTYT PUTS N=%d", otfd_ntrace);
-    term_put(g_msg);
+    say_line(g_msg);
     write(1, "PART", 4);                /* the terminator sends it */
-    term_put("TTYT LINES DONE");
+    say_line("TTYT LINES DONE");
     return 0;
 }
 
@@ -204,14 +221,14 @@ static int do_mix(void)
     write(1, "W2\n", 3);
     printf("P3\n");
     write(1, "W3\n", 3);
-    term_put("TTYT MIX DONE");
+    say_line("TTYT MIX DONE");
     return 0;
 }
 
-static void rep(const char *what, long r)
+static void rep_rc(const char *what, long r)
 {
     sprintf(g_msg, "TTYT %s R=%ld E=%s", what, r, ename(r < 0 ? errno : 0));
-    term_put(g_msg);
+    say_line(g_msg);
 }
 
 static int do_fail(void)
@@ -221,47 +238,52 @@ static int do_fail(void)
     /* F1: inside write, the first line fails: -1 EIO */
     otfd_failput = 1;
     errno = 0;
-    rep("F1", write(1, "F1-LOST\n", 8));
+    rep_rc("F1", write(1, "F1-LOST\n", 8));
     /* F2: before a read: the read goes on; the next write EIO, then works */
     write(1, "F2-LOST", 7);
     otfd_failput = 1;
     errno = 0;
     r = read(0, g_buf, 300);
-    rep("F2READ", r);
+    rep_rc("F2READ", r);
     errno = 0;
-    rep("F2W1", write(1, "F2-NOT\n", 7));
+    rep_rc("F2W1", write(1, "F2-NOT\n", 7));
     errno = 0;
-    rep("F2W2", write(1, "F2-SHOWN\n", 9));
+    rep_rc("F2W2", write(1, "F2-SHOWN\n", 9));
     /* F3: close with a failing flush: -1 EIO, then EBADF */
     write(2, "F3-LOST", 7);
     otfd_failput = 1;
     errno = 0;
-    rep("F3CLOSE", close(2));
+    rep_rc("F3CLOSE", close(2));
     errno = 0;
-    rep("F3W", write(2, "x", 1));
+    rep_rc("F3W", write(2, "x", 1));
     /* F4: the terminator's flush fails: not reportable, line not shown */
     write(1, "F4-LOST", 7);
     otfd_failput = 1;
-    term_put("TTYT F4 ARMED");
+    say_line("TTYT F4 ARMED");
     return 0;
 }
 
 static int do_flood(int n)
 {
     char line[40];
-    int i, ok = 0, err = 0, e = 0;
+    int i, ok = 0, err = 0, e = 0, shrt = 0;
 
     for (i = 1; i <= n; i++) {
         int len = sprintf(line, "FLOOD %d\n", i);
-        if (write(1, line, (size_t)len) == len)
+        int r = (int)write(1, line, (size_t)len);
+
+        if (r == len) {
             ok++;
-        else {
+        } else {
             err++;
-            e = errno;
+            if (r < 0)
+                e = errno;
+            else                        /* interrupted after some bytes */
+                shrt++;
         }
     }
-    sprintf(g_msg, "TTYT FLOOD OK=%d ERR=%d E=%s", ok, err, ename(e));
-    term_put(g_msg);
+    sprintf(g_msg, "TTYT FLOOD OK=%d ERR=%d E=%s SHORT=%d", ok, err, ename(e), shrt);
+    say_line(g_msg);
     return 0;
 }
 
@@ -316,6 +338,6 @@ int main(int argc, char **argv)
     if (strcmp(mode, "probe") == 0)
         return do_probe();
     sprintf(g_msg, "TTYT USAGE: echo|hex|dump|lines|mix|fail|flood|probe");
-    term_put(g_msg);
+    say_line(g_msg);
     return 8;
 }

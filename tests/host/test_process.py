@@ -113,7 +113,18 @@ class SourceRules(unittest.TestCase):
         self.assertNotIn("ose_waitpid(", job)
         self.assertNotIn("ose_end_all(", job)
         self.assertEqual(job.count("ose_endset("), 1)
-        self.assertEqual(text.count("ose_endset("), 1, "only run_job ends a job")
+        # OSE-210 (design 2026-12-12 §6, §15 J-4): F1's confirmed end in the
+        # full-screen wait is the one other site, over the job's live pids only
+        self.assertEqual(text.count("ose_endset("), 2, "run_job and F1's confirmed end")
+        fsw = text[text.index("static int fs_wait(const int *pids, int n, int pid, int *st, PR_EXIT *e)\n{"):]
+        fsw = fsw[:fsw.index("\n}\n")]
+        self.assertEqual(fsw.count("ose_endset("), 1)
+        self.assertNotIn("ose_end_all(", fsw)
+        self.assertIn("if (k == FK_ENDJOB && pids) {", fsw)
+        self.assertLess(fsw.index("if (k == FK_ENDJOB && pids) {"), fsw.index("ose_endset(pids, n)"))
+        f_after = fsw[fsw.index("ose_endset(pids, n)"):]
+        self.assertLess(f_after.index('proc_fatal("omvs: a process could not be ended (DETACH failed).");'),
+                        f_after.index("if (auth_jscb())"))
         i_ref, i_tend = job.index("if (refused >= 0 && live > 0) {"), job.index("g_job.ticks < T_END_TICKS")
         i_end = job.index("ended = ose_endset(left, n);")
         self.assertLess(i_ref, i_tend)

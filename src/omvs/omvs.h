@@ -12,6 +12,8 @@
 
 /* ---- omvsterm.c */
 int  term_put(const char *text);            /* TPUT EDIT,WAIT; returns TPUT RC     */
+int  term_tput(const char *text);           /* always TPUT, never the hook         */
+void term_hook(int (*fn)(const char *text)); /* OSE-210: term_put goes to fn (0: TPUT) */
 int  term_get(char *buf, int max, int *len); /* TGET EDIT,WAIT; returns TGET RC     */
 int  attn_on(void);                    /* STAX: establish the attention exit */
 int  attn_off(void);                   /* STAX: cancel it; 0 = cancelled     */
