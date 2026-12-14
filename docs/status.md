@@ -100,6 +100,7 @@ Gate review by OSE-205 (2026-12-11): `docs/research/2026-12-11-m2-comparison-and
 | OSE-208 | libose terminal descriptors: fds 0–1 to TGET/TPUT when not pipes (ADR 0014 enabling card 1) | MERGED (2026-12-13 as `9380717`; phase 1 VERIFIED r4 `2806f3b`, phase 2 VERIFIED r7 `6cc03cd`; guest run `20261213T115719Z-20462` 23/23; H-T3 false, finding 4) | high, high review | coordinator |
 | OSE-209 | Production foreground pipelines in the native shell (ADR 0014 enabling card 2; after OSE-208) | MERGED (2026-12-13 as `400d229`; phase 1 VERIFIED r3 `e8af96b`, phase 2 VERIFIED r7 `c03196c`; guest run `20261213T185026Z-46648` 27/27; forced-end largest-block residue revised to 480 KiB) | high, high review | coordinator |
 | OSE-210 | OMVS-style full-screen terminal: output area, input line at the bottom, PF keys (z/OS OMVS alignment; the terminal part of M4, early) | MERGED (2026-12-14 as `18e1f1e`; phase 1 VERIFIED r3 `d2fa9a7`, phase 2 VERIFIED r6 `0324445`; guest run `20261214T175644Z-25602` 21/21 plus required H-S6; known limitation H-S13 with recovery write, accepted by the human; OSE-209 forced-end bound 488 KiB) | high, high review | coordinator |
+| OSE-211 | First stream-only utilities (ADR 0014 tranche 1: stdin/stdout filters such as `cat`, `wc`, `head`, `tail`, `tr`; no paths) | BACKLOG (proposed 2026-12-14 at the human's request; phase 1 design and full reuse evaluation; open: the first set, and the collision with the built-in `cat`) | high, high review | — |
 
 ## Decisions needed from the human
 Resolved for delivery policy (2026-12-11, human):

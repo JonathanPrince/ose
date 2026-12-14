@@ -1,0 +1,66 @@
+# OSE-211 — First stream-only utilities (ADR 0014 tranche 1)
+Status: BACKLOG (proposed 2026-12-14 at the human's request; phase 1 READY when the human releases it)
+Milestone: post-M2 functionality track (ADR 0014 decision 3, first tranche; single-user lab)
+Dependencies: OSE-208 (terminal descriptors), OSE-209 (foreground pipelines), OSE-210 (full-screen terminal): all MERGED; ADR 0012, 0013, 0014, 0015 (Accepted)
+Owner: —
+Risk: medium (first external user commands; process lifecycle, EBCDIC byte handling and possibly reused third-party source; no authorized code expected)
+Model tier: high
+Reviewer tier: high (independent)
+Budget: local-only
+Branch: task/OSE-211-stream-only-utilities
+Guest resources: phase 1 none; phase 2 lease required (see tasks/README.md)
+Baseline commit: —
+
+## Why here
+ADR 0014 decision 3 plans at least one user-visible consumer for each new substrate capability. Its tranche table says that after M2, once (1) libose terminal descriptors and (2) production foreground pipelines pass review, "plan stream-only filters and process/status utilities on their own cards". Both enabling cards are merged (OSE-208 `9380717`, OSE-209 `400d229`), and OSE-210 (`18e1f1e`) gives their output a screen. `docs/status.md` item 4 names these utility cards as the next step. Path-aware utilities (`cat FILE`, `cmp`, `wc FILE`) stay excluded until M-5 and an unauthorized libose/UFSD client path (ADR 0014 tranche 2).
+
+## Goal and non-goals
+Goal: a small first set of external utilities that read fd 0 and write fd 1 (and fd 2 for diagnostics) through libose, so they work alone on the terminal (line mode and full screen) and as stages of a foreground pipeline. Two phases, each reviewed:
+- **Phase 1 (design note and reuse evaluation, no code):**
+  - **The first set**, chosen by evidence, not by this list. Candidates: `cat` (stdin only), `wc` (`-l`, `-w`, `-c`), `head -n N`, `tail -n N` (bounded memory), `tr` (EBCDIC sets and ranges), `true`, `false`, `sleep N`. Name what is in, what waits, and why. One card per utility in phase 2 if the set is large (ADR 0014 "each on its own card"); this card may carry a first group of two or three.
+  - **Built-in collision.** The shell already has a built-in `cat` (OSE-104, file paths, runs in the SVC 244 window; `src/omvs/omvscmd.c:550`), and built-ins are refused in pipelines (`src/omvs/omvs.c:1952`). So `x | cat` fails today, and an external `cat` would share the built-in's name. Decide: rename one, let a pipeline stage resolve to `/bin/<word>` while a bare command keeps the built-in, retire the built-in's stdin case, or another rule. Check against POSIX and z/OS UNIX (human direction 2026-12-12: align as closely as possible) and state any divergence for `docs/compatibility.md`.
+  - **Runtime contract for a utility:** I/O only through libose `read`/`write` on fds 0–2 (libc370 stdio is a TSO line-mode TPUT and bypasses pipes and the full-screen scrollback: OSE-210 note §16, H-S11); exit status and the shell's report; diagnostics on fd 2 with the utility name; argument parsing within `PR_ARGS_MAX` 49 words and the parameter length limit (`src/process/process.h:24-35`), and the case of TSO CALL operands; `EINTR` and the short write from an interrupt (OSE-210 F1 as refined 2026-12-14); `EPIPE` when a later stage ends; EOF from the terminal (`¢d`, OSE-208 D1).
+  - **Character model:** EBCDIC CP037 (OSE-210 F2 (b)); newline X'15' for line counting; what `wc -w` treats as white space; `tr` ranges over EBCDIC (non-contiguous letters) and how POSIX character classes map; no locale.
+  - **Process and loading limits:** one running instance per module (ADR 0013 decision 4), so `cat | cat` is refused; keep and document it, or name the loading change as a separate card. Module names within 8 characters and their registry rows (`src/omvs/omvsreg.c`); 24-bit storage per module and per pipeline (OSE-205 budget); `tail`'s buffer bound.
+  - **Packaging and build:** one load module per utility or one module under several names (as PROCT/PROCU), cc370 build in `tests/guest/omvs/build.sh` or a new production build script, the OSELOAD deployment, and whether utilities live under `src/utils/` (note: `src/utils/hello` is not changed without asking).
+  - **Test plan:** host tests (byte-exact behaviour on EBCDIC input, option errors, exit status) and guest tests: each utility alone in line mode and in full screen, in a two-stage and a five-stage pipeline with a sha256 or count oracle, at EOF from the terminal, under PA1 (one affected call), and `_pstatus` back to its level after each case.
+- **Phase 2 (only after review and the human's approval of the set and the collision rule):** the utilities, registry rows, build and deployment, host and guest tests, `docs/compatibility.md` rows.
+
+Non-goals: any file operand or path access (M-5; ADR 0014 tranche 2); running a utility inside the SVC 244 window or as a built-in; job control, signals, locale; changing ADR 0013's one-instance rule or OSE-204's pipe protocol on this card; `sort`, `grep`/regex, `sed`, `awk` (each a parser or algorithm that needs its own full reuse evaluation and card); changing libc370.
+
+## Inputs and primary references
+Spec §3.1, §3.5, §7–8; ADR 0012 (reuse), 0013 (process contract), 0014 (tranches), 0015; design notes OSE-208 (`docs/research/` terminal descriptors: D1, §2–§7), OSE-209 (`2026-12-13-foreground-pipelines-design.md`), OSE-210 (`2026-12-12-omvs-full-screen-design.md` §3, §6, §7, §16, §17); `docs/research/2026-12-11-m2-comparison-and-storage-budget.md`; `docs/research/reuse-candidates.md` (rows deferred by OSE-018/OSE-105: sbase, toybox, BSD userland, BusyBox, Heirloom); `docs/compatibility.md`; R0 code: `src/omvs/omvscmd.c` (built-in `cat`), `tests/guest/ipc/pipet.c` and `tests/guest/tty/ttyt.c` (stream test programs on libose fds), `src/omvs/omvsreg.c`; POSIX.1-2017 utility pages for each candidate; IBM z/OS UNIX System Services Command Reference for the same utilities.
+
+## Allowed files / interfaces
+Phase 1: the design note under `docs/research/`, `docs/research/README.md`, `docs/research/reuse-candidates.md` (rows for this evaluation), `docs/status.md` (this card's row), this card, `tasks/usage.jsonl`. Phase 2: what the reviewed design names (expected: new utility sources, `src/omvs/omvsreg.c`, the shell's command resolution only if the collision rule needs it, the build and deployment scripts, host and guest tests, `docs/compatibility.md`). Nothing else without asking.
+
+## Reuse check
+Full evaluation required at phase 1 (ADR 0012 item 1: non-trivial user-facing utilities, and `tr`/`wc` character handling).
+- **R0:** the built-in `cat`'s stream loop and the stream test programs (`pipet.c`, `ttyt.c`); factor rather than copy.
+- **Serious candidates to evaluate from pinned primary sources** (the OSE-018/OSE-105 rows deferred them only because path access was missing; stream-only use removes that reason): toybox (project publishes 0BSD), sbase (MIT), a BSD userland (OpenBSD or FreeBSD, BSD), BusyBox (GPL-2.0: copyleft, the human decides, ADR 0012 item 6), Heirloom (mixed licences). For each: licence text at a pin, item 4 fit (stdio use, `getopt`, locale and `ctype` assumptions, EBCDIC, 8-character external names, binary size, libc370 symbols), and a cc370 compile probe for any that survives desk review.
+- Record the outcome per utility; R4 (new OSE code) only where no R1–R3 candidate has a better overall result. Register rows in `docs/research/reuse-candidates.md`.
+
+## Acceptance tests (commands and expected outcomes)
+1. Phase 1 note and reuse evaluation independently reviewed; the human approves the first set, the built-in collision rule and any copyleft or R3 choice.
+2. Host: each utility's byte behaviour on EBCDIC input (line, word and byte counts at X'15' boundaries; `head`/`tail` at 0, 1, N and more lines; `tr` ranges), option errors (message on fd 2, exit status as designed). `python -I -m unittest discover -s tests/host -p "test_*.py"` RC 0.
+3. Guest, under a lease, in line mode and in full screen: each utility alone on the terminal (input typed, EOF by `¢d`); in a two-stage and a five-stage pipeline with a sha256 or count oracle; PA1 during a blocked write affects exactly one call; `EPIPE` when a later stage ends first; `_pstatus` live pipes 0 and storage back to its level after each case.
+4. The OSE-101, 203, 204, 208, 209, 210 and M1 guest suites still pass.
+5. `python scripts/check_repo.py` RC 0; `git diff --check` clean; independent high review VERIFIED.
+
+## Escalation triggers
+- A utility needs a file path, the SVC 244 window or authorized code.
+- The best candidate is copyleft or has an unclear licence (ADR 0012 item 6), or needs R3 patches beyond a small reviewable set.
+- The collision rule changes how the shell resolves existing commands, or the design needs a change to ADR 0013's one-instance rule, OSE-204's protocol or libc370.
+- A utility's 24-bit storage cost threatens the OSE-205 spawn floor in a five-stage pipeline.
+
+## Handoff
+### Proposal — 2026-12-14 (coordinator)
+- **Changed files:** this card (new), `docs/status.md` (this card's row), `tasks/usage.jsonl`.
+- **Sources read:** ADR 0012 decision, ADR 0014 decision 3 and its tranche table, `docs/status.md` (planned order item 4, open cards), `docs/research/reuse-candidates.md` (deferred utility rows), `tasks/TEMPLATE.md`, `tasks/README.md`, the OSE-209 card's shape, `src/omvs/omvsreg.c`, `src/omvs/omvscmd.c:550`, `src/omvs/omvs.c:1952`, `src/process/process.h:24-35`, the OSE-210 note §16.
+- **Commands run:** `python scripts/check_repo.py`, `git diff --check` (results in the commit message).
+- **Tests not run:** none applicable; documentation only, no guest.
+- **Decisions for the human:** release phase 1 to READY; later, the set and the collision rule (phase 1 outcome).
+- **Next action:** the human releases phase 1, or changes the scope.
+- **Usage/cost:** see `tasks/usage.jsonl`.
+
+## Independent review and gate result
