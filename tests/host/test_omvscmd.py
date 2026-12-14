@@ -30,7 +30,8 @@ _spec.loader.exec_module(_tl)
 external_functions = _tl._external_functions
 
 SHELL = ["src/omvs/" + f for f in ("omvs.c", "omvsline.c", "omvsreg.c", "omvsexec.c", "omvsargs.c",
-                                   "omvsenv.c", "omvscmd.c", "omvsterm.c", "omvsauth.c")]
+                                   "omvsenv.c", "omvscmd.c", "omvsterm.c", "omvsauth.c",
+                                   "omvsscr.c")]   # OSE-210
 SHELL += ["src/process/" + f for f in ("prargv.c", "prenv.c", "prbind.c", "prstat.c", "prtab.c", "prspawn.c")]
 SHELL += ["src/ipc/osepipe.c", "src/ipc/osepipw.c", "src/ipc/osetty.c"]     # OSE-204, OSE-210
 FS = ["src/libose/osefs.c", "src/libose/osemap.c", "src/libose/osestub.c", "src/libose/osepfd.c",
@@ -58,6 +59,36 @@ class PureParts(unittest.TestCase):
             self.assertEqual(int(m.group(2)), 0, r.stdout)
             self.assertGreaterEqual(int(m.group(1)), 150)
             self.assertEqual(r.returncode, 0, r.stdout)
+
+
+@unittest.skipUnless(CC, "no host C compiler (gcc); set OSE_HOST_CC")
+class ScreenModel(unittest.TestCase):
+    """OSE-210 step 2: src/omvs/omvsscr.c (design note 2026-12-12 §2-§5, §11)."""
+
+    def test_screen_model(self):
+        with tempfile.TemporaryDirectory() as t:
+            exe = Path(t) / "test_omvsscr.exe"
+            cmd = [CC, "-std=gnu99", "-Wall", "-Werror", "-I", str(ROOT / "src" / "omvs"), "-o", str(exe),
+                   str(ROOT / "tests" / "host" / "c-omvs" / "test_omvsscr.c"),
+                   str(ROOT / "src" / "omvs" / "omvsscr.c")]
+            b = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(b.returncode, 0, f"compile failed:\n{b.stdout}\n{b.stderr}")
+            r = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+            m = re.search(r"SUMMARY (\d+) (\d+)", r.stdout)
+            self.assertIsNotNone(m, r.stdout)
+            self.assertEqual(int(m.group(2)), 0, r.stdout)
+            self.assertGreaterEqual(int(m.group(1)), 350)
+            self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_no_svc_and_no_variant_escape_forms(self):
+        src = _code("src/omvs/omvsscr.c")
+        self.assertNotIn("__asm__", src)
+        self.assertNotIn("asm(", src)
+        self.assertNotIn("#include \"omvs.h\"", src)
+        # F2 (design §11): ( ) [ ] ^ and Table 15 are not converted yet
+        conv = src[src.index("static int escconv("):src.index("static int isintr(")]
+        for b in ("0x4D", "0x5D", "0xAD", "0xBD", "0xBA", "0xBB", "0x5F", "0xB0", "0x6F", "0x7B"):
+            self.assertNotIn("case " + b, conv)
 
 
 def _names(files):

@@ -72,8 +72,9 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         fs="src/libose/osefs.c src/libose/osemap.c src/libose/osestub.c src/libose/osepfd.c"
         # OSE-208: the terminal descriptors
         fs="$fs src/libose/osetfd.c src/libose/osetfdw.c"
-        # OSE-210: the TTY descriptors of the full-screen shell
+        # OSE-210: the TTY descriptors and the screen model of the full-screen shell
         fs="$fs src/libose/osettyf.c"
+        own="$own $s/omvsscr.c"
         # warnings: the OSE sources alone, both builds; none allowed
         for f in $own $fs; do
             cc370 -O1 -Wall $inc -c -o /tmp/w.o $f >> $o/wall.log 2>&1
