@@ -20,6 +20,8 @@
 #            names), linked with the OSE file layer with its TPUT seam
 #   PIPEC1, PIPEC2, PIPEC3  OSE-209: the pipe test command under three more
 #            names (filter stages of a 5-stage foreground job)
+#   FSPROBE  OSE-210 probe G-CP and the first full-screen hypotheses (test
+#            library only), linked with the screen model and omvsfs.c
 # OMVS and OMVST include the OSE-102 file layer (src/libose) and libufs
 # from the pinned UFSD source (OSE-104 built-ins). The OSE sources are
 # compiled once more with -Wall alone; any warning fails the build.
@@ -82,6 +84,10 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         done
         cc370 -O1 -Wall -DOSE_PFD_SEAM $inc -c -o /tmp/w.o src/libose/osepfd.c >> $o/wall.log 2>&1
         cc370 -O1 -Wall -DOSE_TFD_SEAM $inc -c -o /tmp/w.o src/libose/osetfd.c >> $o/wall.log 2>&1
+        for d in "" -DOMVS_TEST_HOOKS; do
+            cc370 -O1 -Wall $d $inc -c -o /tmp/w.o $s/omvsfs.c >> $o/wall.log 2>&1
+        done
+        cc370 -O1 -Wall -I $s -c -o /tmp/w.o tests/guest/tty/fsprobe.c >> $o/wall.log 2>&1
         for f in tests/guest/omvs/omvsth.c tests/guest/omvs/envt.c src/cmds/oseenv.c src/cmds/oseenvw.c \
                  tests/guest/process/proct.c tests/guest/process/ldrct.c tests/guest/process/ctfgn.c \
                  tests/guest/ipc/pipet.c tests/guest/tty/ttyt.c; do
@@ -116,19 +122,25 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
             cc370 -O1 -DOSE_TFD_SEAM $inc -o $o/$m tests/guest/tty/ttyt.c $fs $ipc $s/omvsterm.c $u/client/libufs.c \
                 -flinker-output=iebcopy > $o/tty-$m.log 2>&1
         done
+        # OSE-210: probe G-CP and the full-screen calls (test library only)
+        cc370 -O1 -I $s -o $o/FSPROBE tests/guest/tty/fsprobe.c $s/omvsscr.c $s/omvsfs.c $s/omvsterm.c \
+            -flinker-output=iebcopy > $o/fsprobe.log 2>&1
         cc370 -O1 -c -o /tmp/ctfgn.o tests/guest/process/ctfgn.c > $o/ctfgn.log 2>&1
         ld370 -o $o/CTHREAD --name CTHREAD --entry CTHREAD -L artifacts/toolchain/cc370/lib -l c \
             /tmp/ctfgn.o -iebcopy --map $o/cthread.map >> $o/ctfgn.log 2>&1
         ld370 --pack $o/OMVS.iebcopy $o/OMVST.iebcopy $o/OSEJSCB.iebcopy $o/HELLO.iebcopy \
             $o/ABENDT.iebcopy $o/ENVT.iebcopy $o/PROCT.iebcopy $o/PROCU.iebcopy $o/LDRCT.iebcopy \
             $o/CTHREAD.iebcopy $o/PIPEW.iebcopy $o/PIPER.iebcopy $o/TTYT.iebcopy $o/TTYR.iebcopy \
-            $o/PIPEC1.iebcopy $o/PIPEC2.iebcopy $o/PIPEC3.iebcopy -o $o/OSELOAD -xmit > $o/pack.log 2>&1
+            $o/PIPEC1.iebcopy $o/PIPEC2.iebcopy $o/PIPEC3.iebcopy $o/FSPROBE.iebcopy -o $o/OSELOAD -xmit > $o/pack.log 2>&1
         # assembler listing of the terminal adapter, for review of the SVC 93/96 code
         cc370 -O1 -S -o $o/omvsterm.s $s/omvsterm.c
         as370 -a=$o/omvsterm.lst -o $o/omvsterm.o $o/omvsterm.s > $o/as370.log 2>&1
+        # OSE-210: the same for the full-screen calls (SVC 93/94)
+        cc370 -O1 -S -o $o/omvsfs.s $s/omvsfs.c
+        as370 -a=$o/omvsfs.lst -o $o/omvsfs.o $o/omvsfs.s >> $o/as370.log 2>&1
         sha256sum $o/OMVS $o/OMVST $o/OSEJSCB $o/HELLO $o/ABENDT $o/ENVT $o/PROCT $o/PROCU $o/LDRCT \
-            $o/CTHREAD $o/PIPEW $o/PIPER $o/TTYT $o/TTYR $o/PIPEC1 $o/PIPEC2 $o/PIPEC3 $o/OSELOAD.xmit > $o/sha256.txt
-        for m in OMVS OMVST OSEJSCB HELLO ABENDT ENVT PROCT PROCU LDRCT CTHREAD PIPEW PIPER TTYT TTYR PIPEC1 PIPEC2 PIPEC3; do
+            $o/CTHREAD $o/PIPEW $o/PIPER $o/TTYT $o/TTYR $o/PIPEC1 $o/PIPEC2 $o/PIPEC3 $o/FSPROBE $o/OSELOAD.xmit > $o/sha256.txt
+        for m in OMVS OMVST OSEJSCB HELLO ABENDT ENVT PROCT PROCU LDRCT CTHREAD PIPEW PIPER TTYT TTYR PIPEC1 PIPEC2 PIPEC3 FSPROBE; do
             file370 -v $o/$m > $o/file370-$m.txt
         done
     ' || { cat "$OUT"/*.log >&2 2>/dev/null; die "build failed (see $OUT/*.log)"; }

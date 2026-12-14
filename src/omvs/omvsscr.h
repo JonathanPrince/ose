@@ -177,4 +177,31 @@ unsigned osc_build(OSC_SCR *s, unsigned char *buf, unsigned long max);
 void osc_addr(unsigned pos, unsigned char *b2);
 unsigned osc_daddr(const unsigned char *b2);
 
+/* ---- the full-screen calls (omvsfs.c; design §9a, §12). The shell's own
+** task only, problem state, unauthorized, never inside an SVC 244 window.
+** Every call returns the SVC's R15. */
+#define OSC_TG_DATA    0                /* TGET: input in buf, *len bytes  */
+#define OSC_TG_NONE    4                /* TGET NOWAIT: no input (H-S2)    */
+#define OSC_TG_ATTN    8                /* attention (X-1; NOWAIT: H-S3)   */
+#define OSC_FS_SEAMRC  99               /* the test seam's RC              */
+enum { OSC_FS_GTTERM = 0, OSC_FS_STFSMODE, OSC_FS_STTMPMD, OSC_FS_STLINENO,
+       OSC_FS_TPUT, OSC_FS_TGET, OSC_FS_N };
+typedef struct {
+    /* GTTERM: primary and alternate screen sizes */
+    int (*gtterm)(unsigned *prows, unsigned *pcols, unsigned *arows, unsigned *acols);
+    int (*stfsmode)(int on);
+    int (*sttmpmd)(int on);
+    int (*stlineno)(int line);
+    /* TPUT FULLSCR of a built data stream */
+    int (*tputfs)(const unsigned char *b, unsigned n);
+    /* TGET ASIS, WAIT (wait != 0) or NOWAIT; *len the bytes received */
+    int (*tgetas)(unsigned char *b, unsigned max, int wait, unsigned *len);
+} OSC_FSOPS;
+void osc_mvsops(OSC_FSOPS *o);          /* the SVC forms (omvsfs.c)        */
+#ifdef OMVS_TEST_HOOKS
+/* Test build only (S-12, S-14): the next osc_fsfail[k] calls of kind k
+** fail with OSC_FS_SEAMRC without issuing the SVC. */
+extern int osc_fsfail[OSC_FS_N];
+#endif
+
 #endif
