@@ -25,10 +25,12 @@
 
 /* ---- 3270 (BREXX FSS) */
 #define O_EWA   0x7E                    /* Erase/Write Alternate           */
+#define O_W     0xF1                    /* Write                           */
 #define O_SBA   0x11
 #define O_SF    0x1D
 #define O_IC    0x13
 #define WCC_BASE 0xC3                   /* keyboard restore, reset MDT     */
+#define WCC_KEEP 0xC2                   /* keyboard restore only (no MDT reset) */
 #define WCC_ALARM 0x04
 #define A_PROT  0x30                    /* protected (skip)                */
 #define A_HI    0x08
@@ -745,6 +747,55 @@ static void pfline(const OSC_SCR *s, OUT *o, unsigned row, int k0, int esc)
     osba(o, row * s->cols);
     for (i = 0; i < n; i++)
         ob(o, line[i]);
+}
+
+/* OSE-210 R210-9: the recovery write. A Write (not Erase/Write) with no MDT
+** reset and no cursor order, rewriting each output row in full and the
+** status field from the model; the "===>" row, the input field, its
+** attribute and the PF lines are not addressed, so text the user is typing
+** and the cursor are kept. */
+unsigned osc_settle(OSC_SCR *s, unsigned char *buf, unsigned long max)
+{
+    OUT o;
+    unsigned r, i, n, ir = inrow(s), first = 0, len;
+    unsigned char row[OSC_COLS_MAX];
+    const char *st;
+
+    o.b = buf;
+    o.n = 0;
+    o.max = max;
+    o.over = 0;
+    ob(&o, O_W);
+    ob(&o, WCC_KEEP);
+    if (s->msg[0]) {
+        osba(&o, 0);
+        for (i = 0; s->msg[i] && i < s->cols; i++)
+            ob(&o, (unsigned char)s->msg[i]);
+        for (; i < s->cols; i++)
+            ob(&o, 0x40);
+        for (i = 0; i < s->cols; i++)
+            ob(&o, '-');
+        first = 2;
+    }
+    for (r = 0; r + first < ir; r++) {
+        n = osc_vrow(s, r, row);
+        osba(&o, (r + first) * s->cols);
+        for (i = 0; i < n; i++)
+            ob(&o, (unsigned char)(row[i] < 0x40 || row[i] == 0xFF ? s->sub : row[i]));
+        for (; i < s->cols; i++)
+            ob(&o, 0x40);
+    }
+    st = osc_status(s);
+    len = (unsigned)strlen(st);
+    if (len > OSC_STAT_W)
+        len = OSC_STAT_W;
+    osba(&o, statattr(s) + 1);
+    for (i = len; i < OSC_STAT_W; i++)
+        ob(&o, 0x40);
+    otext(&o, st, len);
+    if (o.over)
+        return 0;
+    return (unsigned)o.n;
 }
 
 unsigned osc_build(OSC_SCR *s, unsigned char *buf, unsigned long max)

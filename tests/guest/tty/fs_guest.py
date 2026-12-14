@@ -79,7 +79,8 @@ REQUIRED = {
     "cmd": "the input line runs a built-in (echo) and _rc 0",
     "s7_reader": "S-7: INPUT while the child reads; its read(0)/write(1) reach the screen",
     "s8_escape": "S-8: escape i and escape d through the channel (C105C215, EOF)",
-    "s9_intr": "S-9 / F1: PA1 gives the foreground writer exactly one EINTR",
+    "s9_intr": "S-9 / F1: PA1 affects exactly one write of the foreground writer (EINTR before any byte, or its short count after some; human decision 2026-12-14)",
+    "r9_settle": "R210-9: after a burst of draws the recovery write keeps typed, unsent input; it then runs",
     "s9_end": "F1: a second PA1 offers the end; y ends the job, status 130",
     "s3_typeahead": "§3: typeahead accepted, NOT ACCEPTED, unread line discarded at the end",
     "keys": "§4: retrieve, help, not-provided keys, SUBCOMMAND, PFSHOW, scroll, refresh",
@@ -96,7 +97,7 @@ REQUIRED = {
 }
 MEASURED = {
     "h_s3": "H-S3 as revised: attention is the AID X'6C' (PA1) record, not TGET RC 8",
-    "h_s6": "H-S6: polls and INPUT waits of the RUNNING loop (CPU time not measured)",
+    "h_s6": "H-S6 (R210-12): CPU of the 100 ms polling loop over 300 s, against the idle shell, under 2 % (TSO TIME, 1 s resolution)",
     "h_s10": "H-S10: after an unrecovered ABEND in full screen TSO is usable (TIME)",
     "h_s11": "H-S11: printf/TPUT lines under the screen, and the redraw after them",
     "s14_tso_after": "S-14: TSO usable (TIME) after the failed restorations",
@@ -280,7 +281,8 @@ def session_a(s, dsn):
     d["s8"] = m.groups() if m else None
     CHECKS["s8_escape"] = bool(m) and m.groups() == ("4", "C105C215")
 
-    # S-9 / F1: one EINTR for the blocked writer
+    # S-9 / F1: one affected write for the blocked writer (EINTR, or a short
+    # count if part of the line was copied; human decision 2026-12-14)
     prompt(s, "a-p4")
     typed(s, "ttyt flood n=1000")
     w = wait_status(s, r"MORE", "a-s9-more", 30)
@@ -424,7 +426,7 @@ def session_a(s, dsn):
     scr = cmd(s, "_fsstat", r"OMVST FS ON=", "a-fsstat2", 30) or ""
     m = re.search(r"OMVST FS ON=\d R=\d+ C=\d+ L=\d+ GEN=(\d+) P=(\d+) W=(\d+) D=(\d+)", scr)
     d["fsstat_end"] = m.groups() if m else None
-    CHECKS["h_s6"] = None                                  # CPU time not measured: see the card
+    # (CPU: session h)
 
     # S-10
     prompt(s, "a-p12")
@@ -476,6 +478,34 @@ def session_g(s, dsn):
     cmd(s, "ttyt flood n=3 &", r"TTYT FLOOD OK", "g-bg", 30)
     w = cmd(s, "wait", r"\[\d+\] exit status \d+", "g-bgwait", 20)
     d["bgwait"] = {"reaped_before_key": w is not None, "wlog": wlog(s, "g-bgwait-wlog", w is not None)}
+    # R210-9: the recovery write after a burst keeps what the user is typing.
+    # Its delay is 6 s here (_settle), so the driver can type before it.
+    prompt(s, "g-p-settle")
+    typed(s, "_settle 6000")
+    time.sleep(2)
+    prompt(s, "g-p-settle2")
+    typed(s, "_drawtest 3 0")            # three writes at once: a burst
+    time.sleep(1.5)
+    erase_field(s)
+    s.t.do(s3270_string("echo kept"))    # typed, Enter not pressed
+    before = s.snap("g-settle-typed")
+    time.sleep(9)
+    after = s.snap("g-settle-after")
+    pa = parts(after)
+    d["settle"] = {"typed_before": (parts(before) or [None, None])[1], "field_after": pa[1] if pa else None,
+                   "status_after": status(after)}
+    s.t.do("Enter()")
+    scr = wait_fs(s, r"^kept\s*$", "g-settle-enter", 20) or ""
+    d["settle"]["ran"] = re.search(r"^kept\s*$", scr, re.M) is not None
+    prompt(s, "g-p-settle3")
+    scr = cmd(s, "_fsstat", r"OMVST FS ON=", "g-settle-stat", 20) or ""
+    m = re.findall(r"OMVST FS ON=\d .* S=(\d+)", scr)
+    d["settle"]["settles"] = int(m[-1]) if m else None
+    prompt(s, "g-p-settle4")
+    typed(s, "_settle 500")
+    time.sleep(2)
+    CHECKS["r9_settle"] = (d["settle"]["field_after"] == "echo kept" and d["settle"]["ran"]
+                           and (d["settle"]["settles"] or 0) >= 1)
     leave_fs(s, "g-exit")
 
 
@@ -534,6 +564,59 @@ def session_e(s, dsn):
     CHECKS["s14_tso_after"] = tso_time(s, "e-time")
 
 
+H6_SECS = 300                                     # each H-S6 window
+H6_BOUND = 0.02                                   # design §3: under 2 %
+
+
+def tso_cpu(s, label):
+    """(CPU seconds, service units) from TSO TIME, or None."""
+    s.send("TIME", clear=True)
+    scr = s.wait(r"TIME-\d\d:\d\d:\d\d[^\n]*\n[\s\S]*READY", label, 60, fail=False) or ""
+    m = re.findall(r"CPU-(\d\d):(\d\d):(\d\d) SERVICE-(\d+)", scr)
+    if not m:
+        return None
+    h, mi, se, su = (int(x) for x in m[-1])
+    return h * 3600 + mi * 60 + se, su
+
+
+def session_h(s, dsn):
+    """H-S6 (R210-12): the CPU cost of the 100 ms polling loop. Baseline: the
+    shell idle at its prompt (TGET WAIT) for H6_SECS; then a reader waiting
+    (ttyr hex: INPUT, TGET NOWAIT + usleep every 100 ms) for H6_SECS."""
+    d = DATA.setdefault("h", {})
+    a = tso_cpu(s, "h-time-a")
+    start_fs(s, dsn, "h-start1")
+    prompt(s, "h-p1")
+    time.sleep(H6_SECS)
+    prompt(s, "h-p1b")
+    leave_fs(s, "h-exit1")
+    b = tso_cpu(s, "h-time-b")
+    start_fs(s, dsn, "h-start2")
+    prompt(s, "h-p2")
+    typed(s, "ttyr hex")
+    wait_status(s, r"^INPUT$", "h-input", 20)
+    t0 = time.time()
+    time.sleep(H6_SECS)
+    typed(s, f"{ESC}d")
+    wait_fs(s, r"TTYR HEX BYTES=\d+", "h-eof", 60)
+    t1 = time.time()
+    scr = cmd(s, "_fsstat", r"OMVST FS ON=", "h-fsstat", 30) or ""
+    m = re.search(r"OMVST FS ON=\d .* P=(\d+) W=(\d+) D=(\d+) S=(\d+)", scr)
+    prompt(s, "h-p2b")
+    leave_fs(s, "h-exit2")
+    c = tso_cpu(s, "h-time-c")
+    d.update({"cpu_su": [a, b, c], "poll_secs": round(t1 - t0, 1), "fsstat": m.groups() if m else None})
+    if a and b and c:
+        base, poll = b[0] - a[0], c[0] - b[0]
+        d["cpu_idle_s"], d["cpu_poll_s"] = base, poll
+        d["su_idle"], d["su_poll"] = b[1] - a[1], c[1] - b[1]
+        d["poll_cost_s"] = poll - base
+        d["poll_cost_pct"] = round(100.0 * (poll - base) / (t1 - t0), 2)
+        CHECKS["h_s6"] = (poll - base) <= H6_BOUND * (t1 - t0)
+    else:
+        CHECKS["h_s6"] = None
+
+
 def session_f(s, dsn):
     start_fs(s, dsn, "f-start")
     prompt(s, "f-prompt")
@@ -550,7 +633,7 @@ def session_f(s, dsn):
 
 
 SESSIONS = (("g", session_g), ("a", session_a), ("b", session_b), ("c", session_c), ("d", session_d), ("e", session_e),
-            ("f", session_f))
+            ("f", session_f), ("h", session_h))
 
 
 def main():
@@ -559,7 +642,7 @@ def main():
     a.add_argument("--evidence", type=Path, required=True)
     a.add_argument("--xmit", type=Path, required=True)
     a.add_argument("--volume", default="PUB000", help="RECEIVE VOLUME()")
-    a.add_argument("--sessions", default="abcdef", help="which sessions to run (g: the H-S13 draw test)")
+    a.add_argument("--sessions", default="gabcdefh", help="which sessions to run (g: H-S13 draw tests and the R210-9 recovery write)")
     args = a.parse_args()
     au, ap = os.environ["GUEST_ADMIN_USER"], os.environ["GUEST_ADMIN_PASS"]
     secrets = [x for x in (ap, os.environ.get("GUEST_PASS", "")) if x]

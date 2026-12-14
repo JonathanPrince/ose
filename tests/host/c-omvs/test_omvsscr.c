@@ -933,6 +933,93 @@ static void test_build(void)
     }
 }
 
+/* R210-9: osc_settle is a Write over the existing screen: no attribute, no
+** cursor order, no MDT reset; it addresses only the output rows and the
+** status field. Applied over a rendered screen with typed, unsent input. */
+static unsigned g_out_end, g_st0, g_bad;    /* allowed: [0, out_end), status */
+static int apply_w(const unsigned char *b, unsigned n)
+{
+    unsigned i, pos = 0, cells = GR * GC;
+
+    if (n < 2 || b[0] != 0xF1)
+        return -1;
+    for (i = 2; i < n;) {
+        if (b[i] == 0x11) {
+            if (i + 2 >= n)
+                return -1;
+            pos = osc_daddr(b + i + 1);
+            if (pos >= cells)
+                return -1;
+            i += 3;
+        } else if (b[i] == 0x1D || b[i] == 0x13 || b[i] == 0x05 || b[i] == 0x08 || b[i] == 0x12
+                   || b[i] == 0x28 || b[i] == 0x29 || b[i] == 0x2C || b[i] == 0x3C) {
+            return -1;                  /* no field, cursor or other order */
+        } else {
+            if (GA[pos] >= 0)
+                return -1;              /* never over an attribute */
+            if (pos >= g_out_end && (pos < g_st0 || pos >= g_st0 + OSC_STAT_W))
+                g_bad++;
+            G[pos] = b[i];
+            pos = (pos + 1) % cells;
+            i++;
+        }
+    }
+    return 0;
+}
+
+static void test_settle(void)
+{
+    OSC_SCR *s = fresh(24, 80, 80);
+    static unsigned char g1[62 * 160], g2[62 * 160];
+    static int a1[62 * 160];
+    unsigned n, k, ir = osc_outrows(s), in0 = osc_inpos(s), cur, ok;
+    unsigned st0 = (ir + 1) * 80 + 80 - OSC_STAT_W - 1;
+
+    rows(s, 5, 'a');
+    s->state = OSC_S_RUNNING;
+    build(s);
+    /* the user types "xyz" into the input field and has not pressed Enter */
+    G[in0] = 0xA7; G[in0 + 1] = 0xA8; G[in0 + 2] = 0xA9;
+    GA[in0 - 1] |= 0x01;
+    GCUR = in0 + 3;
+    cur = GCUR;
+    /* the model moves on: more output, INPUT */
+    rows(s, 7, 'b');
+    s->state = OSC_S_INPUT;
+    n = osc_settle(s, OB, osc_bufsize(s));
+    CHECK(n > 0 && n <= osc_bufsize(s), "settle built (%u)", n);
+    CHECK(OB[0] == 0xF1 && OB[1] == 0xC2, "Write, WCC C2: keyboard restore, no MDT reset");
+    memcpy(a1, GA, sizeof a1);
+    g_out_end = ir * 80;
+    g_st0 = st0;
+    g_bad = 0;
+    CHECK(apply_w(OB, n) == 0, "only SBA and data: no SF, IC or other order");
+    CHECK(g_bad == 0, "only output rows and the status field written (%u outside)", g_bad);
+    CHECK(memcmp(a1, GA, sizeof a1) == 0, "no attribute changed");
+    CHECK(G[in0] == 0xA7 && G[in0 + 1] == 0xA8 && G[in0 + 2] == 0xA9, "typed input kept");
+    CHECK((GA[in0 - 1] & 0x01) == 1, "its MDT kept");
+    CHECK(GCUR == cur, "cursor kept");
+    memcpy(g1, G, sizeof g1);
+    /* the same model drawn in full: output rows and status must match */
+    build(s);
+    memcpy(g2, G, sizeof g2);
+    ok = 1;
+    for (k = 0; k < ir * 80; k++)
+        if ((g1[k] ? g1[k] : 0x40) != (g2[k] ? g2[k] : 0x40))
+            ok = 0;
+    CHECK(ok, "output rows as a full draw");
+    ok = 1;
+    for (k = st0; k < st0 + OSC_STAT_W; k++)
+        if ((g1[k] ? g1[k] : 0x40) != (g2[k] ? g2[k] : 0x40))
+            ok = 0;
+    CHECK(ok, "status as a full draw");
+    /* a message row and separator, then a too-small buffer */
+    osc_setmsg(s, "omvs: a message");
+    n = osc_settle(s, OB, osc_bufsize(s));
+    CHECK(n > 0, "settle with a message");
+    CHECK(osc_settle(s, OB, 10) == 0, "too small a buffer: 0");
+}
+
 int main(void)
 {
     test_addr();
@@ -946,6 +1033,7 @@ int main(void)
     test_escape();
     test_parse();
     test_build();
+    test_settle();
     printf("SUMMARY %d %d\n", g_ok, g_fail);
     return g_fail ? 1 : 0;
 }

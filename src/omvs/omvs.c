@@ -876,6 +876,8 @@ static unsigned tod_us(void)
 #define FS_T_READER 200000U             /* a reader waiting this long after
                                            a key or output means INPUT     */
 #define FS_T_INTR2  5000000U            /* second interrupt (§6)           */
+#define FS_T_BURST  50000U              /* R210-9: draws closer than this  */
+#define FS_T_SETTLE 500000U             /* ... get one recovery write after */
 #define FS_ROOM     (1536U * 1024U)     /* F4: spawn floor 512 KiB + 1 MiB */
 #define FS_IN_MAX   512                 /* one inbound record              */
 #define FS_WARN_MAX 6
@@ -915,6 +917,8 @@ typedef struct {
     int           wn;
     int           ended;                /* processes a confirmed end ended */
     unsigned      polls, inwaits, draws;/* _fsstat                         */
+    int           settle;               /* R210-9: a recovery write is due */
+    unsigned      settle_t, settles;    /* its delay (us); how many sent   */
     int           trace;                /* test build: _wtrace (fs_wait steps) */
     int           lrc[3];               /* last leave: L2, L3, L4 RCs      */
 } FSH;
@@ -1269,6 +1273,7 @@ static void fs_enter(void)
     g_fs.e4 = 1;
     /* E5 */
     g_fs.on = 1;
+    g_fs.settle_t = FS_T_SETTLE;
     g_fs.scr.state = OSC_S_RUNNING;
     if (fs_draw() != 0)
         return;                         /* fs_draw left and said why       */
@@ -1291,7 +1296,7 @@ static void fs_fail(const char *what, int rc)
 /* Erase/Write the whole screen. 0, or -1 after a failure (now line mode). */
 static int fs_draw(void)
 {
-    unsigned n;
+    unsigned n, now;
     int rc;
 
     if (!g_fs.on)
@@ -1303,9 +1308,33 @@ static int fs_draw(void)
         return -1;
     }
     g_fs.dirty = 0;
+    now = tod_us();
+    /* R210-9 (H-S13): writes within FS_T_BURST of each other were twice
+    ** not all shown; one recovery write follows FS_T_SETTLE after the last */
+    if (g_fs.draws && now - g_fs.draw_t < FS_T_BURST)
+        g_fs.settle = 1;
     g_fs.draws++;
-    g_fs.draw_t = tod_us();
+    g_fs.draw_t = now;
     return 0;
+}
+
+/* R210-9: the recovery write (osc_settle: output rows and status only, so
+** what the user is typing is kept), once, FS_T_SETTLE after a burst. */
+static void fs_resettle(void)
+{
+    unsigned n;
+    int rc;
+
+    if (!g_fs.settle || !g_fs.on || tod_us() - g_fs.draw_t < g_fs.settle_t)
+        return;
+    g_fs.settle = 0;
+    n = osc_settle(&g_fs.scr, g_fs.obuf, g_fs.obufn);
+    rc = n ? g_fs.op.tputfs(g_fs.obuf, n) : -1;
+    if (rc != 0) {
+        fs_fail("TPUT FULLSCR", rc);
+        return;
+    }
+    g_fs.settles++;
 }
 
 /* ---- generations (§7): one per foreground job */
@@ -1568,7 +1597,18 @@ static int fs_getline(char *line, int *len)
         if (fs_draw() != 0)
             return FSG_OFF;
         FS_TR("PROMPT", g_fs.draws);
-        rc = g_fs.op.tgetas(g_fs.in, sizeof g_fs.in, 1, &n);
+        rc = OSC_TG_NONE;
+        while (g_fs.settle && g_fs.on) {    /* R210-9: no WAIT before it   */
+            rc = g_fs.op.tgetas(g_fs.in, sizeof g_fs.in, 0, &n);
+            if (rc != OSC_TG_NONE)
+                break;
+            usleep(FS_T_POLL);
+            fs_resettle();
+        }
+        if (!g_fs.on)
+            return FSG_OFF;
+        if (rc == OSC_TG_NONE)
+            rc = g_fs.op.tgetas(g_fs.in, sizeof g_fs.in, 1, &n);
         FS_TR("PTGET", rc);
         if (rc == OSC_TG_ATTN)          /* not expected under KEYS=ALL */
             continue;
@@ -1622,6 +1662,7 @@ static int fs_wait(const int *pids, int n, int pid, int *st, PR_EXIT *e)
             (void)drc;
         }
         fs_drain();
+        fs_resettle();
         FS_TR("DRAINED", 0);
         now = tod_us();
         input = now - g_fs.act_t >= FS_T_QUIET
@@ -1713,7 +1754,9 @@ static int job_wait(const int *pids, int n, int pid, int *st, PR_EXIT *e)
 /* OSE-210 test hooks (S-12, S-14, S-16): 1 if arg was one of them.
 **   _fsfail K  the next call of kind K (OSC_FS_*: 0 GTTERM, 1 STFSMODE,
 **              2 STTMPMD, 3 STLINENO, 4 TPUT, 5 TGET) fails with RC 99
-**   _fsstat    OMVST FS ON= R= C= L= GEN= P= W= D= LRC=l2/l3/l4
+**   _fsstat    OMVST FS ON= R= C= L= GEN= P= W= D= S= LRC=l2/l3/l4 (S: recovery
+**              writes, R210-9)
+**   _settle MS the recovery write's delay
 **   _tput text a line-mode TPUT under the screen, as a child's own TPUT
 **              (H-S11)
 **   _drawtest N G  N full-screen writes G ms apart, each after a line
@@ -1730,9 +1773,16 @@ static int fs_hook(const char *arg)
         return 1;
     }
     if (strcmp(arg, "_fsstat") == 0) {
-        sprintf(m, "OMVST FS ON=%d R=%u C=%u L=%u GEN=%u P=%u W=%u D=%u LRC=%d/%d/%d", g_fs.on,
+        sprintf(m, "OMVST FS ON=%d R=%u C=%u L=%u GEN=%u P=%u W=%u D=%u S=%u LRC=%d/%d/%d", g_fs.on,
                 g_fs.scr.rows, g_fs.scr.cols, g_fs.scr.sb.lines, g_fs.gen, g_fs.polls, g_fs.inwaits,
-                g_fs.draws, g_fs.lrc[0], g_fs.lrc[1], g_fs.lrc[2]);
+                g_fs.draws, g_fs.settles, g_fs.lrc[0], g_fs.lrc[1], g_fs.lrc[2]);
+        say(m);
+        return 1;
+    }
+    if (strncmp(arg, "_settle ", 8) == 0) {
+        /* the recovery write's delay in ms (R210-9 test: time to type) */
+        g_fs.settle_t = (unsigned)atoi(arg + 8) * 1000U;
+        sprintf(m, "OMVST SETTLE %u", g_fs.settle_t / 1000U);
         say(m);
         return 1;
     }

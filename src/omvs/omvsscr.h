@@ -175,6 +175,10 @@ int  osc_conv(const OSC_SCR *s, const unsigned char *in, unsigned n, int control
 unsigned long osc_bufsize(const OSC_SCR *s);
 /* Erase/Write Alternate of the whole screen into buf; its length. */
 unsigned osc_build(OSC_SCR *s, unsigned char *buf, unsigned long max);
+/* R210-9: a Write that rewrites the output rows and the status only (no
+** MDT reset, no cursor order; the input field is not addressed). 0 if buf
+** is too small. */
+unsigned osc_settle(OSC_SCR *s, unsigned char *buf, unsigned long max);
 
 /* 3270 buffer address code (12-bit form up to 4095, else 14-bit) */
 void osc_addr(unsigned pos, unsigned char *b2);

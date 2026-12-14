@@ -5,7 +5,7 @@
 #                       REPLACED from BASE_SNAPSHOT before the run
 #        BASE_SNAPSHOT  OSE-009 baseline (default h009-base-20261127t165549z-1614)
 #        OSE_TASK       lease owner (default OSE-210)
-#        FS_SESSIONS    which sessions of fs_guest.py to run (default abcdef)
+#        FS_SESSIONS    which sessions of fs_guest.py to run (default gabcdefh)
 # Steps: build (tests/guest/omvs/build.sh), lease the volume, restore the
 # baseline into it, one IPL driven by fs_guest.py (deploy, sessions A-F: see
 # its docstring; s3270 in cp037, decision F2 (b)), clean shutdown.
@@ -16,7 +16,7 @@ ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 DASD_VOLUME=${DASD_VOLUME:-ose-g210-a}
 BASE_SNAPSHOT=${BASE_SNAPSHOT:-h009-base-20261127t165549z-1614}
 OSE_TASK=${OSE_TASK:-OSE-210}
-FS_SESSIONS=${FS_SESSIONS:-abcdef}
+FS_SESSIONS=${FS_SESSIONS:-gabcdefh}
 export DASD_VOLUME OSE_TASK
 . "$ROOT/scripts/lib/common.sh"
 OUT="$ROOT/artifacts/evidence/ose-210/guest/runs/$(date -u +%Y%m%dT%H%M%SZ)-$$"
