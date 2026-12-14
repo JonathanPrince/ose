@@ -124,14 +124,17 @@ class Oracles(unittest.TestCase):
 
     def test_storage_gates_total_and_largest_block_separately(self):
         # R209-4: the F-E figures of runs ...-38034, ...-38248, review r4's
-        # ...-43240 and ...-46648: TOTALK 264 and FREEK 480 lost from 7288/7288
+        # ...-43240 and ...-46648: TOTALK 264 and FREEK 480 lost from 7288/7288;
+        # OSE-210 (human decision 2026-12-14): FREEK 488 in runs ...-14208,
+        # ...-15195 and ...-15652 with the full-screen shell, bound 488
         before, fe = (7288, 7288), (6808, 7024)
         forced = self.pg.FORCED_RESIDUE
-        self.assertEqual(forced, (280, 480))
+        self.assertEqual(forced, (280, 488))
         self.assertTrue(self.storage_ok("fe", before, fe, forced))
+        self.assertTrue(self.storage_ok("fe", before, (6800, 7024), forced))
         # the pre-r4 oracle passed this with 436 on TOTALK; FREEK must count
         self.assertFalse(self.storage_ok("fe", before, fe, (280, 436)))
-        self.assertFalse(self.storage_ok("fe", before, (6807, 7024), forced))
+        self.assertFalse(self.storage_ok("fe", before, (6799, 7024), forced))
         self.assertFalse(self.storage_ok("fe", before, (6808, 7007), forced))
         # a normal case: any loss of either figure fails
         self.assertTrue(self.storage_ok("f2", before, before))
