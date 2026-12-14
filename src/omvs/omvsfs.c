@@ -14,7 +14,10 @@
 **   STTMPMD    SVC 94, R0 X'14000000', R1 X'80000000' on, 0 off.
 **   STLINENO   SVC 94, R0 X'13000000', R1 = line.
 **   TPUT FULLSCR  SVC 93, R0 = X'80' | buffer, R1 = {halfword ASID 0,
-**              halfword length, X'03' (CONTROL+ASIS, TPUT.macro:95-104)
+**              halfword length, X'07' (CONTROL+ASIS, TPUT.macro:95-104,
+**              + BREAKIN X'04', TPUT.macro .BRE; OSE-210 H-S13: with the
+**              default NOBREAK a second write before the next inbound record
+**              was not shown, run 20261214T122955Z-2297)
 **              | buffer, user id 0, X'81000000'}.
 **   TGET ASIS  SVC 93, R0 = size, R1 = X'81' | buffer (WAIT) or X'91' |
 **              buffer (NOWAIT); length in R1. NOWAIT: the first byte is
@@ -107,7 +110,7 @@ static int mvs_tputfs(const unsigned char *b, unsigned n)
     SEAM(OSC_FS_TPUT);
     pl.asid = 0;
     pl.len = (unsigned short)n;
-    pl.buf = ((unsigned)b & 0x00FFFFFFU) | 0x03000000U;
+    pl.buf = ((unsigned)b & 0x00FFFFFFU) | 0x07000000U;
     pl.userid = 0;
     pl.flags2 = 0x81000000U;
     r0 = ((unsigned)b & 0x00FFFFFFU) | 0x80000000U;

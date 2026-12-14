@@ -908,7 +908,7 @@ void ose_tsink(void (*sink)(int pid, const unsigned char *b, unsigned n, void *c
     g_sinkctx = ctx;
 }
 
-unsigned ose_tdrain(void)
+unsigned ose_tdrain(unsigned max)
 {
     unsigned char b[512];
     unsigned k, total = 0;
@@ -916,10 +916,12 @@ unsigned ose_tdrain(void)
     int i;
 
     init();
-    for (i = 0; i < PR_SLOTS; i++) {
+    for (i = 0; i < PR_SLOTS && total < max; i++) {
         if (g_tab.slot[i].state == PR_FREE || !(m = (PR_MVS *)g_tab.slot[i].mvs) || !m->ring)
             continue;
-        while ((k = ott_drain(m->ring, b, sizeof b, osp_mvsops())) > 0) {
+        while (total < max
+               && (k = ott_drain(m->ring, b, max - total < sizeof b ? max - total : sizeof b,
+                                 osp_mvsops())) > 0) {
             total += k;
             if (g_sink)
                 g_sink(g_tab.slot[i].pid, b, k, g_sinkctx);

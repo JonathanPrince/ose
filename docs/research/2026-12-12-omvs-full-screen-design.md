@@ -126,7 +126,7 @@ z/OS: `¢c` (Ctrl-C) or `¢v` "interrupt a command" (ZOS-UG p.19, p.28); the z/O
 - (b) Alternative: `¢c` forces the child at once. Rejected as default: each forced end loses storage until LOGOFF (budget §3, about 14 forced ends to the spawn floor since OSE-209 R209-4).
 - (c) Alternative: interrupt not provided in phase 2; `¢c` is passed to the child as the byte X'03'. Simplest, least z/OS-like.
 
-Attention while the shell is in RUNNING (no TGET outstanding): attention stays pending and the next TGET NOWAIT returns RC 8 (X-1 shows this for TGET WAIT; for NOWAIT it is hypothesis H-S3).
+Attention while the shell is in RUNNING (no TGET outstanding): attention stays pending and the next TGET NOWAIT returns RC 8 (X-1 shows this for TGET WAIT; for NOWAIT it is hypothesis H-S3). **Revised in phase 2 (§17 B-1):** under `STTMPMD ON,KEYS=ALL` attention arrives as the PA1 AID record X'6C' in both TGET ASIS WAIT and NOWAIT (H-S12, run `20261214T105026Z-1922`).
 
 ## 7. How processes reach the screen: the terminal channel
 
@@ -290,7 +290,7 @@ An **unrecovered ABEND** (the test build's `_abendx`, or a failure in recovery i
 |---|---|---|
 | H-S1 | GTTERM, STFSMODE ON, STTMPMD ON, TPUT FULLSCR and TGET ASIS work from the shell's task unauthorized, as in BREXX; GTTERM reports 24 × 80 for the harness's model 2 | S-1: start, read GTTERM sizes, draw, read the screen back with `Ascii` |
 | H-S2 | TGET ASIS,NOWAIT returns R15 4 with no input (X-4) | S-2: poll with no key, then after `Enter` |
-| H-S3 | attention during RUNNING (no TGET outstanding) makes the next TGET NOWAIT return RC 8 | S-3: PA1 while a child loops writing |
+| H-S3 | attention during RUNNING (no TGET outstanding) makes the next TGET NOWAIT return RC 8; **revised (§17 B-1):** under KEYS=ALL it is the AID X'6C' record | S-3: PA1 while a child loops writing (`fs_guest.py` s9) |
 | H-S4 | the AIDs of X-6 arrive as the first inbound byte; PA3 arrives as X'6B'; PA1 arrives as attention, not as an AID | S-4: every PF key, Enter, Clear, PA2, PA3 |
 | H-S5 | after Clear or PA2 the screen is blank and the shell's Erase/Write restores it | S-5 |
 | H-S6 | `usleep(T_poll)` in the RUNNING loop keeps the CPU time of 60 s of polling small (proposed target: under 2 % of one engine) and attention during it stays pending for the next TGET NOWAIT | S-6: CPU time of a 60 s RUNNING period (measurement method fixed in phase 2); PA1 during a poll |
@@ -350,3 +350,25 @@ No change to OSE-209's job rules is needed, and OSE-210 does not widen its inter
 - OSE's own test programs that the full-screen tests use write their output with `write(1)`/`write(2)` (libose); line-mode tests keep their current output. `src/utils/hello` is not changed without asking.
 - `docs/compatibility.md` states the limit: under the full-screen shell, a program's terminal output reaches the screen in order only through `write(1)`/`write(2)`; libc370 stdio output appears as TSO line-mode output.
 - A later change (an upstream libc370 hook for terminal `stdout`) would remove the limit; it is not part of OSE-210.
+
+## 17. Phase 2 step 4 as built (2026-12-14)
+
+`src/omvs/omvs.c` (the block after `tod_us()`) implements §2–§10 on the screen model (`omvsscr.c`), the full-screen calls (`omvsfs.c`) and the channel (`osetty.c`, `prspawn.c` `ose_t*`). Each point below where the build differs from or settles the text above is listed for review.
+
+| # | Point | As built | Reason |
+|---|---|---|---|
+| B-1 | Attention (§6, H-S3) | Under `STTMPMD ON,KEYS=ALL` (R1 X'C0000000', H-S12) PA1 arrives as a 1-byte TGET ASIS record with the AID X'6C' (run `20261214T105026Z-1922`), not as TGET RC 8. F1 is driven by that record and by escape + `c`/`v` alone. RC 8 is still treated as attention if it ever comes. | H-S12 measured; KEYS=NO kept Clear from the program (card, step 3) |
+| B-2 | The shell's own output (§7 "Shell's own output") | `omvsterm.c` gets `term_hook`: while the screen is on, `term_put` (and so `say()` and every built-in's `cmd_out`) puts the line into the scrollback; `term_tput` is the raw TPUT. **`omvsterm.c` is not in §12's file list**: a deviation, needed because the built-ins write through `term_put`. | one hook instead of changing every built-in |
+| B-3 | Entry order (§9a) | Full screen is entered before any line-mode output; the banner and start-operand warnings go to the scrollback. With `_nostax` the shell ends before entry, in line mode. | a line-mode TPUT before full screen left TSO's `***` hold (run `20261214T053513Z-64123`) |
+| B-4 | The shell's own command line (§5) | Taken as typed, as in line mode; escape conversion and D1 apply to lines given to a job. Escape + `c`/`v` alone or PA1 at the prompt gives a new prompt (line mode: PA1 at the prompt leaves the shell). | the shell has no use for control bytes; at the prompt nothing runs to interrupt (z/OS `sh` ignores SIGINT there) |
+| B-5 | Empty Enter while a job runs (§4) | Published as an empty line only when the job's reader waits; otherwise it is Refresh. | an unread empty line would make the next typed line NOT ACCEPTED |
+| B-6 | INPUT because the reader waits (§3) | Taken only 200 ms (`FS_T_READER`) after the last key or output, so that a record just published is consumed before the shell decides. | the reader clears `rwait` only after its wake |
+| B-7 | MORE... (§3) | While rows are below the view (MORE..., or the user scrolled back) the shell does not drain the rings; writers wait on their full ring until a scroll key. A reap still drains the ended child's ring. | §3: "held back by back-pressure, not lost" |
+| B-8 | Second interrupt (§6) | The question is the top message ("end the foreground command (pids …)? Type y and press Enter"); `y` alone in the input line ends the job with `ose_endset`; any other line cancels the question and is handled as usual. Status after a confirmed end: 130. | §6 says "on the input line"; the input field is where the answer is typed |
+| B-9 | `wait` (§3) | Runs the same RUNNING/INPUT loop over `ose_waitpid(…, PR_WNOHANG)`; PA1 or escape + `c` ends the wait (`omvs: wait: interrupted`, status 130); a line typed during `wait` is NOT ACCEPTED (no job reads). | no generation during `wait` (background children have generation 0) |
+| B-10 | QUIT (§10) | At the prompt as `exit` (the running-processes warning included); while a job runs: a message, nothing else. | z/OS QUIT would end the processes; OSE's forced end is F1's explicit second step |
+| B-11 | HELP (F5 (a)) | PF1 writes a one-panel key and subcommand summary into the output area. | the screen model has one output area |
+| B-12 | Echo | Lines entered (shell commands and lines given to a job) are echoed into the output area, unless HIDE. | z/OS OMVS shows the input in the output area |
+| B-13 | Test hooks | `_FSFAIL(k)` operand (entry seams; 9 = E2), `_fsfail K`, `_fsstat`, `_tput text`, `_fsabendx` (S-15: ABEND U3909 with the screen on and no recovery). | S-12, S-14, S-15, S-16 |
+| B-14 | Test programs (§16) | TTYT/TTYR write their reports to fd 2 with `write` when fd 2 is a TTY descriptor (`ottf_is`); line-mode tests are unchanged. `src/utils/hello` is not changed. | §16 |
+| B-15 | Existing guest suites (§9) | The shared driver `tests/guest/omvs/omvs_guest.py` `call()` starts OMVS and OMVST with the operand `LINEMODE`. | they drive a line-mode shell |

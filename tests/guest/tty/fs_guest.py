@@ -274,24 +274,24 @@ def session_a(s, dsn):
     typed(s, f"A{ESC}iB")
     time.sleep(2)
     typed(s, f"{ESC}d")
-    scr = wait_fs(s, r"TTYR HEX BYTES=\d+ X=\w*", "a-s8-done", 60) or ""
-    m = re.search(r"TTYR HEX BYTES=(\d+) X=(\w*)", scr)
+    scr = wait_fs(s, r"TTYR HEX BYTES=\d+ .*X=\w*", "a-s8-done", 60) or ""
+    m = re.search(r"TTYR HEX BYTES=(\d+) .*X=(\w*)", scr)
     d["s8"] = m.groups() if m else None
     CHECKS["s8_escape"] = bool(m) and m.groups() == ("4", "C105C215")
 
     # S-9 / F1: one EINTR for the blocked writer
     prompt(s, "a-p4")
-    typed(s, "ttyt flood n=600")
+    typed(s, "ttyt flood n=1000")
     w = wait_status(s, r"MORE", "a-s9-more", 30)
     d["s9_more"] = w is not None
     s.t.do("PA(1)")
     time.sleep(1)
     w2 = s.snap("a-s9-pa1")
     d["s9_status_after_pa1"] = status(w2)
-    scr = wait_fs(s, r"TTYT FLOOD OK=\d+ ERR=\d+ E=\w+", "a-s9-done", 180) or ""
+    scr = wait_fs(s, r"TTYT FLOOD OK=\d+ ERR=\d+ E=\w+", "a-s9-done", 300) or ""
     m = re.search(r"TTYT FLOOD OK=(\d+) ERR=(\d+) E=(\w+)", scr)
     d["s9"] = m.groups() if m else None
-    CHECKS["s9_intr"] = d["s9_more"] and bool(m) and m.groups() == ("599", "1", "EINTR")
+    CHECKS["s9_intr"] = d["s9_more"] and bool(m) and m.groups() == ("999", "1", "EINTR")
     CHECKS["h_s3"] = CHECKS["s9_intr"] and d["s9_status_after_pa1"].startswith("INTERRUPT")
 
     # F1: a second interrupt offers the end
@@ -311,7 +311,7 @@ def session_a(s, dsn):
 
     # §3: typeahead, NOT ACCEPTED, discard at the end
     prompt(s, "a-p7")
-    typed(s, "ttyt flood n=600")
+    typed(s, "ttyt flood n=1000")
     wait_status(s, r"MORE", "a-s3-more", 30)
     typed(s, "zzz")
     time.sleep(1)
@@ -320,7 +320,7 @@ def session_a(s, dsn):
     time.sleep(1)
     a2 = status(s.snap("a-s3-second"))
     erase_field(s)
-    scr = wait_fs(s, r"input not read by the command was discarded", "a-s3-done", 180) or ""
+    scr = wait_fs(s, r"input not read by the command was discarded", "a-s3-done", 300) or ""
     d["s3"] = {"after_first": a1, "after_second": a2}
     CHECKS["s3_typeahead"] = "NOT ACCEPTED" not in a1 and "NOT ACCEPTED" in a2 and bool(scr)
 
@@ -351,13 +351,14 @@ def session_a(s, dsn):
     k["pf3"] = wait_status(s, r"^INPUT$", "a-k-pf3", 20) is not None
     typed(s, "nopfshow", "PF(2)")
     time.sleep(2)
-    k["nopfshow"] = "ESC=" not in s.snap("a-k-nopf")
+    k["nopfshow"] = not any("ESC=" in l for l in (parts(s.snap("a-k-nopf")) or ([], "", "", []))[3])
     typed(s, "pfshow", "PF(2)")
     time.sleep(2)
-    k["pfshow"] = "ESC=" in s.snap("a-k-pf")
+    k["pfshow"] = any("ESC=" in l for l in (parts(s.snap("a-k-pf")) or ([], "", "", []))[3])
     s.t.do("PF(4)")
     time.sleep(2)
-    k["pf4_top"] = "OMVS (OSE-101" in s.snap("a-k-top")
+    top = s.snap("a-k-top")             # the banner may have left a LINES scrollback
+    k["pf4_top"] = not at_prompt(top) and "MORE" in status(top)
     s.t.do("PF(5)")
     time.sleep(2)
     k["pf5_bottom"] = at_prompt(s.snap("a-k-bottom"))

@@ -236,14 +236,15 @@ int  ose_endset(const int *pids, int n);
 ** next spawns (0: background: no TTY fd 0, no interrupt). Under a session
 ** the terminal descriptors of a spawn are TTY; a terminal fd 0 needs gen
 ** != 0 and only one per generation (ENOTSUP otherwise). ose_tsink: where
-** drained output goes (the scrollback); ose_tdrain moves every live
-** ring's bytes there without any WAIT (the bytes moved); the reap drains
+** drained output goes (the scrollback); ose_tdrain moves at most max
+** bytes of the live rings there without any WAIT, in slot order (the
+** bytes moved; the shell calls it again while it wants more); the reap drains
 ** the rest before it frees a ring. ose_tintr: the interrupt flag of
 ** every running child of gen (F1), the number set. ose_thup: hangup
 ** (leave, L1), then each live child's writer is woken once. */
 void ose_tset(void *sess, unsigned gen);
 void ose_tsink(void (*sink)(int pid, const unsigned char *b, unsigned n, void *ctx), void *ctx);
-unsigned ose_tdrain(void);
+unsigned ose_tdrain(unsigned max);
 int  ose_tintr(unsigned gen);
 void ose_thup(void);
 const char *ose_why_spawn(void);           /* detail of the last refusal */

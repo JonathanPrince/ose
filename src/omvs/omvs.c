@@ -899,6 +899,7 @@ typedef struct {
     unsigned      gen, gens;            /* foreground generation; last given */
     unsigned      act_t, draw_t;        /* last output or key; last draw   */
     int           dirty;
+    int           popen;                /* the open last row is the prompt */
     unsigned      intr_t, intr_gen;     /* the first interrupt (§6)        */
     int           confirm;              /* asked: end the foreground job?  */
     const int    *wp;                   /* the pids being waited for       */
@@ -1048,8 +1049,18 @@ static int fs_room(unsigned len)
 }
 
 /* ---- output: the shell's lines (term_hook) and the children's rings */
+
+/* Output other than the echo of the input starts below an open prompt. */
+static void fs_unprompt(void)
+{
+    if (g_fs.popen && g_fs.scr.sb.open)
+        osc_put(&g_fs.scr, g_nl, 1);
+    g_fs.popen = 0;
+}
+
 static int fs_put(const char *text)
 {
+    fs_unprompt();
     osc_put(&g_fs.scr, (const unsigned char *)text, (unsigned)strlen(text));
     osc_put(&g_fs.scr, g_nl, 1);
     g_fs.dirty = 1;
@@ -1060,6 +1071,7 @@ static void fs_sink(int pid, const unsigned char *b, unsigned n, void *ctx)
 {
     (void)pid;
     (void)ctx;
+    fs_unprompt();
     osc_put(&g_fs.scr, b, n);
     g_fs.dirty = 1;
     g_fs.act_t = tod_us();
@@ -1095,11 +1107,14 @@ static void line_sink(int pid, const unsigned char *b, unsigned n, void *ctx)
 }
 
 /* Children's output into the scrollback, unless MORE... holds it (§3: the
-** rings fill and their writers wait; nothing is lost). */
+** rings fill and their writers wait; nothing is lost). In chunks, so that
+** the drain stops within FS_DRAIN bytes of the row where MORE... begins
+** (run 20261214T122955Z-2297: a whole ring at once ran past it). */
+#define FS_DRAIN 512U
 static void fs_drain(void)
 {
-    if (g_fs.on && !osc_more(&g_fs.scr))
-        ose_tdrain();
+    while (g_fs.on && !osc_more(&g_fs.scr) && ose_tdrain(FS_DRAIN) > 0)
+        ;
 }
 
 static void fs_setstate(int st)
@@ -1317,6 +1332,7 @@ static void fg_end(void)
 /* ---- keys (§4) */
 static void fs_echo(const unsigned char *b, unsigned n, int hidden)
 {
+    g_fs.popen = 0;                     /* the echo goes after the prompt */
     if (hidden)
         return;
     osc_put(&g_fs.scr, b, n);
@@ -1497,15 +1513,21 @@ static int fs_key(unsigned n, int prompt, char *line, int *len)
 static int fs_getline(char *line, int *len)
 {
     unsigned n = 0;
-    int rc, k;
+    int rc, k, shown = 0;
 
     *len = 0;
-    if (g_fs.scr.sb.open)
-        osc_put(&g_fs.scr, g_nl, 1);
-    osc_put(&g_fs.scr, (const unsigned char *)PROMPT " ", (unsigned)strlen(PROMPT " "));
     fs_setstate(OSC_S_INPUT);
     for (;;) {
         fs_drain();
+        /* the prompt is the last row: again after output that came below
+        ** it (background output, HELP; run 20261214T122955Z-2297) */
+        if (!shown || !g_fs.popen) {
+            if (g_fs.scr.sb.open)
+                osc_put(&g_fs.scr, g_nl, 1);
+            osc_put(&g_fs.scr, (const unsigned char *)PROMPT " ", (unsigned)strlen(PROMPT " "));
+            g_fs.popen = 1;
+            shown = 1;
+        }
         if (fs_draw() != 0)
             return FSG_OFF;
         rc = g_fs.op.tgetas(g_fs.in, sizeof g_fs.in, 1, &n);
