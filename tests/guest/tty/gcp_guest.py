@@ -35,7 +35,6 @@ import importlib.util
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -100,22 +99,6 @@ def field(text, pattern):
 
 
 HOLDS = []            # labels where TSO held the screen ("***") during a wait
-
-
-class _CpTso:
-    """A stand-in for the vendored tso-smoke module whose S3270 starts s3270
-    with a given code page (the vendored class has none; it is not edited)."""
-
-    def __init__(self, tso, cp):
-        base = tso.S3270
-
-        class S3270(base):
-            def __init__(self, log):          # noqa: D401 - same contract as the base
-                self.p = subprocess.Popen(["s3270", "-utf8", "-codepage", cp], stdin=subprocess.PIPE,
-                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-                self.log = log.open("w", encoding="utf-8")
-
-        self.S3270 = S3270
 
 
 def s3270_string(text):
@@ -386,7 +369,7 @@ def main():
         if CHECKS["deploy"]:
             mark0 = len(h.console)
             for cp in CODE_PAGES:
-                s = og.Tso(_CpTso(tso, cp), ev, cp, secrets)
+                s = og.Tso(tso, ev, cp, secrets, cp=cp)
                 s.herc = h
                 try:
                     s.logon(au, ap)

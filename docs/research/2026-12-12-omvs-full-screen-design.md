@@ -239,6 +239,8 @@ An **unrecovered ABEND** (the test build's `_abendx`, or a failure in recovery i
 
 ## 11. Code page (decision F2 open, R210-3)
 
+**Decided 2026-12-14 after probe G-CP: (b)**, CP037 program and terminal bytes, no conversion; the OSE guest drivers run s3270 with `-codepage cp037`. Results, escape forms and runs: card `tasks/OSE-210-omvs-style-full-screen-terminal.md`, Step 3. The text below is the pre-decision analysis.
+
 **What is known.**
 - cc370 maps narrow literals to CP037 (X-12), yet its `[` `]` were shown as `Ý` `¨` (X-10). In CP037, `Ý` and `¨` are X'AD' and X'BD', which are `[` and `]` in IBM-1047 and in the "bracket" variant of 037, while CP037's own brackets are X'BA' and X'BB'. So either cc370's table is not plain CP037 for these characters, or the harness terminal is not CP037, or both. The pinned evidence settles neither; OSE-101 labels the code pages a hypothesis.
 - z/OS OMVS does not assume the terminal and the shell share a code page: it converts at the screen with a character conversion table (`CONVERT`). **ZOS-CONV** (z/OS 3.2.0, "Using character conversion tables", https://www.ibm.com/docs/en/zos/3.2.0?topic=conversion-using-character-tables, read 2026-12-12): BPXFX100 converts "code page 00037 to and from 01047 for non-APL 3270", BPXFX111 is "null conversion", "for the OMVS command, BPXFX100 is the default conversion table", and "As shipped, FSUMQ000 is an alias for BPXFX100". ZOS-CMD (3.1.0) calls BPXFX100 "the default null character conversion table"; the two IBM pages disagree on the word "null", and this note follows ZOS-CONV, which names the code pages (R210-8). So **by default z/OS OMVS converts between an IBM-037 terminal and the IBM-1047 shell** at the screen boundary: that is option (c) below.

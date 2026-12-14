@@ -57,6 +57,7 @@ import json
 import os
 import re
 import sys
+import subprocess
 import time
 from pathlib import Path
 
@@ -91,11 +92,34 @@ def deploy_deck(xmit: bytes, values: dict) -> bytes:
                     + guestjob.jcl_cards(guestjob.fill(tail, vals)))
 
 
-class Tso:
-    """One TSO session over s3270; every screen it waits on is saved, redacted."""
+# The s3270 host code page of every OSE TSO session: decision F2 (b), CP037
+# with no conversion (OSE-210, 2026-12-14; probe G-CP run
+# 20261214T073331Z-64393: cc370 literals are CP037, and only s3270 cp037
+# shows and types them as written). s3270's default, "bracket", shows
+# cc370's [ ] as Y-acute and diaeresis.
+CODE_PAGE = "cp037"
 
-    def __init__(self, tso, ev: Path, tag: str, secrets):
-        self.t = tso.S3270(ev / f"{tag}-s3270.log")
+
+def cp_s3270(tso, cp=CODE_PAGE):
+    """tso.S3270 (scripts/lib/tso-smoke.py, vendored, not edited) started
+    with -codepage (cp); the same methods otherwise."""
+    base = tso.S3270
+
+    class S3270(base):
+        def __init__(self, log):          # noqa: D401 - same contract as the base
+            self.p = subprocess.Popen(["s3270", "-utf8", "-codepage", cp], stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            self.log = log.open("w", encoding="utf-8")
+
+    return S3270
+
+
+class Tso:
+    """One TSO session over s3270 in code page (cp); every screen it waits
+    on is saved, redacted."""
+
+    def __init__(self, tso, ev: Path, tag: str, secrets, cp=CODE_PAGE):
+        self.t = cp_s3270(tso, cp)(ev / f"{tag}-s3270.log")
         self.ev, self.tag, self.secrets, self.n = ev, tag, secrets, 0
         self.transcript = []
 

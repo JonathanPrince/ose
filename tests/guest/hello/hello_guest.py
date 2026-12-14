@@ -27,6 +27,7 @@ import os
 import re
 import socket
 import sys
+import subprocess
 import time
 from pathlib import Path
 
@@ -97,11 +98,25 @@ def members_listed(text: str, dsn: str) -> list:
 
 
 # ------------------------------------------------------------------ TSO
+def _cp037(tso):
+    """tso.S3270 (vendored, not edited) started with -codepage cp037: OSE's
+    code page, decision F2 (b) (OSE-210, 2026-12-14). The same wrapper as
+    tests/guest/omvs/omvs_guest.py cp_s3270, which loads this module, so it
+    cannot be imported from there."""
+    class S3270(tso.S3270):
+        def __init__(self, log):          # noqa: D401 - same contract as the base
+            self.p = subprocess.Popen(["s3270", "-utf8", "-codepage", "cp037"], stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            self.log = log.open("w", encoding="utf-8")
+
+    return S3270
+
+
 def tso_call(tso, ev: Path, user, pw, dsn, parm, result):
     """Log on, CALL the program, look for its line on the screen, log off.
     Plain CALL first; if libc370's "*SYSPRINT" did not reach the terminal,
     ALLOC F(SYSPRINT) DA(*) and CALL again. Both outcomes are recorded."""
-    t = tso.S3270(ev / "tso-s3270.log")
+    t = _cp037(tso)(ev / "tso-s3270.log")
     n = 0
     seen = {"ready": False, "call_plain": False, "call_after_alloc": None, "logoff": False}
 
