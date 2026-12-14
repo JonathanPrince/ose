@@ -335,3 +335,16 @@ OSE-209 merged as `400d229` (phase 2 VERIFIED r7 `c03196c`). This section checks
 | J-7 | Background `cmd &` gets fds `{NULL, 1, 2}`. | `omvs.c:573` | Generation 0, `TTY` fds 1–2 with a ring, no input, no interrupt (§7 step 2), as designed. |
 
 No change to OSE-209's job rules is needed, and OSE-210 does not widen its interrupt beyond §6. One consequence is stated for review: while the shell is in INPUT because the job was quiet for `T_quiet`, the end of that job is noticed only when the TGET returns (a key, Refresh, Clear, PA2 or PA3), as z/OS OMVS behaves in INPUT state (ZOS-UG p.14, X-9).
+
+## 16. Line-mode output of children under the screen (phase 2, 2026-12-14)
+
+**Finding.** Two paths write to the terminal without libose and so bypass the channel of §7:
+- libc370 stdio: in TSO foreground, `stdout` is a dynamically allocated TERM DD (`@@fpstar.c:35-48, 109-112`), and its flush issues `TPUT` with WAIT,HOLD for each line itself (`@@fflush.c:76-87, 271-301`, `tso_putline`; libc370 `fcde4e88`). No hook lets libose take that stream over without changing libc370 (a dependency change).
+- A program's own TPUT (OSE's test programs ABENDT, ENVT, PROCT, PIPET through `omvsterm.c` `term_put`).
+
+**Decision (the human, 2026-12-14): channel and reshow limit.**
+- The channel of §7 carries libose fds 0–2 (`read`, `write`) of every child, as designed.
+- A line-mode TPUT from a child while the shell is in full-screen mode is a **documented limit**: TSO shows it outside the shell's screen. **Hypothesis H-S11:** TSO breaks into the full screen to show the line and, at the next keyboard input, the shell's TGET receives the reshow AID (X'6E', as BREXX handles it, X-5); the shell then redraws with Erase/Write (§4, PA2). Those lines are not in the scrollback. Guest test S-16: a child that writes one line with `write(1)` and one with libc370 `printf`, in full screen; the transcript shows where each appears, and that the screen is whole after the reshow.
+- OSE's own test programs that the full-screen tests use write their output with `write(1)`/`write(2)` (libose); line-mode tests keep their current output. `src/utils/hello` is not changed without asking.
+- `docs/compatibility.md` states the limit: under the full-screen shell, a program's terminal output reaches the screen in order only through `write(1)`/`write(2)`; libc370 stdio output appears as TSO line-mode output.
+- A later change (an upstream libc370 hook for terminal `stdout`) would remove the limit; it is not part of OSE-210.

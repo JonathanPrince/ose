@@ -97,6 +97,10 @@ Full evaluation at phase 1: this is a user-facing terminal and a screen format. 
   3. `src/omvs/omvsfs.c` (GTTERM, STFSMODE, STTMPMD, STLINENO, TPUT FULLSCR, TGET ASIS behind an ops table with failure seams) and **probe G-CP** on the guest. Its table goes to the human for **F2** before any code-page-dependent part (default escape character, appendix D brackets, screen substitution).
   4. `omvs.c` integration: start operands, entry/leave (§9a), RUNNING/INPUT, generations, F1; guest tests S-1..S-15, then the OSE-203, OSE-204, OSE-208, OSE-209 and M1 suites.
 
+### Escalation and human decision — 2026-12-14
+- **Found at the start of step 1:** the note's premise "children never call TGET/TPUT under the screen" does not hold. A child's libc370 `printf`/`puts` goes to a TERM DD that libc370 flushes with TPUT EDIT,WAIT,HOLD itself (`@@fflush.c` `tso_putline`, libc370 `fcde4e88`); libc370 has no hook through which libose could route `stdout`. The test programs ABENDT, ENVT, PROCT and PIPET write their reports with their own TPUT (`omvsterm.c` `term_put`); `hello` uses `printf`. Raised under the card's trigger "TSO cannot keep the screen consistent while children write".
+- **Human decision: "Channel + reshow limit".** The channel is built for libose fds 0–2 as designed. A line-mode TPUT from libc370 stdio or a direct TPUT is a documented limit: TSO breaks into the screen and the shell redraws when the reshow AID arrives (new hypothesis H-S11, guest-tested); the scrollback does not keep those lines. OSE's test programs that the full-screen tests need are converted to `write(1)`/`write(2)`; `src/utils/hello` is not touched without asking. Note §16.
+
 ## Independent review and gate result
 
 ### Review r1 — 2026-12-12 (`review/OSE-210-r1`)
