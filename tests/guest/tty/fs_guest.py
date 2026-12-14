@@ -93,11 +93,12 @@ REQUIRED = {
     "linemode": "§9: LINEMODE gives the line-mode shell",
     "s13_abend": "S-13: a caught ABEND in full screen ends in line mode; TIME",
     "s14_leave": "S-14: a failed L2/L3/L4 gives the L6 message and READY",
+    "h_s6": "H-S6 (R210-12): CPU of the 100 ms polling loop over 300 s, against the idle shell, under 2 % (TSO TIME, 1 s resolution)",
     "shutdown_clean": "OSE-003",
 }
 MEASURED = {
     "h_s3": "H-S3 as revised: attention is the AID X'6C' (PA1) record, not TGET RC 8",
-    "h_s6": "H-S6 (R210-12): CPU of the 100 ms polling loop over 300 s, against the idle shell, under 2 % (TSO TIME, 1 s resolution)",
+    "h_s6_pct": "H-S6: the polling cost in % of the window (the record behind the required h_s6)",
     "h_s10": "H-S10: after an unrecovered ABEND in full screen TSO is usable (TIME)",
     "h_s11": "H-S11: printf/TPUT lines under the screen, and the redraw after them",
     "s14_tso_after": "S-14: TSO usable (TIME) after the failed restorations",
@@ -613,8 +614,9 @@ def session_h(s, dsn):
         d["poll_cost_s"] = poll - base
         d["poll_cost_pct"] = round(100.0 * (poll - base) / (t1 - t0), 2)
         CHECKS["h_s6"] = (poll - base) <= H6_BOUND * (t1 - t0)
+        CHECKS["h_s6_pct"] = d["poll_cost_pct"]
     else:
-        CHECKS["h_s6"] = None
+        CHECKS["h_s6"] = None                   # not measured: the run fails (R210-13)
 
 
 def session_f(s, dsn):
@@ -705,8 +707,7 @@ def main():
         mark = h.stop_mark if h.stop_mark is not None else len(h.console)
         _stopped, missing = smoke.shutdown_check(h.console, mark)
         CHECKS["shutdown_clean"] = not (h.quit_fallback or rc != 0 or h.exited_early or missing)
-        wanted = [k for k in REQUIRED if k in ("deploy", "shutdown_clean") or _ran(k, args.sessions)]
-        failed = [k for k in wanted if CHECKS.get(k) is not True]
+        wanted, failed = judge(CHECKS, args.sessions)
         ok = not failed
         result.update(checks=CHECKS, data=DATA, failed=failed, ok=ok, screen_holds=HOLDS,
                       measured={k: CHECKS.get(k) for k in MEASURED}, sessions=args.sessions,
@@ -724,13 +725,24 @@ def main():
     sys.exit(0 if ok else 1)
 
 
-# which session each required check belongs to (a run of some sessions only checks those)
-_OWNER = {"s10_exit": "a", "s11_quit": "b", "s12_entry": "c", "linemode": "c", "s13_abend": "d",
-          "s14_leave": "e"}
+# which session each required check belongs to (a run of some sessions only
+# checks those); every required check is listed, "" for the run itself
+# (R210-13: no default owner, so a new check cannot go unenforced)
+_OWNER = {"deploy": "", "shutdown_clean": "",
+          "s1_layout": "a", "s1_fsstat": "a", "cmd": "a", "s7_reader": "a", "s8_escape": "a",
+          "s9_intr": "a", "s9_end": "a", "s3_typeahead": "a", "keys": "a", "clear_pa2": "a", "bg": "a",
+          "pipe": "a", "s10_exit": "a", "s11_quit": "b", "s12_entry": "c", "linemode": "c",
+          "s13_abend": "d", "s14_leave": "e", "r9_settle": "g", "h_s6": "h"}
 
 
-def _ran(check, sessions):
-    return _OWNER.get(check, "a") in sessions
+def judge(checks, sessions):
+    """(wanted, failed): the required checks of the sessions run, and those
+    of them not True (missing, False or None)."""
+    missing = [k for k in REQUIRED if k not in _OWNER]
+    if missing:
+        raise KeyError(f"required checks with no owning session: {missing}")
+    wanted = [k for k in REQUIRED if _OWNER[k] == "" or _OWNER[k] in sessions]
+    return wanted, [k for k in wanted if checks.get(k) is not True]
 
 
 if __name__ == "__main__":
