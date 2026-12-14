@@ -1,7 +1,7 @@
 /* FSPROBE - OSE-210 probe G-CP and the first full-screen hypotheses.
 ** SINGLE-USER LAB ONLY (ADR 0009). Test library only; run by a direct TSO
 ** CALL from tests/guest/tty/gcp_guest.py. Problem state, unauthorized; no
-** STAX exit (the driver presses no PA1). Design note
+** STAX exit (PA1 is pressed last, under STTMPMD KEYS=ALL: H-S12). Design note
 ** docs/research/2026-12-12-omvs-full-screen-design.md §11 (G-CP: the
 ** three byte layers P, T-in, T-out), §14 (H-S1, H-S2, H-S4, H-S5).
 ** Linked with src/omvs/omvsscr.c, src/omvs/omvsfs.c and omvsterm.c.
@@ -15,18 +15,21 @@
 **       FSP TIN RC=<r> LEN=<n> X=<hex>   layer T-in (line mode)
 **       FSP LINE DONE
 **   CALL FSPROBE 'full'  full screen (omvsfs.c, omvsscr.c):
-**       GTTERM; STFSMODE ON; STTMPMD ON; one Erase/Write Alternate screen
+**       GTTERM; STFSMODE ON; STTMPMD ON,KEYS=ALL; one Erase/Write Alternate screen
 **       with "FSPROBE FULL", the literal line and the grid rows as above
 **       (layer T-out in full screen, read back by the driver); one TGET
-**       ASIS NOWAIT (H-S2); then TGET ASIS WAIT per key until PF3 or 16
-**       records, each shown on the screen as "IN<k> RC= LEN= AID=" and
-**       redrawn (H-S4, H-S5); then STLINENO(1), STFSMODE OFF, STTMPMD
+**       ASIS NOWAIT (H-S2); then TGET ASIS NOWAIT polled every 200 ms
+**       until PF3, 16 records or IDLE_S seconds with no record (the probe
+**       never waits on TSO's 30-minute limit), each record shown on the
+**       screen as "IN<k> RC= LEN= AID=" and redrawn (H-S4, H-S5, H-S12);
+**       then STLINENO(1), STFSMODE OFF, STTMPMD
 **       OFF (design §9a L2-L4), and in line mode:
 **       FSP F GTTERM RC=<r> P=<rows>X<cols> A=<rows>X<cols>
 **       FSP F ON FS=<rc> TMP=<rc> TPUT=<rc>
 **       FSP F NOWAIT RC=<r> LEN=<n>
 **       FSP F IN<k> RC=<r> LEN=<n> AID=<hex> CUR=<pos> IN=<hex of the field>
 **       FSP F R<k> X=<hex>     the raw record, 64 hex digits per row
+**       FSP F END <PF3|LIMIT|IDLE|TPUT>
 **       FSP F OFF LN=<rc> FS=<rc> TMP=<rc>
 **       FSP FULL DONE
 */
@@ -34,8 +37,11 @@
 #include <string.h>
 #include <ctype.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include "omvs.h"
 #include "omvsscr.h"
+
+#define IDLE_S 120   /* seconds with no record before the probe leaves */
 
 /* the literals of probe G-CP (§11); the source file is UTF-8, so the two
 ** non-ASCII ones show what cc370 makes of a multi-byte source character */
@@ -151,7 +157,8 @@ static int do_full(void)
 {
     OSC_FSOPS o;
     unsigned pr = 0, pc = 0, ar = 0, ac = 0, r, c, n, len = 0;
-    int grc, fs, tmp = -1, tp = -1, nwrc, nk = 0, ln, fsoff, tmpoff, h, k;
+    int grc, fs, tmp = -1, tp = -1, nwrc, nk = 0, ln, fsoff, tmpoff, h, k, rc, idle;
+    const char *end = "NOSCREEN";
     unsigned char *mem, *out, row[120], aid;
     unsigned nwlen = 0;
     unsigned long bsz;
@@ -200,7 +207,7 @@ static int do_full(void)
 
     fs = o.stfsmode(1);
     if (fs == 0)
-        tmp = o.sttmpmd(1);
+        tmp = o.sttmpmd(1 | OSC_TMP_KEYS);
     if (fs == 0 && tmp == 0) {
         n = osc_build(&g_s, out, bsz);
         tp = n ? o.tputfs(out, n) : -1;
@@ -208,9 +215,21 @@ static int do_full(void)
     nwrc = -1;
     if (tp == 0) {
         nwrc = o.tgetas(g_rec[0], sizeof g_rec[0], 0, &nwlen);   /* H-S2 */
+        end = "LIMIT";
+        idle = 0;
         while (nk < NREC) {
             len = 0;
-            g_rrc[nk] = o.tgetas(g_rec[nk], sizeof g_rec[nk], 1, &len);
+            rc = o.tgetas(g_rec[nk], sizeof g_rec[nk], 0, &len);
+            if (rc == OSC_TG_NONE) {
+                if (++idle >= IDLE_S * 5) {
+                    end = "IDLE";
+                    break;
+                }
+                usleep(200000);
+                continue;
+            }
+            idle = 0;
+            g_rrc[nk] = rc;
             g_rlen[nk] = len;
             aid = 0;
             g_s.inlen = 0;
@@ -220,16 +239,20 @@ static int do_full(void)
             g_rcur[nk] = len >= 3 ? osc_daddr(g_rec[nk] + 1) : 0;
             memcpy(g_rin[nk], g_s.in, g_s.inlen);
             g_rinl[nk] = g_s.inlen;
-            sprintf(t, "IN%d RC=%d LEN=%u AID=%02X", nk + 1, g_rrc[nk], len, aid);
+            sprintf(t, "IN%d RC=%d LEN=%u AID=%02X", nk + 1, rc, len, aid);
             sput(t);
             g_s.inlen = 0;
             nk++;
-            if (aid == 0xF3 || g_rrc[nk - 1] != 0)
+            if (aid == 0xF3) {
+                end = "PF3";
                 break;
+            }
             osc_key(&g_s, OSC_F_BOTTOM);
             n = osc_build(&g_s, out, bsz);
-            if (n == 0 || o.tputfs(out, n) != 0)
+            if (n == 0 || o.tputfs(out, n) != 0) {
+                end = "TPUT";
                 break;
+            }
         }
     }
     /* leave, §9a L2-L4: each step regardless of the one before */
@@ -255,6 +278,8 @@ static int do_full(void)
             term_put(g_msg);
         }
     }
+    sprintf(g_msg, "FSP F END %s", end);
+    term_put(g_msg);
     sprintf(g_msg, "FSP F OFF LN=%d FS=%d TMP=%d", ln, fsoff, tmpoff);
     term_put(g_msg);
     term_put("FSP FULL DONE");

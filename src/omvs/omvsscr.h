@@ -183,6 +183,10 @@ unsigned osc_daddr(const unsigned char *b2);
 #define OSC_TG_DATA    0                /* TGET: input in buf, *len bytes  */
 #define OSC_TG_NONE    4                /* TGET NOWAIT: no input (H-S2)    */
 #define OSC_TG_ATTN    8                /* attention (X-1; NOWAIT: H-S3)   */
+/* sttmpmd(on): 0 off; 1 on (KEYS=NO); 1 | OSC_TMP_KEYS on with KEYS=ALL,
+   "pass attn. and clear keys to command processor" (IKJTSB TSBKEYS,
+   STTMPMD macro, ZA24648; H-S12) */
+#define OSC_TMP_KEYS   2
 #define OSC_FS_SEAMRC  99               /* the test seam's RC              */
 enum { OSC_FS_GTTERM = 0, OSC_FS_STFSMODE, OSC_FS_STTMPMD, OSC_FS_STLINENO,
        OSC_FS_TPUT, OSC_FS_TGET, OSC_FS_N };

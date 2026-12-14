@@ -62,7 +62,8 @@ CHARS = ["[", "]", "{", "}", "\\", "|", "!", "^", "~", "¬", "¢", "#", "@", "$"
 KEYS = [("PF(1)", "PF1", "F1"), ("PF(12)", "PF12", "7C"), ("PF(13)", "PF13", "C1"),
         ("PF(24)", "PF24", "4C"), ("PA(3)", "PA3", "6B")]
 # keys that may not reach a TGET ASIS (H-S5): sent last, after "abc" + Enter
-SCREEN_KEYS = [("Clear()", "CLEAR", "6D"), ("PA(2)", "PA2", "6E")]
+SCREEN_KEYS = [("Clear()", "CLEAR", "6D"), ("PA(2)", "PA2", "6E"), ("PA(1)", "PA1", "6C")]
+# FSPROBE leaves by itself after this many seconds with no record (fsprobe.c IDLE_S)
 
 REQUIRED = {}
 
@@ -87,6 +88,7 @@ MEASURED = {
     "h_s2": "H-S2: TGET ASIS NOWAIT with no key: RC 4, length 0",
     "h_s4": "H-S4: every key's AID as 3270 defines it, PA3 X'6B'",
     "h_s5": "H-S5: Clear and PA2 each reach the program, which redraws the screen",
+    "h_s12": "H-S12: under STTMPMD KEYS=ALL, Clear reaches TGET ASIS (PA1 recorded as it arrives)",
     "leave_rc0": "§9a L2-L4: STLINENO, STFSMODE OFF, STTMPMD OFF all RC 0",
 }
 
@@ -239,7 +241,9 @@ def full_probe(s, dsn, cp, rec):
             k += 1
     rec["screen_keys_delivered"] = delivered
     s.t.do("PF(3)")
-    after = s.wait(r"FSP FULL DONE[\s\S]*READY", f"{cp}-full-done", 90, fail=False) or ""
+    # FSPROBE leaves by itself after 120 s idle if PF3 is lost
+    after = s.wait(r"FSP FULL DONE[\s\S]*READY", f"{cp}-full-done", 180, fail=False) or ""
+    rec["end"] = field(after, r"FSP F END (\w+)")
     rec["shown_after_key"] = shown
     on = field(after, r"FSP F ON FS=(-?\d+) TMP=(-?\d+) TPUT=(-?\d+) ROWS=(\d+) COLS=(\d+)")
     gt = field(after, r"FSP F GTTERM RC=(-?\d+) P=(\d+)X(\d+) A=(\d+)X(\d+)")
@@ -300,6 +304,7 @@ def measured():
     CHECKS["h_s4"] = ok4
     CHECKS["h_s5"] = all(r.get("shown_after_key", {}).get("CLEAR") and r.get("shown_after_key", {}).get("PA2")
                          for r in rs)
+    CHECKS["h_s12"] = all(r.get("screen_keys_delivered", {}).get("CLEAR") for r in rs)
     CHECKS["leave_rc0"] = all(r.get("off") == ("0", "0", "0") for r in rs)
 
 

@@ -82,7 +82,8 @@ static int mvs_stfsmode(int on)
 static int mvs_sttmpmd(int on)
 {
     SEAM(OSC_FS_STTMPMD);
-    return svc94(0x14000000U, on ? 0x80000000U : 0);
+    /* R1 high byte: X'80' ON, X'40' KEYS=ALL (STTMPMD macro, maclib370) */
+    return svc94(0x14000000U, on ? 0x80000000U | ((on & OSC_TMP_KEYS) ? 0x40000000U : 0) : 0);
 }
 
 static int mvs_stlineno(int line)
