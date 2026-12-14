@@ -10,9 +10,9 @@
 - **Standards read (2026-12-14):**
   - POSIX.1-2017 (Issue 7, 2018 edition) utility pages `cat`, `wc`, `head`, `tail`, `tr`, `true`, `false`, `sleep` (`https://pubs.opengroup.org/onlinepubs/9699919799/utilities/<name>.html`).
   - IBM z/OS 3.1 UNIX System Services Command Reference, `tr` (`https://www.ibm.com/docs/en/zos/3.1.0?topic=descriptions-tr-translate-characters`).
-- **Not read by the author: IBM `cat` (z/OS 3.1), `wc` and `head` (z/OS 2.5).**
-  - The first fetch exceeded the fetcher's 10 MiB limit. A second attempt through the IBM content API during rework r1 was denied by this session's tool permissions.
-  - The z/OS facts in §1 (U-Z rows) are those **reported by review r1**, which read these pages. They are marked as such and must be quoted from the pages before the `docs/compatibility.md` rows are written (phase 2 precondition, §8.3).
+  - IBM z/OS UNIX System Services Command Reference (`bpxa500`), read through the IBM content API on 2026-12-14 after the human approved the fetch: `cat` z/OS 3.1 (`https://www.ibm.com/docs/api/v1/content/SSLTBW_3.1.0/com.ibm.zos.v3r1.bpxa500/cat.htm`); `wc`, `head`, `tail`, `sleep` z/OS 2.5 (`https://www.ibm.com/docs/api/v1/content/SSLTBW_2.5.0/com.ibm.zos.v2r5.bpxa500/<name>.htm`). POSIX `head` re-read for the `-n` wording.
+  - Earlier attempts: the topic URLs exceeded the fetcher's 10 MiB limit; a first content-API attempt in rework r1 was denied by tool permissions until the human approved it.
+  - The z/OS facts are in §1 (U-Z rows), quoted from these pages; they confirm what review r1 reported.
 
 ## Summary
 
@@ -34,7 +34,7 @@
    - Statuses:
      - 0: success;
      - 1: an I/O error or an operand error;
-     - 2: a command-line (usage) error, as z/OS `wc` and `head` document (review r1);
+     - 2: a command-line (usage) error, as z/OS `cat`, `wc` and `head` document (U-Z1, U-Z2);
      - 130: after an interrupt;
      - 141: after `EPIPE`, with no message (U3).
    - `wc` counts in signed 64-bit and reports an overflow as an error instead of wrapping.
@@ -80,15 +80,16 @@
 | U-E17 | The shell runs a member only if BLDL finds it in **its own library's DCB** (`<hlq>.OSE.LOAD`) and LOADs it by that directory entry. The registry is compiled into OMVS. A registered path whose member is absent is refused (`EXT_NOT_IN_LIBRARY`), with no LOAD. | `src/omvs/omvsexec.c:18-30, 137-155, 242-256`; `src/omvs/omvsreg.c:1-23` | by construction, guest-tested (OSE-103 IEFBR14 case) |
 | U-E18 | The MVP package platform builds **one** module per package from `sources` (no include paths, no second module): `scripts/pkg/pkg.py:69, 133-145`. The generated install job **deletes the target library** (`DELETE {LIBRARY} NONVSAM SCRATCH PURGE`) and recreates it from the package's XMIT (`scripts/pkg/install.jcl` steps 1–2). | the files named | by construction |
 
-**z/OS facts reported by review r1** (not yet quoted by the author; see the header):
+**z/OS facts** (quoted from the IBM pages named in the header, read 2026-12-14; they confirm review r1's report):
 
-| Id | Fact as reported | Consequence here |
+| Id | Fact (quotes from the IBM page unless marked POSIX) | Consequence here |
 |---|---|---|
-| U-Z1 | z/OS `wc` and `head` use exit status 2 for command-line errors. | §4.2: usage errors exit 2 in all three utilities. |
-| U-Z2 | z/OS `cat` documents a split of failures between statuses 1 and 2. | §4.2 follows the same split (1 I/O and operand, 2 usage). The exact z/OS wording is to be quoted in phase 2. |
-| U-Z3 | z/OS `wc` writes the selected counts in the order the options were given. POSIX fixes the order: lines, words, bytes. | §4.6, decision U3c. |
-| U-Z4 | z/OS `cat`, `wc` and `head` each have options beyond POSIX. | §4.6: not provided; each is a usage error (status 2), and each is listed by name in `docs/compatibility.md` once quoted. |
-| U-Z5 | POSIX requires a positive `head -n` number, so `-n 0` would be an extension. | §4.6: `-n 0` is a usage error (POSIX-conforming); no extension. |
+| U-Z1 | `wc` exit 2: "Failure because of an incorrect command-line option." `head` exit 2: unknown command-line option, or "Missing or incorrect num in an -n option." `head` exit 1: cannot open an input file, read error on stdin, write error on stdout, invalid code set or failed conversion. `wc` exit 1: "Inability to open the input file.", invalid code set, conversion failures. | §4.2: usage errors exit 2, I/O and operand errors exit 1, in all three utilities. |
+| U-Z2 | `cat` (z/OS 3.1) exit 1 covers code set and conversion failures, "An incorrect command-line argument.", "Inability to open the input file.", "End of the file detected on stdout.", "The input file is the same as the output file."; exit 2: "An incorrect command-line argument". The page lists an incorrect argument under both values. | §4.2: OSE uses 2 for every command-line error (unknown option) and 1 for I/O and operand errors. Where z/OS's own page is ambiguous, 2 matches `wc` and `head`. |
+| U-Z3 | `wc`: "The order of options can dictate the order in which wc displays counts. For example, wc -cwl displays the number of bytes, then the number of words, then the number of <newline>s." Default "wc -lwc". The page states no padding and nothing about a name for stdin. POSIX: "%d %d %d %s\n", <newlines>, <words>, <bytes>, and no name or blanks for stdin. | §4.6, decision U3c (POSIX order recommended). |
+| U-Z4 | Formats: `cat [-Bsu] [-v[et]] [-W option[,option]...] [file ... file ...]`; `wc [-Blw] [-c\|-m] [-W option[,option] …] [file ... file ...]`; `head [-B] [-W option[,option] ... ] [-b\|-c\|-k\|-l\|-m\|-n num] [file ... file ...]` and `head [-B] [-W option[,option] ... ] [-num] [file ... file ...]`. `-B` disables automatic conversion of tagged files; `-W filecodeset=`/`pgmcodeset=` convert code sets ("The only supported values for pgmcodeset are IBM-1047 and 1047"); `cat -s` suppresses the message for an unreadable file, `-v`/`-e`/`-t` show unprintable characters, `$` and tabs; `head -b/-k/-m` count 512-byte blocks, KiB, MiB; `head -c` bytes; `head -l` lines. | §4.6: not provided on this card, each a usage error (status 2), each listed by name in `docs/compatibility.md`. Code-set options have no meaning without file tagging and with CP037 programs (OSE-210 F2 (b); z/OS's program code set is IBM-1047). `head -c` is a candidate for a later card. |
+| U-Z5 | POSIX `head`: "The application shall ensure that the number option-argument is a positive decimal integer." z/OS states nothing about 0. POSIX removed `-number` ("The obsolescent -number form is removed", Issue 6); z/OS still lists `-num`. | §4.6: `-n 0` is a usage error (status 2), as OpenBSD; `-number` not provided (POSIX), a listed divergence from z/OS. |
+| U-Z6 | `tail` (z/OS 2.5): `+number`/`-number` forms with units b, c, k, l/n, m; no buffer limit stated; `-f` polls "Every two seconds". `sleep`: "sleep seconds"; exit 2 for no or incorrect seconds. | Input for the `tail` and `sleep` cards; nothing on this card. |
 
 ## 2. The first set (decision U1)
 
@@ -307,7 +308,7 @@ The shell applies a pure predicate `cmd_cat_external(argc, argv)` to a stage or 
 - the built-in's display semantics;
 - `cat -` now standard input;
 - statuses 130/141 without signals;
-- `wc` order (U3c) and the z/OS extra options (U-Z4), by name;
+- `wc` order (U3c); the z/OS extra options by name (U-Z4: `cat -B -s -v -e -t -W`, `wc -B -W`, `head -B -W -b -c -k -l -m -num`); POSIX's removed `head -number`;
 - one instance per module;
 - no locale, `-m` = bytes.
 
@@ -385,7 +386,7 @@ Under a lease. New suite `tests/guest/utils/`, OMVST registry plus the productio
 - **Recorded, not a gate:** bytes below X'40' sent to a line-mode terminal through TPUT EDIT (one line with X'05' and X'2F' in U-1). Full screen substitutes them (OSE-210 note §11).
 
 ### 8.3 Phase 2 preconditions
-- The IBM z/OS `cat`, `wc` and `head` pages are read and quoted. U-Z1..U-Z5 are confirmed, or the design is revised before code. The extra z/OS options are listed by name.
+- The IBM z/OS pages are read and quoted (done 2026-12-14, U-Z1..U-Z6); a later revision of them is rechecked before the compatibility rows are written.
 - U1–U5 decided by the human.
 
 ## 9. Reuse evaluation (ADR 0012, full)
@@ -473,7 +474,6 @@ Under a lease. New suite `tests/guest/utils/`, OMVST registry plus the productio
 - **U5:** the package boundary: (a) `OSEUTIL` as a separable small package deployed in the OSE library, with the MVP install route as a later gating card (recommended). Or (b) or (c) on this card.
 
 ## Not settled here
-- The IBM z/OS `cat`, `wc` and `head` pages: to be quoted before phase 2 (§8.3). If they contradict U-Z1..U-Z5, the affected statuses and orders are revised and re-reviewed.
 - `tr` ranges over CP037, class mapping and the short-`string2` rule: the `tr` card.
 - `tail`'s buffer bound: the `tail` card.
 - What TSO shows for control bytes sent through TPUT EDIT in line mode (§8.2, recorded not gated).
@@ -484,6 +484,6 @@ Under a lease. New suite `tests/guest/utils/`, OMVST registry plus the productio
 |---|---|
 | R211-1 `cat` compatibility overclaimed; rule incomplete | §3.2 defines the predicate exactly, with a table of every form (including `cat -- --`, `cat ./-`, `cat -x`). §3.3 lists the changed meanings, with `cat -` reading a file named `-` today. §3.4 states the built-in's non-byte-preserving display semantics. The Summary no longer claims "no command changes meaning". Host and guest tests cover the table. |
 | R211-2 `wc` counters wrap | `int64_t` counters with a pre-add overflow check, an error (`count too large`, status 1) instead of wrapping, and no counts written (§4.6). The helpers exist and a probe compiles (U-E16, §9.5). Boundary host tests start near `INT64_MAX` (§8.1). |
-| R211-3 z/OS comparison deferred | The z/OS facts reported by the review are recorded as U-Z1..U-Z5 and the contract follows them: usage status 2 (§4.2); `head -n 0` an error; extra options rejected with status 2 and listed. The order conflict is decision U3c. The author's own fetch of the pages was denied by tool permissions, so quoting them is a phase 2 precondition (§8.3). |
+| R211-3 z/OS comparison deferred | The z/OS facts reported by the review are recorded as U-Z1..U-Z5 and the contract follows them: usage status 2 (§4.2); `head -n 0` an error; extra options rejected with status 2 and listed. The order conflict is decision U3c. After the human approved the fetch, the IBM `cat` (3.1), `wc`, `head`, `tail` and `sleep` (2.5) pages were read and quoted (U-Z1..U-Z6); they confirm the review's report, and the extra z/OS options are named. |
 | R211-4 parser not evaluated; overstatements | §9.3 evaluates six parser candidates. The real OpenBSD file is `getopt_long.c`, read at the pin; musl could not be obtained. The Summary and §9.2 now say sbase `cat` is fd-based. The OpenBSD register row has a concrete reconsider-when. |
 | R211-5 package boundary absent | §7: the MVP install deletes its target library and the shell trusts only `OSE.LOAD` (U-E17, U-E18). `OSEUTIL` is defined as a separable unit with metadata, a member XMIT, a manifest, removal and reproducibility checks. The MVP route is a later gate before `supported`. Decision U5 is restated. |

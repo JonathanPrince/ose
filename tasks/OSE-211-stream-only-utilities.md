@@ -125,7 +125,7 @@ Full evaluation required at phase 1 (ADR 0012 item 1: non-trivial user-facing ut
   - `python scripts/check_repo.py` and `git diff --check` (results in the commit message).
 - **Tests not run:** none applicable (documentation only). No guest and no lease.
 - **Decisions for the human:** U1–U5 as restated in the note, now including U3c (`wc` order) and the vendored `arg.h` (U4).
-- **Open for the human:** permission to fetch the IBM z/OS `cat`, `wc` and `head` pages, or another way to obtain them.
+- **IBM pages (later the same day):** the human approved the fetch ("Go ahead and fetch the ibm docs"). Read through the IBM content API: `cat` z/OS 3.1; `wc`, `head`, `tail`, `sleep` z/OS 2.5; POSIX `head` re-read. They confirm review r1's report. The note's U-Z1..U-Z6 now quote them, name the extra z/OS options (`cat -B -s -v -e -t -W`, `wc -B -W`, `head -B -W -b -c -k -l -m -num`), and record the ambiguous `cat` 1/2 split. §8.3's precondition is met.
 - **Next action:** independent high review r2 on `review/OSE-211-r2`.
 
 ## Independent review and gate result
