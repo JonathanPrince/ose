@@ -1,15 +1,15 @@
 # OSE-211 — First stream-only utilities (ADR 0014 tranche 1)
-Status: READY (phase 1, released by the human 2026-12-14; phase 2 after review and the human's approval)
+Status: CLAIMED (phase 1, 2026-12-14; released by the human 2026-12-14; phase 2 after review and the human's approval)
 Milestone: post-M2 functionality track (ADR 0014 decision 3, first tranche; single-user lab)
 Dependencies: OSE-208 (terminal descriptors), OSE-209 (foreground pipelines), OSE-210 (full-screen terminal): all MERGED; ADR 0012, 0013, 0014, 0015 (Accepted)
-Owner: —
+Owner: coordinator
 Risk: medium (first external user commands; process lifecycle, EBCDIC byte handling and possibly reused third-party source; no authorized code expected)
 Model tier: high
 Reviewer tier: high (independent)
 Budget: local-only
 Branch: task/OSE-211-stream-only-utilities
 Guest resources: phase 1 none; phase 2 lease required (see tasks/README.md)
-Baseline commit: —
+Baseline commit: 7469064 (main, OSE-210 merged)
 
 ## Why here
 ADR 0014 decision 3 plans at least one user-visible consumer for each new substrate capability. Its tranche table says that after M2, once (1) libose terminal descriptors and (2) production foreground pipelines pass review, "plan stream-only filters and process/status utilities on their own cards". Both enabling cards are merged (OSE-208 `9380717`, OSE-209 `400d229`), and OSE-210 (`18e1f1e`) gives their output a screen. `docs/status.md` item 4 names these utility cards as the next step. Path-aware utilities (`cat FILE`, `cmp`, `wc FILE`) stay excluded until M-5 and an unauthorized libose/UFSD client path (ADR 0014 tranche 2).
