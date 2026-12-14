@@ -1,5 +1,5 @@
 # OSE-211 — First stream-only utilities (ADR 0014 tranche 1)
-Status: REVIEW (phase 1 design note and reuse evaluation, 2026-12-14; awaiting independent high review, then the human's decisions U1–U5; phase 2 after approval)
+Status: REVIEW (phase 1 rework r1, 2026-12-14: R211-1..5 addressed; awaiting independent high review r2, then the human's decisions U1–U5; phase 2 after approval)
 Milestone: post-M2 functionality track (ADR 0014 decision 3, first tranche; single-user lab)
 Dependencies: OSE-208 (terminal descriptors), OSE-209 (foreground pipelines), OSE-210 (full-screen terminal): all MERGED; ADR 0012, 0013, 0014, 0015 (Accepted)
 Owner: coordinator
@@ -94,6 +94,39 @@ Full evaluation required at phase 1 (ADR 0012 item 1: non-trivial user-facing ut
   - U4: confirm R4, no copyleft and no R3;
   - U5: build next to HELLO in `tests/guest/omvs/build.sh`.
 - **Next action:** independent high review of this note, recorded on `review/OSE-211-r1`; then the human decides U1–U5.
+
+### Rework r1 — 2026-12-14 (coordinator)
+- **Review:** `review/OSE-211-r1` `5e16360`, fast-forwarded into this branch. Changes requested: R211-1..5.
+- **Changed files:**
+  - `docs/research/2026-12-14-stream-only-utilities-design.md` (revised; a "Rework r1" table maps each finding to its change);
+  - `docs/research/reuse-candidates.md` (7 appended rows: two corrections, five option-parser rows);
+  - `docs/research/README.md` (index row);
+  - `docs/status.md` (row);
+  - this card;
+  - `tasks/usage.jsonl`.
+- **Per finding:**
+  - **R211-1:** exact predicate and a table of every `cat` form (note §3.2). The `cat -` meaning change (today the file named `-`) and the built-in's non-byte-preserving display semantics are stated (§3.3–3.4). Built-in `-u` proposed.
+  - **R211-2:** `int64_t` counters with a pre-add overflow check, giving an error and status 1 instead of wrapping. `libcc370rt.a` has `@@DIVDI3`/`@@MODDI3`, and a compile-only probe passed. Boundary host tests start near `INT64_MAX`.
+  - **R211-3:** the review's z/OS facts are recorded as U-Z1..5 and adopted: usage status 2; `head -n 0` an error; extra z/OS options rejected. `wc` order is decision U3c (POSIX order recommended).
+    - **Not closed by the author:** my fetch of the IBM `cat`/`wc`/`head` pages through the IBM content API was **denied by this session's tool permissions**. Quoting them is a phase 2 precondition (§8.3).
+  - **R211-4:** parser evaluation (§9.3):
+    - sbase `arg.h` proposed as R2 (MIT, compiles with cc370);
+    - OpenBSD `getopt_long.c` (the real file; 513 lines, ISC + BSD-2) rejected;
+    - toybox `lib/args.c` and BusyBox `getopt32.c` rejected;
+    - musl not obtained (git.musl-libc.org timed out; mirror name not found).
+
+    Summary and register corrected for sbase `cat` (fd-based). The OpenBSD trigger is now concrete.
+  - **R211-5:** the MVP install deletes and recreates its target library, and the shell trusts only `<hlq>.OSE.LOAD`. So `OSEUTIL` is defined as a separable unit: `.ini` metadata, member-only XMIT, sha256 manifest, removal, and a reproducibility check. The MVP install route is a later gating card before `supported` (U5 restated).
+- **Commands run:**
+  - `strings` on `artifacts/toolchain/cc370/lib/libcc370rt.a`;
+  - a cc370 compile-only probe (`-S` and `-c`, RC 0) of a 15-line OSE `int64_t` counter/formatter source in `ose-toolchain:ose004-6ed1c08956ec`;
+  - `git show` of OpenBSD `lib/libc/stdlib/getopt_long.c` at `d2e424d`;
+  - musl clone attempts (failed, as above);
+  - `python scripts/check_repo.py` and `git diff --check` (results in the commit message).
+- **Tests not run:** none applicable (documentation only). No guest and no lease.
+- **Decisions for the human:** U1–U5 as restated in the note, now including U3c (`wc` order) and the vendored `arg.h` (U4).
+- **Open for the human:** permission to fetch the IBM z/OS `cat`, `wc` and `head` pages, or another way to obtain them.
+- **Next action:** independent high review r2 on `review/OSE-211-r2`.
 
 ## Independent review and gate result
 

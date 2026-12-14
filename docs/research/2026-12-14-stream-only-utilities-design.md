@@ -1,16 +1,18 @@
 # Stream-only utilities: first set, built-in collision, runtime contract and reuse evaluation (OSE-211 phase 1)
 
 - **Task:** `tasks/OSE-211-stream-only-utilities.md`, phase 1 (design note and full ADR 0012 reuse evaluation; no code).
-- **Date:** 2026-12-14. **Baseline:** `main` `7469064` (OSE-210 merged).
+- **Date:** 2026-12-14. **Baseline:** `main` `7469064` (OSE-210 merged). **Revision:** rework r1 (review `review/OSE-211-r1` `5e16360`, findings R211-1..5; changes listed at the end).
 - **Status:** proposal for independent high review and the human's decisions U1–U5 (below). Nothing here is built or run on the guest.
 - **Pins read:**
   - libc370 `fcde4e8` (`src/stdio/@@isbuf.c`, `src/ctype/isspace.c`);
-  - the installed cc370 1.6.3 (`802dde1`) headers in `artifacts/toolchain/cc370/include`;
-  - the five candidate projects at the commits in §9.
+  - the installed cc370 1.6.3 (`802dde1`) headers in `artifacts/toolchain/cc370/include` and its `lib/libcc370rt.a`;
+  - the candidate projects at the commits in §9.
 - **Standards read (2026-12-14):**
   - POSIX.1-2017 (Issue 7, 2018 edition) utility pages `cat`, `wc`, `head`, `tail`, `tr`, `true`, `false`, `sleep` (`https://pubs.opengroup.org/onlinepubs/9699919799/utilities/<name>.html`).
   - IBM z/OS 3.1 UNIX System Services Command Reference, `tr` (`https://www.ibm.com/docs/en/zos/3.1.0?topic=descriptions-tr-translate-characters`).
-  - **Not read:** the IBM pages for `cat`, `wc`, `head`, `tail` and `sleep`. The fetch failed: the response exceeded the fetcher's 10 MiB limit. The topic addresses were guessed from the `tr` page's pattern. Every z/OS statement below about those five is therefore marked *not verified*.
+- **Not read by the author: IBM `cat` (z/OS 3.1), `wc` and `head` (z/OS 2.5).**
+  - The first fetch exceeded the fetcher's 10 MiB limit. A second attempt through the IBM content API during rework r1 was denied by this session's tool permissions.
+  - The z/OS facts in §1 (U-Z rows) are those **reported by review r1**, which read these pages. They are marked as such and must be quoted from the pages before the `docs/compatibility.md` rows are written (phase 2 precondition, §8.3).
 
 ## Summary
 
@@ -20,35 +22,40 @@
      - `tail` needs a bounded buffer.
      - `tr` needs a decision on EBCDIC ranges that POSIX leaves to the locale.
    - `true`, `false` and `sleep` wait. They become useful once the shell has `$?`, `&&`, `||` or `;`, and it has none of these today (§2).
-2. **Built-in collision (U2), recommendation (b), dispatch by operands.** POSIX defines one `cat` that reads files and standard input. OSE has two implementations of that one surface:
-   - a `cat` command whose arguments name no file (only `-u`, `-` and `--`) runs `/bin/cat`, both alone and as a pipeline stage;
-   - a `cat` with a file operand keeps the built-in as a simple command, and is refused with its own message in a pipeline.
-
-   No command that works today changes its meaning. Two commands that fail today start to work: `cat` alone, and `… | cat`.
+2. **Built-in collision (U2), recommendation (b), dispatch by operands (§3).**
+   - A `cat` whose operands are all `-` (or that has none) runs `/bin/cat`, alone or in a pipeline.
+   - A `cat` with any other operand keeps the built-in as a simple command, and is refused in a pipeline.
+   - This **changes the meaning of four command forms**, listed in §3.3. Three of them fail today. The fourth, `cat -` (and `cat -- -`), reads a file named `-` today and would read standard input, as POSIX says.
+   - The built-in's `cat FILE` stays what it is: a display command that substitutes control bytes and cuts long lines, not a byte-preserving POSIX `cat`. That divergence is existing and documented, and U2 does not remove it.
 3. **Runtime contract (§4):**
    - All I/O goes through libose `read`/`write` on fds 0–2, never libc370 stdio.
    - Diagnostics go to fd 2 as `name: message`.
    - fd 1 is closed explicitly and the result checked.
-   - Statuses: 0 success, 1 error (including usage errors), 130 after an interrupt, and 141 after `EPIPE` with no message (U3).
+   - Statuses:
+     - 0: success;
+     - 1: an I/O error or an operand error;
+     - 2: a command-line (usage) error, as z/OS `wc` and `head` document (review r1);
+     - 130: after an interrupt;
+     - 141: after `EPIPE`, with no message (U3).
+   - `wc` counts in signed 64-bit and reports an overflow as an error instead of wrapping.
 4. **Characters (§5):**
    - Data are bytes in CP037.
    - Newline is X'15'; X'25' is an ordinary byte.
-   - White space for `wc -w` is the POSIX-locale set in CP037 (X'05' X'0B' X'0C' X'0D' X'15' X'40'). It equals libc370's `isspace` at the pin and is held in OSE's own table, so host tests see the same bytes.
+   - White space for `wc -w` is the POSIX-locale set in CP037 (X'05' X'0B' X'0C' X'0D' X'15' X'40'). It equals libc370's `isspace` at the pin and is held in OSE's own table.
    - No locale; `-m` counts bytes.
 5. **Reuse (§9):**
-   - Five candidates were evaluated at pins.
-   - Two were compile-probed with cc370, and one of them compiles: sbase, with a one-line `regex.h` stub.
-   - None is fit for use:
-     - every candidate does its I/O through stdio (TPUT under libc370) or a UTF-8 rune layer;
-     - sbase's `wc` would count CP037 words wrongly (X'40' and X'15' are not in its white-space table, and EBCDIC letters decode as invalid UTF-8);
-     - toybox needs its generated build framework;
-     - the OpenBSD sources need `getopt`, `err(3)`, `pledge`, `wctype.h` and `nanosleep`, none of which libc370 has;
+   - Five userlands evaluated at pins, two compile-probed with cc370. None is fit as is:
+     - sbase `cat` is fd-based and close, but its other utilities read through FILE streams and decode UTF-8;
+     - OpenBSD needs `err(3)`, `getopt`, `pledge` and wide characters;
+     - toybox needs its generated framework;
      - BusyBox is copyleft;
      - Heirloom has mixed licences and is unmaintained.
-   - **Outcome: R4 (new OSE code) for `cat`, `wc` and `head`.**
-     - The loops come from OSE's own R0 code (the built-in `cat`'s read loop, `pipet.c`'s fd copy loop).
-     - The POSIX pages are the specification.
-     - No third-party code is copied, so no licence decision is needed (no copyleft, no R3).
+   - Utilities: **R4 (new OSE code) on R0 loops.**
+   - **Option parser**, evaluated separately (§9.3): sbase `arg.h` (MIT, 64 lines, already shown to compile with cc370) is the recommended **R2**, copied unchanged with its licence notice. That is a vendored file, so the human decides (U4); the R4 fallback is `ut_getopt`. OpenBSD `getopt_long.c` and toybox `lib/args.c` are rejected. musl could not be obtained.
+6. **Package boundary (U5, §7):**
+   - The MVP install job deletes and recreates its target library (`scripts/pkg/install.jcl` step 1), while the shell runs members only from its own `<hlq>.OSE.LOAD` (`src/omvs/omvsexec.c` steps 2–3). So an MVP package cannot deliver a runnable utility today without a reviewed change to one of the two.
+   - Recommendation: on this card the three utilities are a **clearly separable small utility package, `OSEUTIL`**, with its own metadata file, sources, member list, licence notices, reproducible XMIT of just its members and sha256 manifest. It is deployed as members of the OSE library through the existing path.
+   - The MVP install route is a **later packaging gate**: its own card, before any utility is called `supported`. Until then the compatibility rows say `limited`.
 
 ## 1. Facts this design builds on
 
@@ -57,167 +64,252 @@
 | U-E1 | libc370 stdio is TSO line I/O: output is flushed at each newline and written with TPUT EDIT,WAIT,HOLD. It never reaches a pipe or the full-screen channel. | OSE-208 note E-9 (libc370 `@@fputc.c`, `@@fflush.c`); OSE-210 note §16 (H-S11) | documented |
 | U-E2 | libose's `stdio.h` has no bridge between FILE streams and descriptors: `fdopen` and `fileno` fail with `ENOSYS`. | `src/libose/include/stdio.h:1-12` | by construction |
 | U-E3 | libose `unistd.h` gives `read`, `write`, `close`, `isatty`, `pipe` and others. libc370's own `unistd.h` declares only `sleep()` and `usleep()`. | `src/libose/include/unistd.h:1-40`; `artifacts/toolchain/cc370/include/unistd.h:9-15` | by construction |
-| U-E4 | The cc370 headers have no `getopt.h`, `err.h` or `wctype.h`, and no `getopt`, `optarg` or `optind` anywhere under `artifacts/toolchain/cc370` (`grep -rl getopt` empty). `locale.h` (`setlocale`), `wchar.h` (`mbrtowc`, …), `ctype.h` and `limits.h` exist. `limits.h` has no `LINE_MAX`. | the headers listed; grep 2026-12-14 | observed |
-| U-E5 | libc370 `isspace` is true for exactly X'05' (HT), X'0B', X'0C', X'0D', X'15' (NL) and X'40' (space). `isalpha` is true for the 52 EBCDIC letters X'81'–X'89', X'91'–X'99', X'A2'–X'A9', X'C1'–X'C9', X'D1'–X'D9', X'E2'–X'E9'. | libc370 `fcde4e8` `src/stdio/@@isbuf.c` (table `__isbufR`, bit 0x0100 space, 0x0002 alpha), decoded 2026-12-14 | documented |
+| U-E4 | The cc370 headers have no `getopt.h`, `err.h` or `wctype.h`, and no `getopt`, `optarg` or `optind` anywhere under `artifacts/toolchain/cc370` (`grep -rl getopt` empty). `locale.h`, `wchar.h`, `ctype.h` and `limits.h` exist. `limits.h` has no `LINE_MAX`. | the headers listed; grep 2026-12-14 | observed |
+| U-E5 | libc370 `isspace` is true for exactly X'05', X'0B', X'0C', X'0D', X'15' and X'40'. `isalpha` is true for the 52 EBCDIC letters X'81'–X'89', X'91'–X'99', X'A2'–X'A9', X'C1'–X'C9', X'D1'–X'D9', X'E2'–X'E9'. | libc370 `fcde4e8` `src/stdio/@@isbuf.c` (table `__isbufR`, bit 0x0100 space, 0x0002 alpha), decoded 2026-12-14 | documented |
 | U-E6 | A terminal fd 1 or 2 in line mode is line-buffered, 255 bytes per descriptor: X'15' ends a line, a full buffer is sent as a line, and X'25' is ordinary. A failed TPUT is reported by the call that caused it, or by the next `write` or `close`. | OSE-208 note decisions 3 and 9, §3 | documented, guest-tested in OSE-208 |
 | U-E7 | Terminal end of file is `¢d` at the end of a line (D1): with nothing before it, `read` returns 0. | OSE-208 note decision 6, D1 table | guest-tested in OSE-208 and OSE-210 |
 | U-E8 | Interrupt without signals (F1, R210-11): `¢c`, `¢v` or PA1 affects one `TTY` call of each foreground process. The call returns `-1`/`EINTR` if no byte was transferred, or a write's short count if some were. A stage whose fds 0–2 are all pipes sees no interrupt; it sees EOF or `EPIPE` as its neighbours end. | OSE-210 note decision 6, §6 (F1) | guest-tested in OSE-210 (H-S9) |
 | U-E9 | Pipe `write` returns n, or the bytes already written once the reader end closes, else `-1`/`EPIPE`. There is no `SIGPIPE`. `read` returns 0 at EOF. | OSE-204 note decision 3, §2 | guest-tested in OSE-204/209 |
 | U-E10 | The shell reports a stage's nonzero status as `omvs: x: exit status n` (in stage order, after the job is reaped). The job's status is the last stage's. | OSE-209 note §5 | guest-tested in OSE-209 |
-| U-E11 | argv reaches a child as an EXEC PARM built by `pr_argv_parm`: at most 49 words after `argv[0]` and 100 characters. A word containing a blank or empty is quoted, a word containing `"` is `EINVAL`, and nothing is upper-cased. The child sees its arguments in the case typed, so TSO CALL's upper-casing of operands does not apply. Evidence: `pipet.c` matches lowercase keys such as `n=` and `chunk=` (`tests/guest/ipc/pipet.c:164-176`) in every OSE-204/209 guest run. | `src/process/process.h:23-36`; `tests/guest/ipc/pipet.c` | by construction, observed |
+| U-E11 | argv reaches a child as an EXEC PARM built by `pr_argv_parm`: at most 49 words after `argv[0]` and 100 characters. A word containing a blank or empty is quoted, a word containing `"` is `EINVAL`, and nothing is upper-cased. The child sees its arguments in the case typed, so TSO CALL's upper-casing of operands does not apply. Evidence: `pipet.c` matches lowercase keys (`tests/guest/ipc/pipet.c:164-176`) in every OSE-204/209 guest run. | `src/process/process.h:23-36`; `tests/guest/ipc/pipet.c` | by construction, observed |
 | U-E12 | A command word without `/` resolves to `/bin/<word>`, and the registry maps exact paths to 1–8 character member names. Built-ins win for a simple command (`omvs.c:2147`) and are refused in a pipeline (`omvs.c:1867`, `1952`). | `src/omvs/omvsreg.c`, `src/omvs/omvs.c` | by construction |
-| U-E13 | Built-in `cat` reads only named files: with no operand it says `cat: reading the terminal is not supported; name a file` (status 1). It shows bytes below X'40' and X'FF' as `.`, and cuts lines at 160 characters. | `src/omvs/omvscmd.c:254-314`; `docs/compatibility.md:73` | by construction |
+| U-E13 | **Built-in `cat`:** options are scanned by `options()` with no letters allowed. So `-u` is `invalid option -- 'u'` (status 1), `--` ends the options, and `-` alone is an **operand**, which the built-in opens as a file named `-`. With no operand it says `cat: reading the terminal is not supported; name a file` (status 1). It is not byte-preserving: bytes below X'40' and X'FF' are shown as `.`, every X'15' ends a terminal line, and lines are cut at 160 characters (`OMVS_OUT_MAX`). | `src/omvs/omvscmd.c:84-107, 254-314`; `docs/compatibility.md:73` | by construction |
 | U-E14 | One running instance per module name (ADR 0013 decision 4): `cat \| cat` is refused before anything starts. | OSE-209 note §6 | guest-tested in OSE-209 |
-| U-E15 | A five-stage job of five distinct libose-linked modules (PIPEW, PIPEC1–3, PIPER) started under the 512 KiB spawn floor and moved 64 KiB intact. Module files: PIPEC1 144 765 bytes, TTYT 178 337 bytes, HELLO 84 813 bytes (last OSE-210 build). | OSE-209 card handoff (H-F1 holds); `artifacts/worktrees/OSE-210/artifacts/evidence/ose-101/build/` listing 2026-12-14 | observed |
+| U-E15 | A five-stage job of five distinct libose-linked modules (PIPEW, PIPEC1–3, PIPER) started under the 512 KiB spawn floor and moved 64 KiB intact. Module files: PIPEC1 144 765 bytes, TTYT 178 337 bytes, HELLO 84 813 bytes (last OSE-210 build). | OSE-209 card handoff (H-F1 holds); OSE-210 worktree build listing 2026-12-14 | observed |
+| U-E16 | `libcc370rt.a` holds `@@DIVDI3`, `@@MODDI3` and `@@MULDI3` (signed 64-bit) and no unsigned 64-bit division helper. A probe source with `int64_t` counters, an overflow test against `INT64_MAX` and a decimal formatter compiles with `cc370 -O1 -Wall` (RC 0, no warnings) and calls `@@MODDI3`/`@@DIVDI3`. Compiled only; not linked or run. | `strings artifacts/toolchain/cc370/lib/libcc370rt.a`; probe 2026-12-14 (§9.5) | observed (compile) |
+| U-E17 | The shell runs a member only if BLDL finds it in **its own library's DCB** (`<hlq>.OSE.LOAD`) and LOADs it by that directory entry. The registry is compiled into OMVS. A registered path whose member is absent is refused (`EXT_NOT_IN_LIBRARY`), with no LOAD. | `src/omvs/omvsexec.c:18-30, 137-155, 242-256`; `src/omvs/omvsreg.c:1-23` | by construction, guest-tested (OSE-103 IEFBR14 case) |
+| U-E18 | The MVP package platform builds **one** module per package from `sources` (no include paths, no second module): `scripts/pkg/pkg.py:69, 133-145`. The generated install job **deletes the target library** (`DELETE {LIBRARY} NONVSAM SCRATCH PURGE`) and recreates it from the package's XMIT (`scripts/pkg/install.jcl` steps 1–2). | the files named | by construction |
+
+**z/OS facts reported by review r1** (not yet quoted by the author; see the header):
+
+| Id | Fact as reported | Consequence here |
+|---|---|---|
+| U-Z1 | z/OS `wc` and `head` use exit status 2 for command-line errors. | §4.2: usage errors exit 2 in all three utilities. |
+| U-Z2 | z/OS `cat` documents a split of failures between statuses 1 and 2. | §4.2 follows the same split (1 I/O and operand, 2 usage). The exact z/OS wording is to be quoted in phase 2. |
+| U-Z3 | z/OS `wc` writes the selected counts in the order the options were given. POSIX fixes the order: lines, words, bytes. | §4.6, decision U3c. |
+| U-Z4 | z/OS `cat`, `wc` and `head` each have options beyond POSIX. | §4.6: not provided; each is a usage error (status 2), and each is listed by name in `docs/compatibility.md` once quoted. |
+| U-Z5 | POSIX requires a positive `head -n` number, so `-n 0` would be an extension. | §4.6: `-n 0` is a usage error (POSIX-conforming); no extension. |
 
 ## 2. The first set (decision U1)
 
 | Utility | This card? | Why |
 |---|---|---|
 | `cat` (stdin, `-u`, `-`) | **yes** | The most common pipeline stage. It resolves the built-in collision (U2) and exercises terminal reads, `¢d`, interrupt and `EPIPE`. R0 loops exist. |
-| `wc` (`-c`, `-l`, `-w`, `-m`) | **yes** | Exercises X'15' line counting and CP037 white space (§5). It is the natural count oracle for guest tests (`… \| wc -c`). Bounded state (three counters). |
+| `wc` (`-c`, `-l`, `-w`, `-m`) | **yes** | Exercises X'15' line counting and CP037 white space (§5). It is the natural count oracle for guest tests (`… \| wc -c`). Bounded state (three 64-bit counters). |
 | `head -n N` | **yes** | The first utility that ends before its input does, so it makes the upstream stage see `EPIPE` (U3). It is the first option with an argument (the parser of §4.5). |
-| `tail -n N` | own card | Needs a bounded ring buffer and a policy for longer input. POSIX allows a buffer "no smaller than {LINE_MAX}\*10 bytes", and libc370 has no `LINE_MAX` (U-E4), so OSE must choose one. It also has `+N`/`-N`/`-c` forms. Its design is independent of the three above. |
-| `tr` | own card | POSIX defines ranges by the collation sequence and leaves other locales unspecified. z/OS applies `c1-c2` "only in POSIX locale", and an inverted range is an error. In CP037, byte order `a-z` includes 15 non-letters (X'8A'–X'90', X'9A'–X'A1'), so OSE must decide between byte order and letter order with evidence. It also needs `[:class:]` mapping, `-c`/`-C`, `-d`, `-s` and the short-`string2` rule (z/OS does not pad). Words containing `"` cannot be passed (U-E11). |
-| `true`, `false` | later | The shell has no `$?`, `&&`, `\|\|`, `;` or `if` (none in `omvs.c`), so their only observable effect is the `omvs: false: exit status 1` line. They are trivial once a control-operator card exists. |
-| `sleep N` | later | Useful with `&` and `wait`. libc370 `sleep()` exists (U-E3). It does no terminal I/O, so F1 does not reach it and only the forced end does (U-E8). That needs a decision of its own (a poll of the interrupt flag, or accept). |
+| `tail -n N` | own card | Needs a bounded ring buffer and a policy for longer input. POSIX allows a buffer "no smaller than {LINE_MAX}\*10 bytes", and libc370 has no `LINE_MAX` (U-E4). It also has `+N`/`-N`/`-c` forms. |
+| `tr` | own card | POSIX defines ranges by the collation sequence and leaves other locales unspecified. z/OS applies `c1-c2` "only in POSIX locale", and an inverted range is an error. In CP037, byte order `a-z` includes 15 non-letters (X'8A'–X'90', X'9A'–X'A1'). It also needs `[:class:]`, `-c`/`-C`, `-d`, `-s` and the short-`string2` rule (z/OS does not pad). Words containing `"` cannot be passed (U-E11). |
+| `true`, `false` | later | The shell has no `$?`, `&&`, `\|\|`, `;` or `if`, so their only observable effect is the `omvs: false: exit status 1` line. |
+| `sleep N` | later | Useful with `&` and `wait`. It does no terminal I/O, so F1 does not reach it and only the forced end does (U-E8); that needs a decision of its own. |
 
 **Recommendation:** this card's phase 2 delivers `cat`, `wc` and `head`. Next come one card for `tail` and one for `tr`. `true`, `false` and `sleep` wait for the shell's control operators, or for the human's call.
 
 ## 3. The built-in `cat` collision (decision U2)
 
-**The problem:**
-- The built-in `cat` (OSE-104) reads named files inside the shell's SVC 244 window.
-- An external `cat` must read fd 0, and before M-5 it cannot open files at all (ADR 0014 tranche 2).
-- Built-ins win for a simple command and are refused in a pipeline (U-E12). So today `cat` alone fails (U-E13), and so does `x | cat` (`docs/compatibility.md:102`).
+### 3.1 The problem
+- The built-in `cat` (OSE-104) reads named files inside the shell's SVC 244 window and displays them (U-E13).
+- An external `cat` must read fd 0, and before M-5 it cannot open files (ADR 0014 tranche 2).
+- Built-ins win for a simple command and are refused in a pipeline (U-E12), so today `cat` alone fails and so does `x | cat` (`docs/compatibility.md:102`).
 
-**Standards:**
-- POSIX `cat` is one utility: "If no file operands are specified, the standard input shall be used", and "If a file is '-', the cat utility shall read from the standard input at that point in the sequence".
-- z/OS UNIX ships `cat` as an external utility *(not verified: IBM `cat` page not read)*.
+POSIX `cat` is one utility: "If no file operands are specified, the standard input shall be used", and "If a file is '-', the cat utility shall read from the standard input at that point in the sequence". Its output is "the sequence of bytes read".
 
-The user sees one `cat`. How OSE implements it underneath is free, as long as the surface matches.
+| Option | Rule | Effect |
+|---|---|---|
+| (a) status quo | built-in first; external `cat` unreachable by that word | `x \| cat` stays refused |
+| **(b) dispatch by operands (recommended)** | §3.2 | `cat`, `cat -`, `cat -u`, `x \| cat`, `cat \| wc` run the external, byte-preserving `cat`. `cat FILE` runs the built-in as today. `cat FILE \| wc` is refused with a message naming the reason. |
+| (c) stages resolve built-in names to `/bin/` | in a pipeline, a word that names a built-in runs `/bin/<word>` if registered | `x \| cat` works; `cat` alone still fails; the same words behave differently alone and in a pipeline |
+| (d) retire the built-in | only the external `cat` | `cat FILE` stops working until M-5 |
+| (e) rename the built-in | e.g. built-in `catf` | `cat FILE` changes name; a non-POSIX name |
 
-| Option | Rule | Effect | POSIX/z/OS surface |
-|---|---|---|---|
-| (a) status quo | built-in first; external `cat` unreachable by that word | `x \| cat` stays refused | diverges for the most common filter |
-| **(b) dispatch by operands (recommended)** | Look at the stage's words after `cat`. If every word is `-u`, `-` or `--` (and there are none or only those), run `/bin/cat`, alone or in a pipeline. If any word names a file: as a simple command, run the built-in (unchanged); in a pipeline, refuse before anything starts with `omvs: cat: a file operand needs the built-in cat, which cannot run in a pipeline`, status 2. | `cat`, `cat -`, `x \| cat`, `cat \| wc` work. `cat FILE` as today. `cat FILE \| wc` refused, with a message that names the reason. | matches POSIX except `cat FILE` in a pipeline (until M-5). Divergence row for `docs/compatibility.md`. |
-| (c) stages resolve built-in names to `/bin/` | in a pipeline, a word that names a built-in runs `/bin/<word>` if registered | `x \| cat` works. `cat` alone still fails (built-in, no operand). | inconsistent: the same words behave differently alone and in a pipeline |
-| (d) retire the built-in | only the external `cat` | `cat FILE` stops working until M-5 | regression |
-| (e) rename the built-in | e.g. built-in `catf` | `cat FILE` changes name | invents a non-POSIX name |
+### 3.2 The rule (b), exactly
+The shell applies a pure predicate `cmd_cat_external(argc, argv)` to a stage or simple command whose first word is `cat`. It scans as XBD 12.2 guidelines 4–10 do:
+1. Words from `argv[1]` onwards are options while they begin with `-` and are not exactly `-`.
+   - The word `--` ends the options and is consumed.
+   - Option letters are not judged here: any letter, valid or not, is left to whichever `cat` runs.
+2. The remaining words are operands.
+3. **External** if every operand is exactly `-`, or there are no operands. Otherwise **built-in**.
 
-**Why (b):**
-- It is the only option where `cat`, `cat -`, `… | cat` and `cat FILE` all behave as POSIX says, except the documented pipeline-with-file case.
-- No command that works today changes its meaning.
-- When M-5 gives the external `cat` file access, the built-in can be retired (or kept for the SVC 244 window) without changing what users type.
+| Command | Today | Under (b) |
+|---|---|---|
+| `cat` | built-in: "reading the terminal is not supported", status 1 | external: reads fd 0 |
+| `cat -u` | built-in: `invalid option -- 'u'`, status 1 | external: reads fd 0 |
+| `cat -` | built-in: **opens the file named `-`** | external: reads fd 0 (**meaning changes**) |
+| `cat -- -` | built-in: opens the file named `-` | external: reads fd 0 (**meaning changes**) |
+| `cat -- --` | built-in: opens the file named `--` | built-in, unchanged (operand `--` is a file) |
+| `cat ./-` | built-in: opens the file named `-` | built-in, unchanged: the way to name that file |
+| `cat FILE`, `cat -- FILE` | built-in | built-in, unchanged |
+| `cat -x` | built-in: `invalid option -- 'x'`, status 1 | external: usage error, status 2 |
+| `cat -x FILE`, `cat -u FILE` | built-in: invalid option, status 1 | built-in, unchanged (see §3.4 for `-u`) |
+| `x \| cat`, `cat \| x`, `x \| cat - \| y` | refused: a built-in cannot run in a pipeline, status 2 | external stage |
+| `x \| cat FILE` | refused (built-in in a pipeline), status 2 | refused before anything starts: `omvs: cat: a file operand needs the built-in cat, which cannot run in a pipeline`, status 2 |
 
-**What (b) changes in the shell (phase 2, `src/omvs/omvs.c` only):**
-- A small pure function `cmd_external(word, argc, argv)` that is true for `cat` with only `-u`/`-`/`--` words. It is host-tested.
-- The simple-command path (`omvs.c:2147`) calls it before `cmd_find`.
-- The pipeline check (`job_builtin`, `omvs.c:1861-1872`) must see the stage's words, not only the first. `sh_jobchk` passes one word per stage today, so phase 2 passes the stage's split words to the predicate, or splits there.
-- Messages: the new refusal above. A bare `cat` no longer prints the "reading the terminal" line.
-- Escalation note: this is "how the shell resolves" one existing word (card trigger). It is raised here for the human's decision. It does not touch the registry's trust rule: `/bin/cat` is a registry row like `/bin/hello`.
+### 3.3 What changes meaning, and why that is accepted
+- **`cat` and `cat -u`** fail today; they start to work.
+- **`cat -x`** fails today with status 1; it fails with status 2 (z/OS usage status, U-Z1/U-Z2).
+- **`cat -` and `cat -- -`** read a file named `-` today. Under (b) they read standard input, as POSIX requires. A file named `-` remains reachable as `cat ./-`.
+  - This is the one form whose working behaviour changes.
+  - It is accepted because the built-in's reading is the non-POSIX one (POSIX names `-` as standard input), and because the alternative leaves the POSIX spelling `cat -` meaning something else forever.
+  - Recorded in `docs/compatibility.md` (changed row) and in the decision U2 text.
+
+### 3.4 What (b) does not fix
+- **The built-in `cat FILE` is not a POSIX `cat`.** It substitutes `.` for bytes below X'40' and X'FF', and cuts terminal lines at 160 characters (U-E13). So `cat FILE` (built-in, display) and a byte-preserving `cat` differ for any file with control bytes or long lines.
+  - This is the existing, documented OSE-104 divergence, unchanged by this card. The note and the compatibility row say so explicitly instead of claiming POSIX behaviour.
+  - Its end is M-5: an external `cat` with file access, after which the built-in retires or stays only for the SVC 244 recovery window.
+- **`cat FILE` in a pipeline** stays refused until M-5.
+- **Built-in `-u`:** `cat -u FILE` stays an invalid-option error in the built-in.
+  - Accepting `-u` there is a one-letter change to `omvscmd.c` (`options(…, "u", …)`). It is proposed as part of U2 (phase 2 file list), because POSIX `-u` is valid with file operands.
+  - If not approved, it is a listed divergence.
+
+### 3.5 Where it goes (phase 2, `src/omvs/` only)
+- `cmd_cat_external` sits next to `cmd_find` (pure, host-tested with every row of the §3.2 table).
+- The simple-command path (`omvs.c:2147`) consults it before `cmd_find`.
+- The pipeline check (`job_builtin`, `omvs.c:1861-1872`) must see the stage's words, not only the first. `sh_jobchk` passes one word per stage today, so phase 2 passes the split words to the predicate.
+- The registry's trust rule is unchanged: `/bin/cat` is a registry row like `/bin/hello`.
+- Escalation note: this changes how the shell resolves one existing word (card trigger); hence decision U2.
 
 ## 4. Runtime contract of a utility
 
 ### 4.1 I/O
-- **Only** `read(0, …)`, `write(1, …)`, `write(2, …)` and `close(1)` from libose. No libc370 FILE stream, no `printf` to stdout or stderr (U-E1, U-E2). Formatting (`wc`'s numbers) goes into a local buffer with `sprintf`, then `write(1)`.
-- Reads of at most 4096 bytes (the pipe ring's size, OSE-204). A terminal `read` returns one line (OSE-208).
-- **Write-all:** loop until all bytes are written. Stop on the cases of §4.3.
+- **Only** `read(0, …)`, `write(1, …)`, `write(2, …)` and `close(1)` from libose. No libc370 FILE stream, and no `printf` to stdout or stderr (U-E1, U-E2). Numbers are formatted by OSE's own decimal routine into a local buffer.
+- Reads of at most 4096 bytes. A terminal `read` returns one line.
+- **Write-all:** loop until all bytes are written, and stop on the cases of §4.3.
 - **End:**
-  - `close(1)`, checked: in line mode a partial line still buffered is sent here, and a failed TPUT is reported here (U-E6);
-  - a failure gives `name: write error: <text>` on fd 2 and status 1;
-  - return from `main`. No `exit()` paths with buffered data.
+  - `close(1)`, checked (U-E6); a failure gives `name: write error: <text>` on fd 2 and status 1;
+  - return from `main`;
+  - the only `exit()` is the usage path (§4.5), taken before anything is written to fd 1.
 
 ### 4.2 Diagnostics and status
 - Diagnostics go to fd 2 as `<utility>: <message>`, one line, using `ose_strerror` texts. A failed write to fd 2 is ignored.
-- Statuses:
-  - 0: success;
-  - 1: any error, including usage (as z/OS `tr` documents: "1 Failure because of unknown command-line option, or too few arguments");
-  - 130: interrupt (§4.3);
-  - 141: `EPIPE` (U3).
-- Usage message: `usage: cat [-u] [-]…`, `usage: wc [-c|-m] [-lw]`, `usage: head [-n number]`.
+
+| Status | When | Alignment |
+|---|---|---|
+| 0 | success | POSIX, z/OS |
+| 1 | read or write error on fd 0/1; an operand the external program cannot serve (`/bin/cat x`: `cat: x: file operands are not supported yet`); `wc` count overflow | POSIX (>0); z/OS split (U-Z2) |
+| 2 | command-line error: unknown option, missing or invalid option argument, `wc -c` with `-m`, an option z/OS has and OSE does not (U-Z4) | z/OS `wc`/`head` (U-Z1), `cat` split (U-Z2); POSIX (>0) |
+| 130 | interrupt (§4.3) | POSIX shell convention for SIGINT (128 + 2) |
+| 141 | `EPIPE` (§4.3) | POSIX shell convention for SIGPIPE (128 + 13) |
+
+- Usage message, then status 2: `usage: cat [-u] [-]...`, `usage: wc [-c|-m] [-lw]`, `usage: head [-n number]`.
 
 ### 4.3 Interrupt and broken pipe (decision U3)
-
 **Interrupt** (`EINTR` from `read` or `write`, or a short count from a write to a descriptor for which `isatty` returns 1, U-E8):
 - The utility stops at once: no further I/O except `close(1)`, and no message.
-- Status 130 (128 + SIGINT 2), the status a POSIX shell shows for a command ended by SIGINT.
-- The user asked it to stop, and with no signals the utility must end itself. Otherwise the shell's second interrupt has to force-end it, which costs storage (OSE-209 §9).
+- Status 130. With no signals the utility must end itself; otherwise the shell's second interrupt has to force-end it, which costs storage (OSE-209 §9).
 
 **Broken pipe** (`EPIPE` from `write(1)`, or a short count on a pipe, which the next write turns into `EPIPE`, U-E9):
-- The utility stops: no message, status 141 (128 + SIGPIPE 13). This is what a POSIX shell reports for a writer killed by SIGPIPE, which also prints nothing.
+- The utility stops: no message, status 141. A POSIX shell reports a SIGPIPE death the same way and prints nothing.
 - Options considered:
   - **(a) recommended:** 141, no message;
-  - (b) status 1 with `cat: write error: broken pipe`: honest but noisy for the normal `… | head` case;
+  - (b) status 1 with `write error: broken pipe`: noisy for the normal `… | head` case;
   - (c) status 0: hides a real failure.
-- Remaining divergence: under OSE-209 §5 the shell prints `omvs: cat: exit status 141` for a non-last stage that ended this way. POSIX shells print nothing.
-  - **Sub-decision U3b:** whether phase 2 also makes the shell omit that one line, for status 141 of a non-last stage. That would change `src/omvs/omvs.c`'s report function only.
-  - Recommended: yes. Without it, every `… | head` prints a line.
+- **Sub-decision U3b:** whether the shell also omits its `omvs: cat: exit status 141` line (OSE-209 §5) for a non-last stage. That changes only `src/omvs/omvs.c`'s report function.
+  - Recommended: yes, as POSIX shells print nothing.
   - If not approved, the line stays and is a documented divergence.
 
 ### 4.4 Arguments
 - argv arrives with case preserved, at most 49 words and 100 characters (U-E11).
 - No utility on this card needs more: `head -n 2147483647` is 4 words.
 
-### 4.5 Option parser (R4, shared)
-- libc370 has no `getopt` (U-E4), and the shell built-ins' `options()` (`omvscmd.c:84-107`) takes no option arguments.
-- Phase 2 adds `ut_getopt` in the shared utility source. It follows the XBD 12.2 Utility Syntax Guidelines:
-  - grouped flags (`-lw`);
-  - an option argument attached or separate (`-n5`, `-n 5`);
-  - `--` ends options;
-  - `-` alone is an operand;
-  - unknown option or missing argument: message and status 1.
-- About 50 lines. A reuse check for it (musl and OpenBSD libc `getopt.c`) is recorded in §9 as deferred: neither was read at a pin. The function is small enough that ADR 0012 item 1's threshold is not reached. Reviewers may require the check.
+### 4.5 Option parsing (decision U4; evaluation §9.3)
+- **Recommended (R2):** sbase `arg.h`, copied unchanged with its MIT notice into `src/utils/lib/arg.h`.
+  - Its `ARGBEGIN`/`ARGEND` loop follows the XBD 12.2 guidelines:
+    - grouped flags;
+    - an option argument attached or separate (`EARGF`);
+    - `--` ends options;
+    - `-` alone is an operand;
+    - options stop at the first operand.
+  - Each utility supplies `usage()`, which writes the usage line to fd 2 and calls `exit(2)`.
+  - `EARGF(usage())` evaluates `usage()` when an argument is missing, so the `abort()` that follows it in the macro is unreachable. A host test proves that path ends with status 2 through a stub `exit`.
+  - An unknown letter reaches the `default:` case, where the utility names it with `ARGC()` (`cat: invalid option -- 'x'`) before `usage()`.
+- **Fallback (R4):** `ut_getopt`, about 50 lines with the same behaviour, if the human declines the vendored file.
 
 ### 4.6 Per utility
-- **`cat [-u] [-]…`**
-  - Copies fd 0 to fd 1 byte for byte. No translation, no substitution for control bytes, no line cutting (POSIX STDOUT: "the sequence of bytes read").
+- **`cat [-u] [-]...`**
+  - Copies fd 0 to fd 1 byte for byte. No translation, no substitution and no line cutting (POSIX: "the sequence of bytes read").
   - `-u` is accepted and changes nothing: every read is written at once.
-  - Each `-` operand reads fd 0 again until EOF. On a terminal, the user can give a second `¢d` section; on a pipe, the second read returns 0 at once.
-  - A file operand reached in the external program (for example `/bin/cat x`, which U2 does not route) gives `cat: x: file operands are not supported yet`, status 1.
+  - Each `-` operand reads fd 0 again until EOF.
+  - Any other operand gives status 1 (§4.2); U2 routes such commands to the built-in, so only `/bin/cat x` reaches this.
+  - Options beyond `-u` (z/OS has more, U-Z4): status 2.
 - **`wc [-c|-m] [-lw]`**
   - Counts X'15' bytes (lines), words (§5) and bytes. `-m` counts bytes (CP037 is single-byte).
   - `-c` and `-m` together are a usage error (POSIX synopsis `[-c|-m]`).
   - No option means `-lwc`.
-  - Output: the selected counts in the order lines, words, bytes, separated by one blank, then X'15'. No name and no leading or trailing blank, as POSIX specifies for no file operand ("no name shall be written and no <blank> characters preceding the pathname shall be written").
-  - Counters are `unsigned long` (32-bit), so more than 4 GiB of input wraps. This is documented and not reachable in a lab session.
+  - **Order (decision U3c):** lines, words, bytes, whatever the option order (POSIX: "%d %d %d %s\n", <newlines>, <words>, <bytes>). z/OS uses option order (U-Z3); following POSIX is recommended because the POSIX order is what portable scripts parse, and the divergence is listed.
+  - Output: the selected counts separated by one blank, then X'15'. No name and no leading or trailing blank, as POSIX specifies for no file operand.
+  - **Counters** are `int64_t` (U-E16). Before each addition the counter is compared with `INT64_MAX - n`. On overflow, `wc` stops reading, writes `wc: count too large` to fd 2, writes no counts, and exits 1. A count is never wrapped (ADR 0014 decision 5: no silent approximation).
+  - 2^63 bytes cannot be reached in a lab session. The path is host-tested by starting the counter state near `INT64_MAX` through the pure counting function (§8.1), not with a large fixture.
 - **`head [-n number]`**
   - Copies up to `number` X'15'-ended lines (default 10, "as if -n 10"). A final line without X'15' counts as a line.
-  - `number` is a decimal integer from 0 to 2147483647. 0 reads nothing and writes nothing (as sbase, `estrtonum(…, 0, …)`; OpenBSD requires at least 1, `strtonum(…, 1, …)`). Whether POSIX allows 0 was not extracted from the page; phase 2 checks it and lists 0 as an extension if it is not allowed.
-  - It stops reading after the last line it needs and does **not** drain its input. The upstream stage then gets `EPIPE` (§4.3).
-  - Lines are not limited in length (POSIX: "the line length is not restricted to {LINE_MAX} bytes").
-  - The obsolescent `-number` form is not provided.
+  - `number` is a positive decimal integer, 1 to 2147483647, as POSIX requires (U-Z5).
+  - `0`, a sign, non-digits, or a value over 2147483647 is a usage error (status 2).
+  - The line counter is bounded by `number`, so it cannot overflow.
+  - It stops reading after the last line it needs and does **not** drain its input, so the upstream stage gets `EPIPE` (§4.3).
+  - Lines are not limited in length.
+  - The obsolescent `-number` form and z/OS's further options (U-Z4) are not provided (status 2).
 
 ## 5. Character model
 - Data are bytes. The code page is CP037 for terminal input and output (OSE-210 decision F2 (b), decided 2026-12-14 after probe G-CP; note §11), and utilities do not translate.
-- **Newline** is X'15' (NL). cc370 compiles `'\n'` as X'15', but the utilities use a named constant `UT_NL 0x15`, so the same source counts the same bytes when host-compiled (where `'\n'` is X'0A'). X'25' (LF) is an ordinary byte, as in OSE-208.
-- **White space** for `wc -w` is the POSIX locale's `space` class in CP037: X'05' X'0B' X'0C' X'0D' X'15' X'40'. This is exactly libc370's `isspace` at the pin (U-E5), held in a 256-bit table in the utility library rather than through `isspace`, so host tests on an ASCII host check the same bytes. A host test reads the pinned `@@isbuf.c` and checks that the table matches (bit 0x0100).
-- A **word** is a maximal non-empty run of bytes that are not white space (POSIX: "a non-zero-length string of characters delimited by white space"). Bytes that are not characters in CP037, such as X'00', count as word bytes.
-- **No locale:** `setlocale` exists in libc370, but OSE defines no locales. Utilities behave as in the POSIX locale over CP037, and `LANG`/`LC_*` are ignored. This is listed in `docs/compatibility.md`.
-- `tr` ranges and classes are left to the `tr` card (§2).
+- **Newline** is X'15'. The utilities use a named constant `UT_NL 0x15`, so the same source counts the same bytes when host-compiled (where `'\n'` is X'0A'). X'25' is an ordinary byte.
+- **White space** for `wc -w` is the POSIX locale's `space` class in CP037: X'05' X'0B' X'0C' X'0D' X'15' X'40'. This is exactly libc370's `isspace` at the pin (U-E5).
+  - It is held in a 256-bit table in the utility library, so host tests check the same bytes.
+  - A host test reads the pinned `@@isbuf.c` and checks that the table matches.
+- A **word** is a maximal non-empty run of bytes that are not white space. Bytes that are not characters in CP037, such as X'00', count as word bytes.
+- **No locale:** `LANG`/`LC_*` are ignored, and utilities behave as in the POSIX locale over CP037. Listed in `docs/compatibility.md`.
 
 ## 6. Process and loading limits
-- **One instance per module** (U-E14): `cat | cat`, `head | head` and `wc | wc` are refused at check 4 with OSE-209's message. Kept. The loading change that would lift it (OSE-209 §6, H-L1) stays a card of its own. Linking `cat` under a second name (as PIPEW/PIPER) is rejected: users would see two names for one utility.
-- **Module names:** `CAT`, `WC`, `HEAD`. All are 1–8 characters, upper case, the word itself, as `HELLO` for `/bin/hello`. OSE-103 step 1 refuses a name already on the job pack queue. None of the three is expected in a TSO session's JPQ, and a phase 2 guest run of each name proves it. An OSE prefix (`OSECAT`) is the fallback if one is taken.
-- **Registry rows:** `{"/bin/cat", "CAT"}`, `{"/bin/wc", "WC"}`, `{"/bin/head", "HEAD"}`, in the production part of `src/omvs/omvsreg.c` (not under `OMVS_TEST_HOOKS`). Changing the registry is an administrator rebuild (registry header), unchanged.
-- **Storage:** each utility links libose and the libc370 runtime, like PIPEC1 (144 765-byte module file). Its own data is a 4096-byte buffer (`cat`, `head`) or three counters (`wc`). A five-stage job of utilities and test modules is the shape OSE-209 measured under the 512 KiB floor (U-E15). Phase 2 measures the five-stage case with the new modules again (acceptance 3). No utility on this card needs a buffer that grows with input. The bounded buffer belongs to `tail` (own card).
-- **Authorization:** none. The utilities are unauthorized programs started by the shell like HELLO. They make no SVC 244 call, need no APF and touch no files.
+- **One instance per module** (U-E14): `cat | cat`, `head | head` and `wc | wc` are refused at check 4 with OSE-209's message.
+  - Kept. The loading change that would lift it (OSE-209 §6, H-L1) stays a card of its own.
+  - Linking `cat` under a second name is rejected: users would see two names for one utility.
+- **Module names:** `CAT`, `WC`, `HEAD`.
+  - OSE-103 step 1 refuses a name already on the job pack queue. A phase 2 guest run of each name proves none is taken.
+  - An OSE prefix (`OSECAT`) is the fallback.
+- **Registry rows:** `{"/bin/cat", "CAT"}`, `{"/bin/wc", "WC"}`, `{"/bin/head", "HEAD"}`, in the production part of `src/omvs/omvsreg.c`.
+  - The rows ship with the shell. The members ship with `OSEUTIL` (§7).
+  - With the rows but without the members, the commands are refused before LOAD (`EXT_NOT_IN_LIBRARY`, U-E17). The shell does not depend on the package being present.
+- **Storage:** each utility links libose and the libc370 runtime, like PIPEC1 (144 765-byte module file). Its own data is a 4096-byte buffer or three 64-bit counters. A five-stage job is the shape OSE-209 measured under the 512 KiB floor (U-E15). Phase 2 measures the five-stage case again with the new modules.
+- **Authorization:** none. Unauthorized programs started by the shell like HELLO: no SVC 244, no APF, no files.
 
-## 7. Packaging and build (phase 2)
-- **Sources:**
-  - `src/utils/cat/cat.c`, `src/utils/wc/wc.c` and `src/utils/head/head.c`, one load module per utility;
-  - `src/utils/lib/utlib.c` and `utlib.h`: write-all with the §4.3 rules, the fd 2 diagnostics, `ut_getopt`, the CP037 space table, the `wc` counter and the `head` line scanner as pure functions, host-testable with a stub `read`/`write`.
-  - `src/utils/hello` is not touched.
-  - One module per utility, rather than one module under several names, because ADR 0013's one-instance rule is per module name: a shared module would make `cat | wc` refused.
-- **Build:** added to `tests/guest/omvs/build.sh` next to HELLO, the existing production command (`-I src/libose/include`, linked with the libose objects as PIPEC1 is). Then `pack` into `OSELOAD` and the sha256 list, as the other modules. A separate production build script is not proposed: the human may ask for one, but nothing else is built that way yet.
-- **Deployment:** the existing OSELOAD path (OSE-101 deploy), under a lease.
-- **Docs:** `docs/compatibility.md` rows for `cat`, `wc` and `head`, and the changed `cat` built-in row (U2). Divergences:
-  - file operands (M-5);
-  - `cat FILE` in a pipeline;
-  - status 141 / 130 without signals;
-  - one instance per module;
-  - no locale, `-m` = bytes;
-  - `head -n 0` accepted (an extension if POSIX requires a positive number).
+## 7. Package boundary, build and deployment (decision U5)
+
+**Constraint:**
+- ADR 0014 decision 2 asks for "an MVP package or a clearly separable member of a small utility package".
+- Today an MVP package cannot deliver a utility the shell can run:
+  - the shell runs members only from its own `<hlq>.OSE.LOAD` (U-E17);
+  - the MVP install job deletes and recreates its target library (U-E18), so targeting `OSE.LOAD` would delete the shell;
+  - targeting a library of its own makes the members invisible to the shell.
+- Either change touches a reviewed boundary:
+  - the shell's single trusted library (R103-1);
+  - or the platform's install job writing into the trusted OSE library.
+
+| Option | What | Cost and risk |
+|---|---|---|
+| **(a) separable small package `OSEUTIL` now, MVP install route on a later card (recommended)** | Phase 2 builds `OSEUTIL` as a unit (below), deployed as members of `<hlq>.OSE.LOAD` by the existing deploy path. A later card decides the MVP route: an install mode that merges named members into the OSE library (IEBCOPY `SELECT MEMBER=`, no delete), or a second, utilities-only library the shell trusts. That card is a gate before any utility is `supported`. | No change to the trusted-library rule or the install template on this card. Compatibility rows say `limited` until the gate. |
+| (b) MVP merge-install now | Extend `pkg.py` (several modules, include paths, libose sources) and add a merge-install template writing to `<hlq>.OSE.LOAD` | Writes to the trusted library from a package install job: a security boundary (AGENTS escalation), its own review. Widens this card. |
+| (c) second trusted library now | The shell gets a utilities library DCB | Changes `omvsexec.c`'s reviewed R103-1 path. Widens this card. |
+| (d) omnibus only | Build into `OSELOAD` with no package unit | Rejected by review r1 (R211-5): no package boundary. |
+
+**`OSEUTIL` as a separable unit (option (a), phase 2):**
+- **Metadata:** `src/utils/oseutil.ini`, in the `package.ini` format of `examples/*/package.ini`: `[package]` name `OSEUTIL`, version `0.1.0`, summary, description. It is extended with:
+  - `[members]`: `CAT = cat/cat.c`, `WC = wc/wc.c`, `HEAD = head/head.c`, plus the shared `lib/utlib.c` and libose sources;
+  - `[notices]`: `lib/arg.h` with the sbase MIT notice, if U4 (R2) is approved.
+- **Sources:** only under `src/utils/{cat,wc,head,lib}/`. `src/utils/hello` is untouched.
+- **Build:** a function in `tests/guest/omvs/build.sh` reads `oseutil.ini` and builds the three members in the pinned image with the stamps the other modules use. It writes:
+  - `OSEUTIL.xmit`, a load library of only those members, reproducible as the other XMITs;
+  - `OSEUTIL.manifest.json`, with name, version, members, the sha256 of each member and of the XMIT, the source commit and the notices.
+  - The members are also packed into `OSELOAD` for the existing deploy.
+  - A host test builds nothing but checks the `.ini` (names 1–8 characters, files exist, every member has a registry row and every utility registry row has a member).
+- **Removal:** delete the three members; the rows then refuse the commands (U-E17). No other component changes.
+- **Reproducibility check (phase 2 acceptance):** two builds give identical sha256 for each member and for `OSEUTIL.xmit`.
+
+**Docs:** `docs/compatibility.md` rows for `cat`, `wc` and `head` (`limited`: the package gate, no file operands), and the changed built-in `cat` row (§3.3, §3.4). Divergences:
+- file operands (M-5);
+- `cat FILE` in a pipeline;
+- the built-in's display semantics;
+- `cat -` now standard input;
+- statuses 130/141 without signals;
+- `wc` order (U3c) and the z/OS extra options (U-Z4), by name;
+- one instance per module;
+- no locale, `-m` = bytes.
 
 ## 8. Test plan (phase 2)
 
@@ -225,15 +317,18 @@ The user sees one `cat`. How OSE implements it underneath is free, as long as th
 Run with `python -I -m unittest discover -s tests/host -p "test_*.py"`, with a new `tests/host/c-utils/` C harness compiled by the host compiler as `c-omvs` is.
 
 **Byte behaviour (EBCDIC input built from bytes, not from host characters):**
-- `wc` counts:
+- `wc`:
   - empty input;
   - one X'15';
   - text without a final X'15';
   - runs of each of the six space bytes;
   - X'25' and X'00' as word bytes;
-  - a word split across two reads.
-- `head` at 0, 1 and N lines, and with more lines than N:
-  - stops after line N and does not read further (stub counts reads);
+  - a word split across two reads;
+  - **overflow:** counter state at `INT64_MAX - 3` plus 3 bytes is accepted, plus 4 gives `count too large` and status 1 with nothing on fd 1, for each of the three counters;
+  - the decimal formatter at 0, 9, 10, 2^31, 2^32 and `INT64_MAX`.
+- `head`:
+  - 1, 2 and N lines, and more lines than N;
+  - stops after line N and does not read further (the stub counts reads);
   - final line without X'15'.
 - `cat`:
   - identical bytes for all 256 values;
@@ -245,13 +340,18 @@ Run with `python -I -m unittest discover -s tests/host -p "test_*.py"`, with a n
 - a short count on a pipe, then `EPIPE`, gives 141 with nothing on fd 2;
 - a failed `close(1)` gives status 1 and a message.
 
-**Options:**
-- `-lw`, `-n5`, `-n 5`, `--`, `-`;
-- unknown option, missing argument, `-c -m`, a negative or non-decimal number, a number over 2147483647: a message on fd 2 and status 1.
+**Options (status 2 unless noted):**
+- accepted: `-lw`, `-n5`, `-n 5`, `--`, `-`;
+- unknown option (message names the letter);
+- missing argument (`head -n`, the `EARGF` path; ends through the stub `exit`, never `abort`);
+- `wc -c -m`;
+- `head -n 0`, `-n -1`, `-n +1`, `-n 1x`, `-n 2147483648`;
+- `/bin/cat x` gives status 1.
 
 **Other:**
-- U2 predicate `cmd_external`: `cat`, `cat -u -`, `cat --`, `cat x`, `cat -u x`, `cat -- -u` (a file named `-u`: built-in).
-- CP037 space table checked against the pinned libc370 `@@isbuf.c`.
+- U2 predicate `cmd_cat_external`: every row of the §3.2 table, plus `cat -u -`, `cat -uu`, `cat - -`, `cat -- -- -`.
+- CP037 space table against the pinned libc370 `@@isbuf.c`.
+- `oseutil.ini` consistency with the registry (§7).
 
 ### 8.2 Guest
 Under a lease. New suite `tests/guest/utils/`, OMVST registry plus the production rows. Line mode and full screen each.
@@ -261,24 +361,32 @@ Under a lease. New suite `tests/guest/utils/`, OMVST registry plus the productio
   - `head -n 2`: ends after two typed lines without `¢d`.
 - **U-2, two stages:**
   - `pipew w n=65536 | wc -c` prints `65536`;
-  - `pipew w n=65536 | wc -l` prints the X'15' count of the seeded pattern (computed host-side from pipet's generator);
+  - `pipew w n=65536 | wc -l` prints the X'15' count of the seeded pattern (computed host-side);
   - `pipew w n=65536 | cat | piper r` gives the same sha256 at both ends.
 - **U-5, five stages:**
   - `pipew w n=65536 | cat | head -n 1000000 | pipec1 c | wc -c` prints `65536`, and pipec1's SHA equals pipew's;
   - storage back to its level.
 - **U-P, `EPIPE`:**
-  - `pipew w n=65536 | cat | head -n 1`: `head` prints one line; `cat` ends with 141, no fd 2 line; the shell's report as U3b decides; pipew reports `W ERR=` with `EPIPE`.
+  - `pipew w n=65536 | cat | head -n 1`: `head` prints one line; `cat` ends with 141 and no fd 2 line; the shell's report as U3b decides.
 - **U-I, interrupt:**
-  - PA1 (line mode) or `¢c` (full screen) while `cat` waits for a terminal line: status 130, nothing more read;
+  - PA1 (line mode) or `¢c` (full screen) while `cat` waits for a terminal line: status 130;
   - in full screen, the interrupt while `cat`'s fd 1 writes are blocked (OSE-210 S-9 method): exactly one affected call, status 130.
-- **U-B:**
+- **U-B, collision and errors:**
   - `cat x` keeps the built-in's output;
+  - `cat -` reads the terminal;
+  - `cat ./-` opens the file `-` (created with `_mkfile`);
   - `cat x | wc` refused with the U2 message, status 2;
-  - `cat | cat` refused (one instance);
-  - `head -n x` gives a usage message and status 1.
-- **After every case:** `_pstatus` shows children 0, live pipes 0, pipe bytes 0, and storage back to its level (both figures). Forced-end residue applies only where a case forces.
-- **Regression:** OSE-101, 203, 204, 208, 209, 210 and M1 suites (card acceptance 4).
-- **Not tested:** bytes below X'40' sent to a line-mode terminal through TPUT EDIT. The external `cat` passes them unchanged, unlike the built-in (U-E13). Their effect on a line-mode TSO screen is not established. U-1 in line mode adds one line containing X'05' and X'2F' and records what TSO shows; this is not a gate. Full screen substitutes them (OSE-210 note §11).
+  - `cat | cat` refused;
+  - `head -n 0` usage, status 2;
+  - `wc -q` usage, status 2.
+- **U-M, missing members:** with the rows present and one member deleted from the test library, the command is refused before LOAD, and the shell continues.
+- **After every case:** `_pstatus` shows children 0, live pipes 0, pipe bytes 0, and storage back to its level (both figures).
+- **Regression:** OSE-101, 203, 204, 208, 209, 210 and M1 suites.
+- **Recorded, not a gate:** bytes below X'40' sent to a line-mode terminal through TPUT EDIT (one line with X'05' and X'2F' in U-1). Full screen substitutes them (OSE-210 note §11).
+
+### 8.3 Phase 2 preconditions
+- The IBM z/OS `cat`, `wc` and `head` pages are read and quoted. U-Z1..U-Z5 are confirmed, or the design is revised before code. The extra z/OS options are listed by name.
+- U1–U5 decided by the human.
 
 ## 9. Reuse evaluation (ADR 0012, full)
 
@@ -286,73 +394,96 @@ Under a lease. New suite `tests/guest/utils/`, OMVST registry plus the productio
 | Code | Use |
 |---|---|
 | Built-in `cat`'s `cat_file` read loop (`src/omvs/omvscmd.c:254-297`) | The read loop shape. Not the output path: it writes through the shell's `cmd_out` and substitutes bytes. |
-| `pipet.c` mode `c` (`tests/guest/ipc/pipet.c`, fd 0 → fd 1 copy with error reporting by op) | The fd copy and its error classification. It is a test program and stays one; the loop is re-expressed in `utlib.c`, not linked from the test source. |
-| `ttyt.c` (`tests/guest/tty/ttyt.c`) | The terminal-fd behaviour it tests (`EINTR`, D1, short counts) is the contract of §4.3. No code is taken. |
-| Built-ins' `options()` (`omvscmd.c:84-107`) | Too small: no option arguments. `ut_getopt` replaces it for utilities. |
+| `pipet.c` mode `c` (`tests/guest/ipc/pipet.c`, fd 0 → fd 1 copy with error reporting by op) | The fd copy and its error classification, re-expressed in `utlib.c`. Not linked from the test source. |
+| `ttyt.c` (`tests/guest/tty/ttyt.c`) | The terminal-fd behaviour it tests is the contract of §4.3. No code is taken. |
+| Built-ins' `options()` (`omvscmd.c:84-107`) | Too small: no option arguments. |
 
-### 9.2 External candidates (cloned read-only 2026-12-14; nothing built or run except the compile-only probe of §9.3)
+### 9.2 Utility candidates (cloned read-only 2026-12-14; only the compile probe of §9.5 was run)
 | Candidate | Pin | Licence evidence | Size (lines) of cat / wc / head / tail / tr / sleep / true / false | Fit (ADR 0012 item 4) | Outcome |
 |---|---|---|---|---|---|
-| toybox `https://github.com/landley/toybox.git` | `6a0c0ef5eeb2c43e4feef9781398c1718b8bddcb` (2026-10-05) | `LICENSE`: "Copyright (C) 2006, 2019 by Rob Landley … Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted." (0BSD) | 68 / 129 / 74 / 309 / 239 (`toys/pending`, not production) / 33 / 24 / 23 | `toys.h` and `lib/portability.h` name 70 system headers (some conditional), and 40 of them are absent from cc370 + libose (`regex.h`, `termios.h`, `sys/mman.h`, `poll.h`, `pwd.h`, `wctype.h`, `sys/wait.h`, …). Each command needs `generated/config.h` and `generated/flags.h` from toybox's own build scripts, `main.c` (364) and `lib/*.c` (6 408). Output mixes `printf`, `xputc` and `xwrite` (stdio = TPUT, U-E1). `cat -v` is ASCII-specific (`c<32`, `c+'@'`, `c>127` "M-"). `wc` uses `wcwidth` and `iswspace`. | **rejected at desk review:** the framework is the size of the job and ASCII-bound. Reconsider if OSE ever gains a stdio-to-fd bridge and a full multicall framework is wanted. |
-| sbase `https://git.suckless.org/sbase` | `c546c3a5724c81cee9a11d816a38ccdf17472129` (2026-05-25) | `LICENSE` (63 lines): MIT, "© 2011 Connor Lane Smith …" | 52 / 122 / 77 / 229 / 318 / 30 / 6 / 6; plus `libutil` (38 files, 2 473) and `libutf` (2 087) | Compiles with cc370 (§9.3) once a one-line `regex.h` is supplied. But head, wc, tail and tr read through FILE streams (`getline`, `fgetrune`) and write with `printf`/`putchar` (stdio = TPUT, and no FILE↔fd bridge, U-E2). Only `cat` uses fds (`libutil/concat.c`: `read`/`writeall`). `wc` and `tr` decode input as UTF-8 (`libutf/rune.c` `charntorune`): EBCDIC letters X'81'–X'A9' are UTF-8 continuation bytes and become `Runeerror`, and digits X'F0'–X'F7' are 4-byte lead bytes that swallow the following letters. `isspacerune` (`libutf/isspacerune.c`) knows U+0009–000D and U+001C–0020 but not X'40' or X'15', so `wc -w` on CP037 text counts wrong. | **rejected after compile probe:** adapting it (R3) would replace its I/O and its whole character layer, which leaves less of sbase than R4 writes. `cat` alone is close but is about 20 lines of R0-equivalent code plus `libutil`'s `eprintf`/ARGBEGIN. Reconsider for path utilities after M-5 if a FILE↔fd bridge exists (byte-only commands such as `cmp`). |
-| OpenBSD `https://github.com/openbsd/src` (sparse: `bin/cat`, `bin/sleep`, `usr.bin/wc`, `head`, `tail`, `tr`, `true`, `false`) | `d2e424d00fbb4f8ee22bca88b99d99999f4a9ed9` (2026-12-14) | BSD (Regents of the University of California) headers in each file | 236 / 300 / 160 / 1 240 (5 files) / 579 (2 files) / 125 / – / – | Compile probe (§9.3): every file fails. Missing: `err.h`; `optind`/`optarg` (no `getopt`); `STDIN_FILENO`; `u_char`; `sys/time.h`, `SIGALRM` and `struct timespec` (`sleep`); `util.h`, `wctype.h`, `int64_t` and `FMT_SCALED_STRSIZE` (`wc`). They also use `pledge`, `setlocale`/`wctype` (`wc`), `kqueue` (`tail -f`) and stdio throughout. | **rejected after compile probe:** a shim layer (`err`, `getopt`, `pledge`, wide characters, stdio rewiring) larger than the utilities. Reconsider as a semantic reference only. |
-| BusyBox `https://git.busybox.net/busybox` | `394f1002438211793dd23e2dba2ecb36c987eef6` (2026-12-14) | `LICENSE`: "BusyBox is distributed under version 2 of the General Public License"; files say "Licensed under GPLv2 or later". Copyleft (ADR 0012 item 6: the human decides). | 217 / 257 / 272 / 421 / 364 / 103 / 38 / 38 (`coreutils/`), plus `libbb` | Needs `libbb` and the BusyBox applet framework (`kbuild`). stdio-based. | **rejected at desk review:** copyleft for code OSE would rewrite anyway. No human decision is requested, because no BusyBox code is proposed. |
-| Heirloom Toolchest `https://github.com/eunuchs/heirloom-project` (unofficial mirror) | `2be457cd6b889105d5a550c473238e6922e4bd51` (2013-12-27) | `LICENSE/` holds COPYING, COPYING.LGPL, LICENSE, LUCENT, OPENSOLARIS.LICENSE; README: new code zlib-style, each file keeps its author's terms. `cat.c`, `wc.c`, `head.c`, `sleep.c`: "Copyright (c) 2003 Gunnar Ritter". `tail.c`, `tr.c`: "Copyright(C) Caldera International Inc. 2001-2002" (BSD-style, from Unix). | 280 / 381 / 161 / 525 / 491 / 73 / – / – | `tr.c` includes `locale.h`, `wchar.h`, `wctype.h` and Heirloom's `libcommon` (`iblok.h`). Mixed licences per file. Last upstream activity 2013. The mirror's tree cannot be checked out on Windows (`nail/nail/aux.c`, a reserved name), so files were read with `git show`. | **rejected at desk review:** mixed licences, `libcommon` and wide-character dependencies, unmaintained. |
-| A `getopt` for `ut_getopt` (musl `src/misc/getopt.c`, OpenBSD `lib/libc/stdlib/getopt.c`) | not pinned | not read | – | Not evaluated: under 50 lines of R4 (§4.5). | **deferred** to phase 2 review: reviewers decide whether ADR 0012 item 1 applies to it. |
+| toybox `https://github.com/landley/toybox.git` | `6a0c0ef5eeb2c43e4feef9781398c1718b8bddcb` (2026-10-05) | `LICENSE`: "Copyright (C) 2006, 2019 by Rob Landley … Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted." (0BSD) | 68 / 129 / 74 / 309 / 239 (`toys/pending`) / 33 / 24 / 23 | `toys.h` and `lib/portability.h` name 70 system headers (some conditional), and 40 are absent from cc370 + libose. Each command needs `generated/config.h` and `generated/flags.h` from toybox's own build, `main.c` (364) and `lib/*.c` (6 408). Output mixes `printf`, `xputc` and `xwrite`. `cat -v` is ASCII-specific. `wc` uses `wcwidth` and `iswspace`. | **rejected at desk review:** framework the size of the job, ASCII-bound. |
+| sbase `https://git.suckless.org/sbase` | `c546c3a5724c81cee9a11d816a38ccdf17472129` (2026-05-25) | `LICENSE` (63 lines): MIT, "© 2011 Connor Lane Smith …", including "© 2012 Christoph Lohmann <20h@r-36.net>" (the author of `arg.h`) | 52 / 122 / 77 / 229 / 318 / 30 / 6 / 6; plus `libutil` (38 files, 2 473) and `libutf` (2 087) | Compiles with cc370 given a one-line `regex.h` (§9.5). **`cat` is fd-based** (`libutil/concat.c`: `read` and `writeall`), apart from `eprintf`/`weprintf` diagnostics through stdio. `head`, `wc`, `tail` and `tr` read through FILE streams (`getline`, `fgetrune`) and write with `printf`/`putchar`: stdio is TPUT and there is no FILE↔fd bridge (U-E2). `wc` and `tr` decode input as UTF-8: EBCDIC letters X'81'–X'A9' are continuation bytes and become `Runeerror`, and X'F0'–X'F7' are 4-byte lead bytes. `isspacerune` knows U+0009–000D and U+001C–0020 but not X'40' or X'15'. | **utilities rejected after compile probe:** `cat` would keep about 20 lines (`concat`) once its diagnostics move to fd 2, no more than R0 already has. The others need their I/O and character layer replaced, leaving less of sbase than R4 writes. **`arg.h` evaluated separately (§9.3).** |
+| OpenBSD `https://github.com/openbsd/src` (sparse: `bin/cat`, `bin/sleep`, `usr.bin/{wc,head,tail,tr,true,false}`) | `d2e424d00fbb4f8ee22bca88b99d99999f4a9ed9` (2026-12-14) | BSD (Regents of the University of California) headers in each file | 236 / 300 / 160 / 1 240 (5 files) / 579 (2 files) / 125 / – / – | Compile probe (§9.5): every file fails (`err.h`, `optind`/`optarg`, `STDIN_FILENO`, `u_char`, `sys/time.h`, `SIGALRM`, `struct timespec`, `util.h`, `wctype.h`, `int64_t`, `FMT_SCALED_STRSIZE`). Also `pledge`, `setlocale`/`wctype`, `kqueue` and stdio throughout. | **rejected after compile probe:** a shim layer larger than the utilities. Used as a semantic reference only (e.g. `head`'s `strtonum(…, 1, …)` agrees with POSIX's positive number). |
+| BusyBox `https://git.busybox.net/busybox` | `394f1002438211793dd23e2dba2ecb36c987eef6` (2026-12-14) | `LICENSE`: "BusyBox is distributed under version 2 of the General Public License"; files say "Licensed under GPLv2 or later". Copyleft. | 217 / 257 / 272 / 421 / 364 / 103 / 38 / 38 (`coreutils/`), plus `libbb` | Needs `libbb` and the applet framework. stdio-based. | **rejected at desk review:** copyleft for code OSE would rewrite anyway; no BusyBox code proposed, so no copyleft decision is requested. |
+| Heirloom Toolchest `https://github.com/eunuchs/heirloom-project` (unofficial mirror) | `2be457cd6b889105d5a550c473238e6922e4bd51` (2013-12-27) | `LICENSE/` holds COPYING, COPYING.LGPL, LICENSE, LUCENT, OPENSOLARIS.LICENSE. `cat.c`, `wc.c`, `head.c`, `sleep.c`: "Copyright (c) 2003 Gunnar Ritter". `tail.c`, `tr.c`: "Copyright(C) Caldera International Inc. 2001-2002" (BSD-style). | 280 / 381 / 161 / 525 / 491 / 73 / – / – | `tr.c` includes `locale.h`, `wchar.h`, `wctype.h` and `libcommon` (`iblok.h`). Mixed licences per file. Last activity 2013. Read with `git show` (the tree cannot be checked out on Windows). | **rejected at desk review.** |
 
-### 9.3 Compile probe (compile only; no link, no run)
-- **Command:** the pinned toolchain image (`ose-toolchain:ose004-6ed1c08956ec`, cc370 1.6.3 `802dde1`). Per file:
+**Reconsider when:**
+- toybox: OSE gains a stdio-to-fd bridge and wants a multicall framework.
+- sbase utilities: path utilities after M-5, if libose gains a FILE↔fd bridge. Byte-only commands such as `cmp` are the first to recheck.
+- OpenBSD: libose gains `err(3)` and `getopt` equivalents **and** a FILE↔fd bridge. Recheck single utilities then, starting with `head`.
+- BusyBox: the human wants copyleft code **and** a framework port.
+- Heirloom: an upstream with resolved per-file licences appears.
 
-  ```
-  cc370 -O1 -I src/libose/include -I <candidate dir> -c -o x.o <file>
-  ```
-
-  Inputs were copied read-only from the clones into a scratch directory outside the repository (sbase: the eight utility sources plus `util.h`, `arg.h`, `utf.h`, `text.h`, `compat.h`; OpenBSD: the sources named above).
-- **sbase:**
-  - `true.c` and `false.c` RC 0;
-  - `cat.c`, `head.c`, `sleep.c`, `tail.c`, `tr.c` and `wc.c` RC 1, each with 2 errors, all from `util.h:4` `regex.h: No such file or directory`;
-  - with a stub `regex.h` (`typedef int regex_t;`), all six RC 0.
-  - Linking was not attempted: `libutil` and `libutf` were not compiled, and stdio would route output to TPUT anyway (§9.2).
-- **OpenBSD:** every file RC 1.
-  - `cat.c` 6 errors (`err.h`, `optind`, `STDIN_FILENO`);
-  - `head.c` 4 (`err.h`, `optarg`, `optind`);
-  - `sleep.c` 5 (`err.h`, `sys/time.h`, `SIGALRM`, `optind`);
-  - `tr/str.c` 5 (`err.h`, `u_char`);
-  - `tr/tr.c` 3 (`err.h`, `optind`);
-  - `wc.c` 19 (`err.h`, `util.h`, `wctype.h`, `int64_t`, `FMT_SCALED_STRSIZE`, `optind`, …).
-- toybox, BusyBox and Heirloom were not probed: they were rejected at desk review (framework, licence, dependencies).
+### 9.3 Option parser candidates (R211-4)
+| Candidate | Pin | Licence evidence | Size | Fit | Outcome |
+|---|---|---|---|---|---|
+| libc370 | `fcde4e8` | – | – | No `getopt` (U-E4). | none exists |
+| sbase `arg.h` | `c546c3a5724c81cee9a11d816a38ccdf17472129` | file: "Copy me if you can. by 20h"; repository `LICENSE` (MIT) lists "© 2012 Christoph Lohmann <20h@r-36.net>" | 64 lines, macros only | **Compiles with cc370:** all six sbase utilities that use `ARGBEGIN`/`EARGF` compiled RC 0 (§9.5). XBD 12.2 behaviour (§4.5). No stdio, no globals except `argv0` (5 characters, unique within 8). Hazard: `EARGF(x)` calls `abort()` if `x` returns; OSE's `usage()` exits, and a host test covers it. Macro-style control flow is unusual, but it is the whole design. | **proposed (R2), copied unchanged with the MIT notice**; the human decides on the vendored file (U4) |
+| OpenBSD `lib/libc/stdlib/getopt_long.c` (OpenBSD has no separate `getopt.c`; `getopt()` is in this file) | `d2e424d00fbb4f8ee22bca88b99d99999f4a9ed9` (`$OpenBSD: getopt_long.c,v 1.32 2020/05/27`) | ISC (Todd C. Miller 2002) plus BSD-2-Clause (NetBSD Foundation 2000), file header at the pin | 513 lines | Needs `err.h`/`warnx` (stdio, so diagnostics would go to TPUT, not fd 2) and `getopt.h`. Reads `POSIXLY_CORRECT` with `getenv`. Permutes arguments GNU-style unless `+` leads the option string or that variable is set. Long options and `optreset` are unused here. | **rejected:** an R3 patch (replace `warnx`, force POSIX mode) on 513 lines for a 50-line need |
+| toybox `lib/args.c` | `6a0c0ef5eeb2c43e4feef9781398c1718b8bddcb` | 0BSD (`LICENSE`); file: "Copyright 2006 Rob Landley" | 536 lines | Includes `toys.h` (the framework of §9.2); option strings generated at build time. | **rejected:** framework-bound |
+| BusyBox `libbb/getopt32.c` | `394f1002438211793dd23e2dba2ecb36c987eef6` | file: "Licensed under GPLv2 or later"; copyleft | 629 lines | Needs `libbb`; copyleft. | **rejected at desk review** |
+| musl `src/misc/getopt.c` | not obtained | not read | – | `https://git.musl-libc.org/git/musl` timed out (port 443, 150 s, 2026-12-14). A GitHub mirror name tried (`bminor/musl`) does not exist. | **deferred:** reconsider if U4 declines `arg.h` and the R4 parser is challenged |
+| `ut_getopt` | – | OSE's own code | ~50 lines | Same behaviour as §4.5. | **fallback (R4)** if U4 declines `arg.h` |
 
 ### 9.4 Outcome per utility
 | Utility | Outcome | Reason |
 |---|---|---|
-| `cat` | R4 on R0 loops | All candidates use stdio, or (sbase) are trivially equal to R0. |
-| `wc` | R4 | Candidates count white space and characters by Unicode, `wctype` or a locale. CP037 needs OSE's table (§5). |
-| `head` | R4 | Candidates use FILE streams (`getline`, `fgets`). |
-| `tail`, `tr`, `true`, `false`, `sleep` | deferred to their cards | Findings above carry over: no candidate fits as is. `tr`'s range semantics are the open question. |
+| `cat` | R4 on R0 loops; parser R2 `arg.h` (U4) | sbase `cat`'s fd loop equals R0. Every other candidate is stdio-based. |
+| `wc` | R4; parser R2 | Candidates count white space and characters by Unicode, `wctype` or a locale. CP037 needs OSE's table (§5), and 64-bit overflow handling is OSE's (§4.6). |
+| `head` | R4; parser R2 | Candidates use FILE streams. |
+| `tail`, `tr`, `true`, `false`, `sleep` | deferred to their cards | The findings above carry over. |
+
+### 9.5 Probes (compile only; no link, no run)
+- **Image:** `ose-toolchain:ose004-6ed1c08956ec` (cc370 1.6.3 `802dde1`). Inputs were copied read-only into a scratch directory outside the repository.
+- **sbase:** `cc370 -O1 -I src/libose/include -I <dir> -c -o x.o <file>`.
+  - `true.c` and `false.c` RC 0.
+  - `cat.c`, `head.c`, `sleep.c`, `tail.c`, `tr.c` and `wc.c` RC 1, each only from `util.h:4` `regex.h: No such file or directory`.
+  - With a stub `regex.h` (`typedef int regex_t;`), all six RC 0. Review r1 replayed this probe and confirmed it.
+- **OpenBSD:** every file RC 1.
+  - `cat.c` 6 errors, `head.c` 4, `sleep.c` 5, `tr/str.c` 5, `tr/tr.c` 3, `wc.c` 19.
+  - Missing names as in §9.2.
+- **64-bit counters (OSE probe source, not a candidate):** `cc370 -O1 -Wall -S` and `-c` of a 15-line file with an `int64_t` add-with-overflow-check and a `%`/`/` 10 formatter. RC 0, no warnings; the assembler calls `@@MODDI3` and `@@DIVDI3` (U-E16).
 
 ## 10. Phase 2 files (after review and the human's approval)
 - **New:**
   - `src/utils/lib/utlib.c`, `src/utils/lib/utlib.h`;
+  - `src/utils/lib/arg.h` (if U4 R2);
   - `src/utils/cat/cat.c`, `src/utils/wc/wc.c`, `src/utils/head/head.c`;
-  - `tests/host/c-utils/` (C tests) and `tests/host/test_utils.py`;
-  - `tests/guest/utils/` (runner and oracle) and `tests/host/test_utils_guest.py` (oracle unit tests, as for the other guest suites).
+  - `src/utils/oseutil.ini`;
+  - `tests/host/c-utils/`, `tests/host/test_utils.py`;
+  - `tests/guest/utils/`, `tests/host/test_utils_guest.py`.
 - **Changed:**
   - `src/omvs/omvsreg.c`: three production rows;
   - `src/omvs/omvs.c`: U2 dispatch, and U3b if approved;
-  - `tests/guest/omvs/build.sh`: three modules, pack, sha256 list;
+  - `src/omvs/omvscmd.c`: `cmd_cat_external`, and built-in `-u` if approved;
+  - `tests/guest/omvs/build.sh`: `OSEUTIL` members, XMIT and manifest, and `OSELOAD`;
   - `docs/compatibility.md`: rows of §7;
   - `docs/status.md`, this card, `tasks/usage.jsonl`.
-- Not changed: libc370, libose (no new call is needed), `src/utils/hello`, ADR 0013's one-instance rule, OSE-204's protocol.
+- **Not changed:** libc370; libose; `src/utils/hello`; `scripts/pkg/` (the MVP route is the later gate); ADR 0013's one-instance rule; OSE-204's protocol.
 
 ## Decisions for the human
 - **U1:** the first set on this card: `cat`, `wc`, `head` (recommended). `tail` and `tr` get their own cards. `true`, `false` and `sleep` wait for shell control operators.
-- **U2:** the built-in collision rule: (b) dispatch by operands (recommended), or (a), (c), (d) or (e) from §3.
-- **U3:** `EPIPE` gives status 141 with no message, and an interrupt gives 130 with no message (recommended). **U3b:** the shell omits the `exit status 141` line for a non-last stage (recommended), or keeps it as a documented divergence.
-- **U4:** no copyleft and no R3 code is proposed (BusyBox rejected; R4 throughout). Confirm.
-- **U5:** build in `tests/guest/omvs/build.sh` next to HELLO (recommended), or a new production build script.
+- **U2:** the built-in collision rule: (b) dispatch by operands (recommended; §3.2), including the change of `cat -` from "the file named `-`" to standard input (§3.3), and the built-in accepting `-u`. Or (a), (c), (d) or (e).
+- **U3:** `EPIPE` gives status 141 with no message, and an interrupt gives 130 with no message (recommended).
+  - **U3b:** the shell omits `exit status 141` for a non-last stage (recommended).
+  - **U3c:** `wc` writes counts in POSIX order regardless of option order (recommended), diverging from z/OS (U-Z3).
+- **U4:** reuse:
+  - R4 for the utilities, with no copyleft and no R3;
+  - for the option parser, vendor sbase `arg.h` unchanged with its MIT notice (R2, recommended; a new third-party file), or the R4 `ut_getopt`.
+- **U5:** the package boundary: (a) `OSEUTIL` as a separable small package deployed in the OSE library, with the MVP install route as a later gating card (recommended). Or (b) or (c) on this card.
 
 ## Not settled here
-- `tr` ranges over CP037 (byte order versus letter order), class mapping and the short-`string2` rule: the `tr` card. It needs the POSIX XBD locale and collation text read at a pin, and the IBM `tr` page's "collation sequence" checked against z/OS behaviour if a source can be found.
-- `tail`'s buffer bound (POSIX minimum 10 × {LINE_MAX}; libc370 has no `LINE_MAX`): the `tail` card.
+- The IBM z/OS `cat`, `wc` and `head` pages: to be quoted before phase 2 (§8.3). If they contradict U-Z1..U-Z5, the affected statuses and orders are revised and re-reviewed.
+- `tr` ranges over CP037, class mapping and the short-`string2` rule: the `tr` card.
+- `tail`'s buffer bound: the `tail` card.
 - What TSO shows for control bytes sent through TPUT EDIT in line mode (§8.2, recorded not gated).
-- z/OS UNIX Command Reference pages for `cat`, `wc`, `head`, `tail` and `sleep`: not read (fetch failed). Phase 2 tries the IBM Command Reference PDF or exact topic URLs before writing the `docs/compatibility.md` rows.
+- The MVP install route for `OSEUTIL` (merge-install or second trusted library): its own card before `supported`.
+
+## Rework r1 (review `review/OSE-211-r1`, `5e16360`)
+| Finding | Change |
+|---|---|
+| R211-1 `cat` compatibility overclaimed; rule incomplete | §3.2 defines the predicate exactly, with a table of every form (including `cat -- --`, `cat ./-`, `cat -x`). §3.3 lists the changed meanings, with `cat -` reading a file named `-` today. §3.4 states the built-in's non-byte-preserving display semantics. The Summary no longer claims "no command changes meaning". Host and guest tests cover the table. |
+| R211-2 `wc` counters wrap | `int64_t` counters with a pre-add overflow check, an error (`count too large`, status 1) instead of wrapping, and no counts written (§4.6). The helpers exist and a probe compiles (U-E16, §9.5). Boundary host tests start near `INT64_MAX` (§8.1). |
+| R211-3 z/OS comparison deferred | The z/OS facts reported by the review are recorded as U-Z1..U-Z5 and the contract follows them: usage status 2 (§4.2); `head -n 0` an error; extra options rejected with status 2 and listed. The order conflict is decision U3c. The author's own fetch of the pages was denied by tool permissions, so quoting them is a phase 2 precondition (§8.3). |
+| R211-4 parser not evaluated; overstatements | §9.3 evaluates six parser candidates. The real OpenBSD file is `getopt_long.c`, read at the pin; musl could not be obtained. The Summary and §9.2 now say sbase `cat` is fd-based. The OpenBSD register row has a concrete reconsider-when. |
+| R211-5 package boundary absent | §7: the MVP install deletes its target library and the shell trusts only `OSE.LOAD` (U-E17, U-E18). `OSEUTIL` is defined as a separable unit with metadata, a member XMIT, a manifest, removal and reproducibility checks. The MVP route is a later gate before `supported`. Decision U5 is restated. |
