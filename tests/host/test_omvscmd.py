@@ -80,15 +80,17 @@ class ScreenModel(unittest.TestCase):
             self.assertGreaterEqual(int(m.group(1)), 350)
             self.assertEqual(r.returncode, 0, r.stdout)
 
-    def test_no_svc_and_no_variant_escape_forms(self):
+    def test_no_svc_and_only_cp037_escape_forms(self):
         src = _code("src/omvs/omvsscr.c")
         self.assertNotIn("__asm__", src)
         self.assertNotIn("asm(", src)
         self.assertNotIn("#include \"omvs.h\"", src)
-        # F2 (design §11): ( ) [ ] ^ and Table 15 are not converted yet
+        # F2 (b): CP037 forms only; never the IBM-1047/bracket bytes of [ ] ^ not
         conv = src[src.index("static int escconv("):src.index("static int isintr(")]
-        for b in ("0x4D", "0x5D", "0xAD", "0xBD", "0xBA", "0xBB", "0x5F", "0xB0", "0x6F", "0x7B"):
+        for b in ("0xAD", "0xBD", "0xB0", "0xD0"):
             self.assertNotIn("case " + b, conv)
+        for b in ("0xBA", "0xBB", "0x4D", "0x5D", "0xC0", "0x5F", "0x6F", "0x7B", "0xF7"):
+            self.assertIn("case " + b, conv)
 
 
 def _names(files):

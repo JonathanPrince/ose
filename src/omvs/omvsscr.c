@@ -14,12 +14,12 @@
 **   (BSD-style licence, fss.c:1-5).
 **
 ** Escape conversion: z/OS 3.1 UNIX System Services User's Guide (SA23-2279)
-** appendix D, Tables 13 and 14 (printed pages 303-304), only the forms
-** whose typed character is the same byte in IBM-037 and IBM-1047. The
-** control characters are the EBCDIC ones of those code pages (identical
-** for every entry here). Not converted until decision F2 (§11): `(` `)`
-** (Table 13, brackets), `[` `]` `^` `\` (Table 14 alternates) and the
-** conversion-table-specific Table 15 (DEL). */
+** appendix D: Tables 13 and 14 (printed pages 303-304) and Table 16
+** (page 306, BPXFX111, the null conversion table: decision F2 (b), CP037
+** terminal and program bytes with no conversion, 2026-12-14, probe G-CP run
+** 20261214T073331Z-64393). Typed characters and results are CP037 bytes;
+** the control characters are the EBCDIC ones. Table 16's row "] ]" has no
+** escape form in the guide's text and is not converted. */
 #include <string.h>
 #include "omvsscr.h"
 
@@ -594,6 +594,14 @@ static int escconv(unsigned char c)
     case 0xF4:            return 0x1D;  /* 4    IS3                    */
     case 0xF5:            return 0x1E;  /* 5    IS2                    */
     case 0xF6: case 0x6D: return 0x1F;  /* 6 _  IS1                    */
+    case 0xBA:            return 0x27;  /* [    ESC (Table 14)         */
+    case 0xBB:            return 0x1D;  /* ]    IS3 (Table 14)         */
+    case 0x4D:            return 0xBA;  /* (    [   (Table 13)         */
+    case 0x5D:            return 0xBB;  /* )    ]   (Table 13)         */
+    case 0xC0:            return 0xBA;  /* {    [   (Table 16)         */
+    case 0x5F:            return 0x1E;  /* not  IS2 (Table 16)         */
+    case 0x6F: case 0x7B: case 0xF7:
+                          return 0x07;  /* ? # 7 DEL (Table 16)        */
     }
     return -1;
 }

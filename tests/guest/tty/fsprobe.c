@@ -46,6 +46,7 @@ static const char *const LITS[] = {
 #define NLITS (int)(sizeof LITS / sizeof LITS[0])
 
 static char g_msg[OMVS_LINE_MAX + 1];
+static char g_gt[80];
 static const char HX[] = "0123456789ABCDEF";
 
 static void hex(char *o, const unsigned char *b, unsigned n)
@@ -165,9 +166,11 @@ static int do_full(void)
         r = ar;
         c = ac;
     }
-    sprintf(g_msg, "FSP F GTTERM RC=%d P=%uX%u A=%uX%u", grc, pr, pc, ar, ac);
-    term_put(g_msg);
+    /* reported after leaving: a line-mode TPUT before full screen makes TSO
+       hold the screen ("***") until Enter (run 20261214T053513Z-64123) */
+    sprintf(g_gt, "FSP F GTTERM RC=%d P=%uX%u A=%uX%u", grc, pr, pc, ar, ac);
     if (grc != 0 || r < OSC_ROWS_MIN || c < OSC_COLS_MIN || r > OSC_ROWS_MAX || c > OSC_COLS_MAX) {
+        term_put(g_gt);
         term_put("FSP FULL NOSCREEN");
         return 4;
     }
@@ -234,6 +237,7 @@ static int do_full(void)
     fsoff = fs == 0 ? o.stfsmode(0) : -1;
     tmpoff = tmp == 0 ? o.sttmpmd(0) : -1;
 
+    term_put(g_gt);
     sprintf(g_msg, "FSP F ON FS=%d TMP=%d TPUT=%d ROWS=%u COLS=%u", fs, tmp, tp, r, c);
     term_put(g_msg);
     sprintf(g_msg, "FSP F NOWAIT RC=%d LEN=%u", nwrc, nwlen);

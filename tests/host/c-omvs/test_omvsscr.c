@@ -657,10 +657,39 @@ static void test_escape(void)
     conv_is(s, "~9 x", "~9 x", 0);
     conv_is(s, "~.", "~.", 0);
     conv_is(s, "a~ b", "a~ b", 0);
+    /* F2 (b), CP037 with no conversion: appendix D Tables 13, 14 and 16
+       (BPXFX111), typed and converted as CP037 bytes */
     {
-        unsigned char in[3] = {0x4A, 0x4D, 0x5D};   /* ¢( ¢) : F2 */
-        rc = osc_conv(s, in, 3, 0, o, &n, &fl);
-        CHECK(rc == OSC_CV_LINE && n == 3 && memcmp(o, in, 3) == 0, "~( ~) not converted before F2");
+        static const unsigned char vf[][2] = {
+            {0xBA, 0x27}, {0xBB, 0x1D},             /* [ ESC, ] IS3 (Table 14)  */
+            {0x4D, 0xBA}, {0x5D, 0xBB},             /* ( [, ) ] (Table 13)      */
+            {0xC0, 0xBA}, {0x5F, 0x1E},             /* { [, not IS2 (Table 16)  */
+            {0x6F, 0x07}, {0x7B, 0x07}, {0xF7, 0x07} /* ? # 7 DEL (Table 16)   */
+        };
+        unsigned k;
+
+        for (k = 0; k < sizeof vf / sizeof vf[0]; k++) {
+            unsigned char in[3] = {0xC1, 0x4A, 0};
+
+            in[2] = vf[k][0];
+            rc = osc_conv(s, in, 3, 0, o, &n, &fl);
+            CHECK(rc == OSC_CV_LINE && n == 2 && o[0] == 0xC1 && o[1] == vf[k][1] && fl == 0,
+                  "CP037 escape form converted");
+        }
+    }
+    {
+        /* not in the tables: } (Table 16's "] ]" row has no escape form),
+           ^ X'B0', the 1047/bracket bytes X'AD' X'BD', backslash */
+        static const unsigned char pass[] = {0xD0, 0xB0, 0xAD, 0xBD, 0xE0};
+        unsigned k;
+
+        for (k = 0; k < sizeof pass; k++) {
+            unsigned char in[3] = {0xC1, 0x4A, 0};
+
+            in[2] = pass[k];
+            rc = osc_conv(s, in, 3, 0, o, &n, &fl);
+            CHECK(rc == OSC_CV_LINE && n == 3 && memcmp(o, in, 3) == 0, "unlisted form passes through");
+        }
     }
     /* interrupt (F1): c or v alone */
     CHECK(conv(s, "~c", 0, o, &n, &fl) == OSC_CV_INTR, "~c alone: interrupt");

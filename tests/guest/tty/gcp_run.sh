@@ -5,6 +5,8 @@
 #                       REPLACED from BASE_SNAPSHOT before the run
 #        BASE_SNAPSHOT  OSE-009 baseline (default h009-base-20261127t165549z-1614)
 #        OSE_TASK       lease owner (default OSE-210)
+#        GCP_PAGES      s3270 code pages, comma-separated (default cp037: decision
+#                       F2 (b), 2026-12-14; bracket,cp037,cp1047 for the full G-CP)
 # Steps: build (tests/guest/omvs/build.sh, which also builds FSPROBE), lease the
 # volume, restore the baseline into it, one IPL driven by gcp_guest.py (deploy,
 # one TSO session per s3270 code page; see its docstring), clean shutdown.
@@ -16,6 +18,7 @@ ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 DASD_VOLUME=${DASD_VOLUME:-ose-g210-a}
 BASE_SNAPSHOT=${BASE_SNAPSHOT:-h009-base-20261127t165549z-1614}
 OSE_TASK=${OSE_TASK:-OSE-210}
+GCP_PAGES=${GCP_PAGES:-cp037}
 export DASD_VOLUME OSE_TASK
 . "$ROOT/scripts/lib/common.sh"
 OUT="$ROOT/artifacts/evidence/ose-210/guest/runs/$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -38,7 +41,7 @@ log "run $RUN_ID on $DASD_VOLUME (baseline $BASE_SNAPSHOT)"
 
 rc=0
 guest_run ose-gcp /ose/tests/guest/tty/gcp_guest.py run \
-    --xmit /ose/artifacts/evidence/ose-101/build/OSELOAD.xmit || rc=$?
+    --xmit /ose/artifacts/evidence/ose-101/build/OSELOAD.xmit --pages "$GCP_PAGES" || rc=$?
 {
     echo "run $RUN_ID volume $DASD_VOLUME baseline $BASE_SNAPSHOT"
     cat "$ROOT/artifacts/evidence/ose-101/build/sha256.txt"

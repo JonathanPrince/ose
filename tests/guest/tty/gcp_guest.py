@@ -14,8 +14,11 @@ volume. One IPL. Design note docs/research/2026-12-12-omvs-full-screen-design.md
     full     CALL FSPROBE 'full': GTTERM, STFSMODE/STTMPMD ON, the glyph grid
              in full screen (T-out), TGET ASIS NOWAIT (H-S2), then one TGET
              ASIS WAIT per key: the test characters + Enter (T-in, full
-             screen), PF1, PF12, PF13, PF24, Clear, PA2, PA3, "abc" + Enter,
-             PF3 (H-S4, H-S5); then the leave sequence and READY
+             screen), PF1, PF12, PF13, PF24, PA3, "abc" + Enter, then Clear
+             and PA2, each of which may not reach the program (run
+             20261214T073331Z-64393: Clear left the keyboard locked and no
+             record came; the driver then unlocks it with Reset()), PF3
+             (H-S4, H-S5); then the leave sequence and READY
     shell    CALL OMVST: the shell's banner and prompt in this code page; exit
   shutdown   clean
 
@@ -53,28 +56,38 @@ og = _load("omvs_guest", ROOT / "tests" / "guest" / "omvs" / "omvs_guest.py")
 guestjob, oc, hello = og.guestjob, og.oc, og.hello
 READY, PROMPT = og.READY, og.PROMPT
 
-CODE_PAGES = ("bracket", "cp037", "cp1047")      # bracket: s3270's default
+CODE_PAGES = ("bracket", "cp037", "cp1047")      # bracket: s3270's default; --pages chooses
 # FSPROBE's LITS, in order (tests/guest/tty/fsprobe.c)
 CHARS = ["[", "]", "{", "}", "\\", "|", "!", "^", "~", "¬", "¢", "#", "@", "$"]
 # keys after the typed line: (s3270 action, label, the AID 3270 defines)
 KEYS = [("PF(1)", "PF1", "F1"), ("PF(12)", "PF12", "7C"), ("PF(13)", "PF13", "C1"),
-        ("PF(24)", "PF24", "4C"), ("Clear()", "CLEAR", "6D"), ("PA(2)", "PA2", "6E"),
-        ("PA(3)", "PA3", "6B")]
+        ("PF(24)", "PF24", "4C"), ("PA(3)", "PA3", "6B")]
+# keys that may not reach a TGET ASIS (H-S5): sent last, after "abc" + Enter
+SCREEN_KEYS = [("Clear()", "CLEAR", "6D"), ("PA(2)", "PA2", "6E")]
 
-REQUIRED = {
-    "deploy": "setup: FSPROBE and OMVST in the load library",
-    "shutdown_clean": "OSE-003",
-}
-for _cp in CODE_PAGES:
-    REQUIRED[f"{_cp}_logon"] = f"{_cp}: TSO logon and READY"
-    REQUIRED[f"{_cp}_line"] = f"{_cp}: FSPROBE line: 14 P rows, 12 grid rows, TIN, LINE DONE"
-    REQUIRED[f"{_cp}_full"] = f"{_cp}: FSPROBE full: grid shown, records read, leave run, FULL DONE, READY after"
-    REQUIRED[f"{_cp}_after"] = f"{_cp}: TSO usable after full screen (TIME answers)"
+REQUIRED = {}
+
+
+def set_pages(pages):
+    """The code pages to run and the REQUIRED checks that follow from them."""
+    global CODE_PAGES
+    CODE_PAGES = tuple(pages)
+    REQUIRED.clear()
+    REQUIRED["deploy"] = "setup: FSPROBE and OMVST in the load library"
+    REQUIRED["shutdown_clean"] = "OSE-003"
+    for cp in CODE_PAGES:
+        REQUIRED[f"{cp}_logon"] = f"{cp}: TSO logon and READY"
+        REQUIRED[f"{cp}_line"] = f"{cp}: FSPROBE line: 14 P rows, 12 grid rows, TIN, LINE DONE"
+        REQUIRED[f"{cp}_full"] = f"{cp}: FSPROBE full: grid shown, records read, leave run, FULL DONE, READY after"
+        REQUIRED[f"{cp}_after"] = f"{cp}: TSO usable after full screen (TIME answers)"
+
+
+set_pages(CODE_PAGES)
 MEASURED = {
     "h_s1": "H-S1: GTTERM RC 0 and 24x80; STFSMODE, STTMPMD, TPUT FULLSCR RC 0, unauthorized",
     "h_s2": "H-S2: TGET ASIS NOWAIT with no key: RC 4, length 0",
     "h_s4": "H-S4: every key's AID as 3270 defines it, PA3 X'6B'",
-    "h_s5": "H-S5: after Clear and PA2 the redrawn screen shows the probe again",
+    "h_s5": "H-S5: Clear and PA2 each reach the program, which redraws the screen",
     "leave_rc0": "§9a L2-L4: STLINENO, STFSMODE OFF, STTMPMD OFF all RC 0",
 }
 
@@ -84,6 +97,9 @@ CHECKS, DATA, GCP = {}, {}, {}
 def field(text, pattern):
     m = re.findall(pattern, text or "", re.M)
     return m[-1] if m else None
+
+
+HOLDS = []            # labels where TSO held the screen ("***") during a wait
 
 
 class _CpTso:
@@ -107,10 +123,12 @@ def s3270_string(text):
 
 
 def type_chars(s):
-    """Type CHARS one by one; the ones s3270 accepted, in order."""
+    """Type CHARS one by one; the ones s3270 accepted, in order. Backslash
+    goes as Key(backslash): String("\\\\") delivered nothing in every code
+    page (run 20261214T073331Z-64393, 13 bytes for 14 characters)."""
     ok = []
     for ch in CHARS:
-        good, _ = s.t.do(s3270_string(ch))
+        good, _ = s.t.do("Key(backslash)" if ch == "\\" else s3270_string(ch))
         if good:
             ok.append(ch)
     return ok
@@ -154,14 +172,19 @@ def wait_text(s, pattern, label, timeout=60):
         scr = s.t.screen()
         if re.search(pattern, scr, re.M):
             return s.snap(label)
+        if re.search(og.MORE, scr, re.M):          # TSO screen hold: record it, release it
+            s.snap(label + "-more")
+            HOLDS.append(label)
+            s.t.do("Enter()")
     s.snap(label + "-timeout")
     return None
 
 
 def tso_text(s, cp, rec):
     s.send("TIME", clear=True)
-    scr = s.wait(r"IKJ56650I[^\n]*\n[\s\S]*READY", f"{cp}-time", 60, fail=False) or ""
-    rec["time_line"] = field(scr, r"(IKJ56650I[^\n]*)")
+    # this system answers "TIME-hh:mm:ss AM. CPU-..." with no message id
+    scr = s.wait(r"TIME-\d\d:\d\d:\d\d[^\n]*\n[\s\S]*READY", f"{cp}-time", 60, fail=False) or ""
+    rec["time_line"] = field(scr, r"(TIME-\d\d:\d\d:\d\d[^\n]*)")
     rec["ready"] = re.search(READY, scr, re.M) is not None
     return rec["time_line"] is not None and rec["ready"]
 
@@ -200,7 +223,8 @@ def full_probe(s, dsn, cp, rec):
     first = wait_text(s, r"FSPROBE FULL[\s\S]*G\w: ", f"{cp}-full-grid", 60)
     if first is None:
         rec["full_error"] = "no full screen"
-        s.wait(READY, f"{cp}-full-ready", 60, fail=False)
+        s.t.do("PF(3)")                            # never leave the probe waiting
+        s.wait(READY, f"{cp}-full-ready", 90, fail=False)
         return False
     rec["grid_full"] = grid(first, "G")
     rec["lits_full"] = lits(first, "L: ")
@@ -220,6 +244,17 @@ def full_probe(s, dsn, cp, rec):
     s.t.do(s3270_string("abc"))
     s.t.do("Enter()")
     wait_text(s, rf"IN{k} RC=", f"{cp}-full-abc", 30)
+    delivered = {}
+    for action, label, _aid in SCREEN_KEYS:
+        s.t.do(action)
+        scr = wait_text(s, rf"IN{k + 1} RC=", f"{cp}-full-{label}", 30)
+        delivered[label] = scr is not None
+        shown[label] = scr is not None and "===>" in scr
+        if scr is None:
+            s.t.do("Reset()")                      # unlock the keyboard; the key is lost
+        else:
+            k += 1
+    rec["screen_keys_delivered"] = delivered
     s.t.do("PF(3)")
     after = s.wait(r"FSP FULL DONE[\s\S]*READY", f"{cp}-full-done", 90, fail=False) or ""
     rec["shown_after_key"] = shown
@@ -274,7 +309,9 @@ def measured():
     ok4 = True
     for r in rs:
         aids = [x["aid"] for x in r.get("records", [])]
-        want = ["7D"] + [a for _, _, a in KEYS] + ["7D", "F3"]
+        dl = r.get("screen_keys_delivered", {})
+        want = (["7D"] + [a for _, _, a in KEYS] + ["7D"]
+                + [a for _, lb, a in SCREEN_KEYS if dl.get(lb)] + ["F3"])
         DATA.setdefault("aids", {})[str(rs.index(r))] = aids
         ok4 = ok4 and aids == want
     CHECKS["h_s4"] = ok4
@@ -317,7 +354,9 @@ def main():
     a.add_argument("--evidence", type=Path, required=True)
     a.add_argument("--xmit", type=Path, required=True)
     a.add_argument("--volume", default="PUB000", help="RECEIVE VOLUME()")
+    a.add_argument("--pages", default=",".join(CODE_PAGES), help="s3270 code pages, comma-separated")
     args = a.parse_args()
+    set_pages([p for p in args.pages.split(",") if p])
     au, ap = os.environ["GUEST_ADMIN_USER"], os.environ["GUEST_ADMIN_PASS"]
     secrets = [x for x in (ap, os.environ.get("GUEST_PASS", "")) if x]
     ev = args.evidence
@@ -372,7 +411,7 @@ def main():
         CHECKS["shutdown_clean"] = not (h.quit_fallback or rc != 0 or h.exited_early or missing)
         failed = [k for k in REQUIRED if CHECKS.get(k) is not True]
         ok = not failed
-        result.update(checks=CHECKS, data=DATA, gcp=GCP, failed=failed, ok=ok,
+        result.update(checks=CHECKS, data=DATA, gcp=GCP, failed=failed, ok=ok, screen_holds=HOLDS,
                       measured={k: CHECKS.get(k) for k in MEASURED},
                       required_count=len(REQUIRED), passed_count=len(REQUIRED) - len(failed), hercules_rc=rc,
                       shutdown_missing=missing, total_seconds=round(time.time() - t0))
