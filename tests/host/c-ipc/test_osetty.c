@@ -447,6 +447,32 @@ static void t_hangup_writer(int which)
     CHECK(g_st.posts == 0, "no POST after the reap");
 }
 
+static void intr_writer(void *arg)
+{
+    (void)arg;
+    ott_intr(&g_a[1], &OPS);
+}
+
+/* run 20261214T133100Z-7747: an interrupt while the writer blocked with part
+** of its buffer copied is one short write, not a short write and then an
+** EINTR on the next write. */
+static void t_interrupt_partial_write(void)
+{
+    unsigned char b[64];
+    long r;
+
+    setup(5);
+    g_st.peer = intr_writer;
+    r = ott_write(&g_a[1], g_big, 5000, &OPS);
+    CHECK(r == 4096, "interrupted after 4096 bytes: the partial count (%ld)", r);
+    CHECK(g_st.waits == 1 && g_st.hangs == 0, "woken once by the interrupt");
+    CHECK(g_a[1].intr == 0, "the interrupt was delivered with the partial count");
+    g_st.peer = 0;
+    while (ott_drain(&g_ring[1], b, sizeof b, &OPS) > 0)
+        ;
+    CHECK(ott_write(&g_a[1], "x", 1, &OPS) == 1, "the next write is not interrupted again");
+}
+
 static void t_hangup_empty_write(void)
 {
     setup(5);
@@ -570,6 +596,7 @@ int main(void)
     t_reader_rules();
     t_hangup_writer(1);
     t_hangup_writer(2);
+    t_interrupt_partial_write();
     t_hangup_empty_write();
     t_hangup_clear_window();
     t_hangup_reader();

@@ -158,7 +158,7 @@ def wait_fs(s, pattern, label, timeout=60, more=True, refresh=True):
             s.t.do("Enter()")
             continue
         st = status(scr)
-        if more and "MORE" in st:
+        if more and ("MORE" in st or st == "INTERRUPT SENT"):   # INTERRUPT SENT hides MORE...
             s.t.do("PF(8)")
             continue
         if refresh and st == "INPUT" and not at_prompt(scr) and time.time() - last > 3:
@@ -180,6 +180,7 @@ def wait_status(s, want, label, timeout=30):
 
 
 def typed(s, text, key="Enter()"):
+    erase_field(s)                       # a NOT ACCEPTED line stays in the field (§3)
     s.t.do(s3270_string(text))
     s.t.do(key)
 
@@ -288,10 +289,13 @@ def session_a(s, dsn):
     time.sleep(1)
     w2 = s.snap("a-s9-pa1")
     d["s9_status_after_pa1"] = status(w2)
-    scr = wait_fs(s, r"TTYT FLOOD OK=\d+ ERR=\d+ E=\w+", "a-s9-done", 300) or ""
-    m = re.search(r"TTYT FLOOD OK=(\d+) ERR=(\d+) E=(\w+)", scr)
+    scr = wait_fs(s, r"TTYT FLOOD OK=\d+ ERR=\d+ E=\w+ SHORT=\d+", "a-s9-done", 300) or ""
+    m = re.search(r"TTYT FLOOD OK=(\d+) ERR=(\d+) E=(\w+) SHORT=(\d+)", scr)
     d["s9"] = m.groups() if m else None
-    CHECKS["s9_intr"] = d["s9_more"] and bool(m) and m.groups() == ("999", "1", "EINTR")
+    # one interrupt, one write affected: EINTR before any byte, or a partial
+    # count (POSIX write() interrupted after some bytes)
+    CHECKS["s9_intr"] = d["s9_more"] and bool(m) and m.groups() in (("999", "1", "EINTR", "0"),
+                                                                     ("999", "1", "0", "1"))
     CHECKS["h_s3"] = CHECKS["s9_intr"] and d["s9_status_after_pa1"].startswith("INTERRUPT")
 
     # F1: a second interrupt offers the end
@@ -390,6 +394,7 @@ def session_a(s, dsn):
     scr2 = cmd(s, "wait", r"\[\d+\] exit status \d+", "a-bg-wait", 60) or ""
     CHECKS["bg"] = bool(m) and f"[{m.group(1)}] exit status 0" in scr2 and "FLOOD 3" in scr2 \
         and "TTYT FLOOD OK=3 ERR=0" in scr2
+    d["bg_wlog"] = wlog(s, "a-bg-wlog", bool(scr2))
 
     # pipeline
     prompt(s, "a-p10")
@@ -425,6 +430,53 @@ def session_a(s, dsn):
     prompt(s, "a-p12")
     r = leave_fs(s, "a-exit")
     CHECKS["s10_exit"] = r is not None and tso_time(s, "a-time")
+
+
+def wlog(s, tag, ok):
+    """The shell's silent fs_wait step log (_wlog), after a key if it stalled."""
+    if not ok:
+        s.snap(f"{tag}-stalled")
+        s.t.do("PF(10)")
+        time.sleep(3)
+        s.snap(f"{tag}-pf10")
+        if not at_prompt(s.snap(f"{tag}-pf10b")):
+            s.t.do("Enter()")
+            time.sleep(3)
+    prompt(s, f"{tag}-p")
+    scr = cmd(s, "_wlog", r"OMVST WL END", tag, 30) or ""
+    return re.findall(r"OMVST WL (?!END)([^\n]*?)\s*$", scr, re.M)
+
+
+def session_g(s, dsn):
+    """H-S13: which consecutive full-screen writes reach the terminal."""
+    d = DATA.setdefault("g", {})
+    start_fs(s, dsn, "g-start")
+    prompt(s, "g-prompt")
+    for n, g in ((3, 0), (3, 300), (3, 1000)):
+        typed(s, f"_drawtest {n} {g}")
+        time.sleep(6)
+        first = s.snap(f"g-draw-{g}")
+        shown = re.findall(r"OMVST DRAW (\d) OF", first)
+        rcs = re.findall(r"OMVST DRAWTEST N=\d G=\d+ RCS([ \d/]*)", first)
+        s.t.do("PF(10)")
+        after = wait_fs(s, r"OMVST DRAWTEST", f"g-draw-{g}-pf10", 20, more=False, refresh=False) or ""
+        d[f"gap{g}"] = {"shown_before_key": shown, "report_before_key": bool(rcs),
+                        "prompt_before_key": at_prompt(first),
+                        "rcs": re.findall(r"OMVST DRAWTEST N=\d G=\d+ RCS([ \d/]*)", after)}
+        prompt(s, f"g-p-{g}")
+    typed(s, "wait")
+    time.sleep(6)
+    w = s.snap("g-wait-none")
+    d["wait_none_prompt_before_key"] = at_prompt(w)
+    d["wait_none_status"] = status(w)
+    # `wait` right after a background child's last line: session a stayed
+    # RUNNING for 60 s (run 20261214T133100Z-7747); the silent step log
+    # (_wlog) shows where, without changing the timing as _wtrace did
+    prompt(s, "g-p-bg")
+    cmd(s, "ttyt flood n=3 &", r"TTYT FLOOD OK", "g-bg", 30)
+    w = cmd(s, "wait", r"\[\d+\] exit status \d+", "g-bgwait", 20)
+    d["bgwait"] = {"reaped_before_key": w is not None, "wlog": wlog(s, "g-bgwait-wlog", w is not None)}
+    leave_fs(s, "g-exit")
 
 
 def session_b(s, dsn):
@@ -497,7 +549,7 @@ def session_f(s, dsn):
     CHECKS["h_s10"] = tso_time(s, "f-time")
 
 
-SESSIONS = (("a", session_a), ("b", session_b), ("c", session_c), ("d", session_d), ("e", session_e),
+SESSIONS = (("g", session_g), ("a", session_a), ("b", session_b), ("c", session_c), ("d", session_d), ("e", session_e),
             ("f", session_f))
 
 
@@ -507,7 +559,7 @@ def main():
     a.add_argument("--evidence", type=Path, required=True)
     a.add_argument("--xmit", type=Path, required=True)
     a.add_argument("--volume", default="PUB000", help="RECEIVE VOLUME()")
-    a.add_argument("--sessions", default="abcdef", help="which sessions to run, in order")
+    a.add_argument("--sessions", default="abcdef", help="which sessions to run (g: the H-S13 draw test)")
     args = a.parse_args()
     au, ap = os.environ["GUEST_ADMIN_USER"], os.environ["GUEST_ADMIN_PASS"]
     secrets = [x for x in (ap, os.environ.get("GUEST_PASS", "")) if x]

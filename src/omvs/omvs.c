@@ -199,6 +199,9 @@ static void fs_leave(void);
 static int  fs_active(void);
 static int  fs_ended(void);
 static int  job_wait(const int *pids, int n, int pid, int *st, PR_EXIT *e);
+#ifdef OMVS_TEST_HOOKS
+static void fs_tr(const char *what, int v);
+#endif
 static void fg_begin(void);
 static void fg_end(void);
 static void fs_tick(void);
@@ -575,10 +578,16 @@ static void run_wait(char *args)
             g_status = 130;
             return;
         }
+#ifdef OMVS_TEST_HOOKS
+        fs_tr("WAITGOT", got);
+#endif
         if (got <= 0)
             break;
         any = 1;
         report_end(got, &e);
+#ifdef OMVS_TEST_HOOKS
+        fs_tr("REPORTED", got);
+#endif
         if (pid != -1)
             break;
     }
@@ -906,6 +915,7 @@ typedef struct {
     int           wn;
     int           ended;                /* processes a confirmed end ended */
     unsigned      polls, inwaits, draws;/* _fsstat                         */
+    int           trace;                /* test build: _wtrace (fs_wait steps) */
     int           lrc[3];               /* last leave: L2, L3, L4 RCs      */
 } FSH;
 
@@ -1507,6 +1517,33 @@ static int fs_key(unsigned n, int prompt, char *line, int *len)
     return fs_kres(osc_key(&g_fs.scr, osc_aidfn(&g_fs.scr, aid)), prompt, line, len);
 }
 
+/* Test build (H-S13 hunt): every step of fs_wait goes into a silent log
+** with its time (_wlog shows it; it changes no timing); _wtrace also shows
+** each step at once (one draw per step: it changes the timing). */
+#ifdef OMVS_TEST_HOOKS
+#define FS_WLOG 48
+static struct { const char *w; int v; unsigned t; } g_wlog[FS_WLOG];
+static unsigned g_wlogn;
+
+static void fs_tr(const char *what, int v)
+{
+    char l[60];
+    unsigned i = g_wlogn++ % FS_WLOG;
+
+    g_wlog[i].w = what;
+    g_wlog[i].v = v;
+    g_wlog[i].t = tod_us();
+    if (!g_fs.trace || !g_fs.on)
+        return;
+    sprintf(l, "OMVST W %s %d", what, v);
+    fs_put(l);
+    fs_draw();
+}
+#define FS_TR(w, v) fs_tr(w, v)
+#else
+#define FS_TR(w, v) ((void)0)
+#endif
+
 /* ---- the prompt (INPUT) and the wait for a job (RUNNING/INPUT, §3) */
 
 /* The next command line; FSG_QUIT; or FSG_OFF if the screen was left. */
@@ -1530,7 +1567,9 @@ static int fs_getline(char *line, int *len)
         }
         if (fs_draw() != 0)
             return FSG_OFF;
+        FS_TR("PROMPT", g_fs.draws);
         rc = g_fs.op.tgetas(g_fs.in, sizeof g_fs.in, 1, &n);
+        FS_TR("PTGET", rc);
         if (rc == OSC_TG_ATTN)          /* not expected under KEYS=ALL */
             continue;
         if (rc != OSC_TG_DATA) {
@@ -1547,45 +1586,75 @@ static int fs_getline(char *line, int *len)
     }
 }
 
+
 /* As ose_wset (pids) or ose_waitpid (pid), blocking, with the screen kept
 ** alive. Never WAITs on an ECB: TGET NOWAIT, ose_wset/ose_waitpid
 ** PR_WNOHANG and usleep (R210-4). */
 static int fs_wait(const int *pids, int n, int pid, int *st, PR_EXIT *e)
 {
     unsigned now, len = 0;
-    int got, rc, k, input;
+    int got, rc, k, input, first = 1;
 
     g_fs.wp = pids;
     g_fs.wn = pids ? n : 0;
     g_fs.act_t = tod_us();
     fs_setstate(OSC_S_RUNNING);
-    if (g_fs.on)
-        fs_draw();                      /* the echo and RUNNING at once    */
+    FS_TR("START", pid);
     for (;;) {
         if (!g_fs.on)                   /* left meanwhile: line mode       */
             return pids ? ose_wset(pids, n, st, 0, e) : ose_waitpid(pid, st, 0, e);
+        FS_TR("REAP", pid);
         got = pids ? ose_wset(pids, n, st, PR_WNOHANG, e) : ose_waitpid(pid, st, PR_WNOHANG, e);
+        FS_TR("GOT", got);
         if (got != 0)
             return got;
+        if (first) {
+            /* the echo and RUNNING, once something is left to wait for: a
+            ** child already ended costs no draw. Several full-screen writes
+            ** within a few ms, then TGET WAIT, lost the later ones at least
+            ** once (run 20261214T133100Z-7747, `wait`: 3 draws in 3 ms; the
+            ** shell was at its prompt). B-16. */
+            int drc;
+
+            first = 0;
+            drc = fs_draw();
+            FS_TR("STARTDRAW", drc);
+            (void)drc;
+        }
         fs_drain();
+        FS_TR("DRAINED", 0);
         now = tod_us();
         input = now - g_fs.act_t >= FS_T_QUIET
                 || (now - g_fs.act_t >= FS_T_READER && ott_rwaiting(&g_sess, osp_mvsops()));
         if (input) {
-            fs_setstate(OSC_S_INPUT);
-            if (fs_draw() != 0)
+            /* INPUT is shown, but TGET stays NOWAIT: a TGET WAIT here is not
+            ** ended by a child's exit, so `wait` on a silent background job
+            ** stalled until a key (H-S13, runs 20261214T122955Z-2297 and
+            ** 20261214T125917Z-7282). */
+            if (g_fs.scr.state == OSC_S_RUNNING) {
+                fs_setstate(OSC_S_INPUT);
+                if (fs_draw() != 0)
+                    continue;
+            } else if (g_fs.dirty && now - g_fs.draw_t >= FS_T_DRAW && fs_draw() != 0) {
                 continue;
+            }
             g_fs.inwaits++;
-            rc = g_fs.op.tgetas(g_fs.in, sizeof g_fs.in, 1, &len);
-            if (rc == OSC_TG_NONE)      /* not expected for WAIT: poll on */
+            rc = g_fs.op.tgetas(g_fs.in, sizeof g_fs.in, 0, &len);
+            FS_TR("INOWAIT", rc);
+            if (rc == OSC_TG_NONE) {
+                usleep(FS_T_POLL);
+                FS_TR("SLEPT", 1);
                 continue;
+            }
         } else {
             if (g_fs.dirty && now - g_fs.draw_t >= FS_T_DRAW && fs_draw() != 0)
                 continue;
             g_fs.polls++;
             rc = g_fs.op.tgetas(g_fs.in, sizeof g_fs.in, 0, &len);
+            FS_TR("NOWAIT", rc);
             if (rc == OSC_TG_NONE) {
                 usleep(FS_T_POLL);
+                FS_TR("SLEPT", 0);
                 continue;
             }
         }
@@ -1646,7 +1715,10 @@ static int job_wait(const int *pids, int n, int pid, int *st, PR_EXIT *e)
 **              2 STTMPMD, 3 STLINENO, 4 TPUT, 5 TGET) fails with RC 99
 **   _fsstat    OMVST FS ON= R= C= L= GEN= P= W= D= LRC=l2/l3/l4
 **   _tput text a line-mode TPUT under the screen, as a child's own TPUT
-**              (H-S11) */
+**              (H-S11)
+**   _drawtest N G  N full-screen writes G ms apart, each after a line
+**              "OMVST DRAW k OF N"; then "OMVST DRAWTEST ... RCS rc/ms ..."
+**              (which consecutive writes reach the terminal, H-S13) */
 static int fs_hook(const char *arg)
 {
     char m[120];
@@ -1661,6 +1733,59 @@ static int fs_hook(const char *arg)
         sprintf(m, "OMVST FS ON=%d R=%u C=%u L=%u GEN=%u P=%u W=%u D=%u LRC=%d/%d/%d", g_fs.on,
                 g_fs.scr.rows, g_fs.scr.cols, g_fs.scr.sb.lines, g_fs.gen, g_fs.polls, g_fs.inwaits,
                 g_fs.draws, g_fs.lrc[0], g_fs.lrc[1], g_fs.lrc[2]);
+        say(m);
+        return 1;
+    }
+    if (strcmp(arg, "_wlog") == 0) {
+        /* the last steps, oldest first, packed: name value +ms (since the
+        ** previous step) */
+        unsigned i, k, n = g_wlogn < FS_WLOG ? g_wlogn : FS_WLOG, prev = 0;
+        char e[40];
+
+        strcpy(m, "OMVST WL");
+        for (k = 0; k < n; k++) {
+            i = (g_wlogn - n + k) % FS_WLOG;
+            sprintf(e, " %s %d +%u", g_wlog[i].w, g_wlog[i].v,
+                    k ? (g_wlog[i].t - prev) / 1000 : 0);
+            prev = g_wlog[i].t;
+            if (strlen(m) + strlen(e) > 78) {
+                say(m);
+                strcpy(m, "OMVST WL");
+            }
+            strcat(m, e);
+        }
+        say(m);
+        say("OMVST WL END");
+        g_wlogn = 0;
+        return 1;
+    }
+    if (strcmp(arg, "_wtrace") == 0) {
+        g_fs.trace = !g_fs.trace;
+        sprintf(m, "OMVST WTRACE %d", g_fs.trace);
+        say(m);
+        return 1;
+    }
+    if (strncmp(arg, "_drawtest ", 10) == 0 && g_fs.on) {
+        /* N draws G ms apart, each after a line naming it; the TPUT RCs */
+        int n = 0, g = 0, k, at;
+        unsigned t0;
+
+        sscanf(arg + 10, "%d %d", &n, &g);
+        if (n < 1 || n > 9)
+            n = 3;
+        at = sprintf(m, "OMVST DRAWTEST N=%d G=%d RCS", n, g);
+        for (k = 1; k <= n && g_fs.on; k++) {
+            char l[40];
+            unsigned len;
+
+            sprintf(l, "OMVST DRAW %d OF %d", k, n);
+            fs_put(l);
+            t0 = tod_us();
+            len = osc_build(&g_fs.scr, g_fs.obuf, g_fs.obufn);
+            at += sprintf(m + at, " %d/%u", g_fs.op.tputfs(g_fs.obuf, len), (tod_us() - t0) / 1000);
+            if (g > 0)
+                usleep((unsigned)g * 1000U);
+        }
         say(m);
         return 1;
     }

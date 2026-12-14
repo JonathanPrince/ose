@@ -15,9 +15,10 @@
 **   STLINENO   SVC 94, R0 X'13000000', R1 = line.
 **   TPUT FULLSCR  SVC 93, R0 = X'80' | buffer, R1 = {halfword ASID 0,
 **              halfword length, X'07' (CONTROL+ASIS, TPUT.macro:95-104,
-**              + BREAKIN X'04', TPUT.macro .BRE; OSE-210 H-S13: with the
-**              default NOBREAK a second write before the next inbound record
-**              was not shown, run 20261214T122955Z-2297)
+**              + BREAKIN X'04', TPUT.macro .BRE; OSE-210 H-S13: added
+**              for a stall later traced to a TGET WAIT in the shell, not to
+**              NOBREAK; every measured full-screen run since used X'07',
+**              NOBREAK was not measured again; design §17 B-16)
 **              | buffer, user id 0, X'81000000'}.
 **   TGET ASIS  SVC 93, R0 = size, R1 = X'81' | buffer (WAIT) or X'91' |
 **              buffer (NOWAIT); length in R1. NOWAIT: the first byte is

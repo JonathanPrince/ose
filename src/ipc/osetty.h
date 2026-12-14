@@ -112,7 +112,9 @@ int  ott_read(OSE_TTYA *a, unsigned char *b, unsigned *len, unsigned *flags,
               const OSP_OPS *o);
 /* write: the abort check before any byte, then osp_wrabt into a's ring
 ** with the abort test (no flag cleared there; an EINTR returned clears
-** it). n, a partial count, or minus EINTR, EIO, EPIPE, EBADF. */
+** it, and so does a partial count while it is set: one interrupt, one
+** short or failed write). n, a partial count, or minus EINTR, EIO, EPIPE,
+** EBADF. */
 long ott_write(OSE_TTYA *a, const void *buf, unsigned long n, const OSP_OPS *o);
 
 #endif

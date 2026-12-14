@@ -33,6 +33,8 @@
 **   ttyt fail         T-F1: the TPUT seam (otfd_failput) at each flush site;
 **                     TTYT F1..F4 lines (below); F4's line is never shown
 **   ttyt flood n=N    T-A2 (H-T3): N lines on fd 1; TTYT FLOOD OK=k ERR=e E=..
+**                     SHORT=s (E= the errno of the last failed write, s the
+**                     writes that returned a partial count; OSE-210)
 **   ttyt probe        T-N1, T-I1: printf
 **                       TTYT PROBE R0=r E0=.. W1=w E1=.. TTY0=t ET0=.. TTY1=t
 **                       M0=<st_mode octal or -1>
@@ -264,18 +266,23 @@ static int do_fail(void)
 static int do_flood(int n)
 {
     char line[40];
-    int i, ok = 0, err = 0, e = 0;
+    int i, ok = 0, err = 0, e = 0, shrt = 0;
 
     for (i = 1; i <= n; i++) {
         int len = sprintf(line, "FLOOD %d\n", i);
-        if (write(1, line, (size_t)len) == len)
+        int r = (int)write(1, line, (size_t)len);
+
+        if (r == len) {
             ok++;
-        else {
+        } else {
             err++;
-            e = errno;
+            if (r < 0)
+                e = errno;
+            else                        /* interrupted after some bytes */
+                shrt++;
         }
     }
-    sprintf(g_msg, "TTYT FLOOD OK=%d ERR=%d E=%s", ok, err, ename(e));
+    sprintf(g_msg, "TTYT FLOOD OK=%d ERR=%d E=%s SHORT=%d", ok, err, ename(e), shrt);
     say_line(g_msg);
     return 0;
 }

@@ -263,7 +263,11 @@ long ott_write(OSE_TTYA *a, const void *buf, unsigned long n, const OSP_OPS *o)
     ctx.a = a;
     ctx.o = o;
     r = osp_wrabt(a->ring, buf, n, o, peek, &ctx);
-    if (r == -EINTR)
-        (void)CAS(o, &a->intr, &e, 0);  /* reported now: cleared */
+    /* reported now: cleared. Also a partial count with the flag set: POSIX
+    ** write() interrupted after some bytes returns that count and the
+    ** interrupt is delivered; left set, the next write took a second EINTR
+    ** (OSE-210 run 20261214T133100Z-7747, ttyt flood ERR=2). */
+    if (r == -EINTR || (r >= 0 && (unsigned long)r < n && osp_load(&a->intr, o)))
+        (void)CAS(o, &a->intr, &e, 0);
     return r;
 }
