@@ -81,6 +81,14 @@ long     osp_read(OSE_PIPE *p, void *buf, unsigned long n, const OSP_OPS *o);
 /* write: n, or the bytes written before the reader closed, or -EPIPE when
 ** none were; blocks while the ring is full and the reader is open. */
 long     osp_write(OSE_PIPE *p, const void *buf, unsigned long n, const OSP_OPS *o);
+/* OSE-210 (design 2026-12-12 §7 "libose"): osp_write with an optional
+** abort test. abort(actx) returns 0 or an errno value; it is called after
+** the writer has cleared wecb and before it would WAIT (with the room
+** check), and after every wake, never before the first byte (the caller
+** checks that). If it fires: the bytes written so far, or minus its value
+** when none were. abort 0 is exactly osp_write. */
+long     osp_wrabt(OSE_PIPE *p, const void *buf, unsigned long n, const OSP_OPS *o,
+                    int (*abort)(void *actx), void *actx);
 /* Set flag (OSP_WCLOSED, OSP_RCLOSED or OSP_FORCED) with a CS loop: 1 if this
 ** call set it, 0 if it was already set. Wakes nobody. */
 int      osp_setf(OSE_PIPE *p, unsigned flag, const OSP_OPS *o);
@@ -104,14 +112,23 @@ int      osp_done(OSE_PIPE *p, int end, const OSP_OPS *o);
 ** design.md §5, D2 (a)): the kind OSE_FDK_NULL (fd 0 of a background
 ** child: reads end of file) exists only under the eye OSEFDM02, which the
 ** shell writes only when an entry is NULL; every other map stays OSEFDM01,
-** byte for byte as in OSE-204. The entry layout is the same under both. */
+** byte for byte as in OSE-204. The entry layout is the same under both.
+** OSE-210 (design 2026-12-12 §7 "Descriptor map"): the kind OSE_FDK_TTY
+** (a descriptor of the full-screen shell's terminal channel; the entry's
+** pointer is the child's attachment, src/ipc/osetty.h, eye OSETTYA1)
+** exists only under the eye OSEFDM03, which also allows NULL. The shell
+** writes OSEFDM03 only in full-screen mode; line-mode maps are unchanged. */
 #define OSE_FDM_EYE    "OSEFDM01"
 #define OSE_FDM_EYE2   "OSEFDM02"
+#define OSE_FDM_EYE3   "OSEFDM03"
+#define OSE_TTYA_EYE   "OSETTYA1"
 #define OSE_FDM_COUNT  3
-enum { OSE_FDK_TERM = 0, OSE_FDK_PIPER = 1, OSE_FDK_PIPEW = 2, OSE_FDK_NULL = 3 };
+enum { OSE_FDK_TERM = 0, OSE_FDK_PIPER = 1, OSE_FDK_PIPEW = 2, OSE_FDK_NULL = 3,
+       OSE_FDK_TTY = 4 };
 typedef struct {
     unsigned  kind;                     /* OSE_FDK_*                            */
-    OSE_PIPE *pipe;                     /* 0 for OSE_FDK_TERM and OSE_FDK_NULL  */
+    OSE_PIPE *pipe;                     /* 0 for OSE_FDK_TERM and OSE_FDK_NULL;
+                                           the attachment for OSE_FDK_TTY      */
 } OSE_FDMENT;
 typedef struct {
     char       eye[8];                  /* "OSEFDM01", or "OSEFDM02" with NULL  */
@@ -119,13 +136,21 @@ typedef struct {
     OSE_FDMENT ent[OSE_FDM_COUNT];
 } OSE_FDMAP;
 void osp_mapinit(OSE_FDMAP *m);                 /* every fd TERM, OSEFDM01    */
-/* fd 0 reads end of file: kind OSE_FDK_NULL, pipe 0, eye OSEFDM02. */
+/* fd 0 reads end of file: kind OSE_FDK_NULL, pipe 0, eye OSEFDM02
+** (OSEFDM03 kept if already set). */
 void osp_mapnull(OSE_FDMAP *m);
+/* OSE-210: fd is a channel descriptor: kind OSE_FDK_TTY, the attachment
+** att, eye OSEFDM03. */
+void osp_maptty(OSE_FDMAP *m, int fd, void *att);
+/* The attachment of a TTY entry of a valid map (as osp_mapget), or 0. */
+void *osp_mapatt(const void *map, int fd);
 /* The kind of fd (0-2) in map: OSE_FDK_*, and *pipe for a pipe end; -1 if
 ** map is 0, its eye or count is wrong, fd is out of range, the kind is
 ** unknown (OSE_FDK_NULL under OSEFDM01 included), a NULL entry has a
 ** nonzero pipe, or the pipe object fails osp_check. A NULL entry is never
-** given to osp_check. */
+** given to osp_check. OSE-210: OSE_FDK_TTY only under OSEFDM03 and only
+** with an attachment whose eye is OSETTYA1 (*pipe stays 0; osp_mapatt
+** gives the attachment). */
 int  osp_mapget(const void *map, int fd, OSE_PIPE **pipe);
 /* The cleanup's filter (prspawn.c do_pclose, R208-3): 1 and *pipe, *end
 ** (OSP_READ or OSP_WRITE) if entry fd of a map the shell built is a pipe

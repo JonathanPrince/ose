@@ -177,15 +177,30 @@ long osp_read(OSE_PIPE *p, void *buf, unsigned long n, const OSP_OPS *o)
 
 long osp_write(OSE_PIPE *p, const void *buf, unsigned long n, const OSP_OPS *o)
 {
+    return osp_wrabt(p, buf, n, o, 0, 0);
+}
+
+/* OSE-210: the abort test runs only where the writer would WAIT (after
+** clear_ecb, with the room check) and after a wake; with abort 0 the code
+** path is osp_write's of OSE-204. */
+long osp_wrabt(OSE_PIPE *p, const void *buf, unsigned long n, const OSP_OPS *o,
+                int (*abort)(void *actx), void *actx)
+{
     const unsigned char *in = (const unsigned char *)buf;
     unsigned long done = 0;
     unsigned r, w, room, k, at, first;
+    int woke = 0, e;
 
     if (!osp_check(p))
         return -EBADF;
     while (done < n) {
         if (osp_load(&p->flags, o) & OSP_RCLOSED)
             return done ? (long)done : -EPIPE;
+        if (abort && woke) {
+            woke = 0;
+            if ((e = abort(actx)) != 0)
+                return done ? (long)done : -e;
+        }
         w = p->wpos;                    /* this side's own counter */
         r = osp_load(&p->rpos, o);
         room = OSE_PIPE_SIZE - (w - r);
@@ -205,8 +220,11 @@ long osp_write(OSE_PIPE *p, const void *buf, unsigned long n, const OSP_OPS *o)
         clear_ecb(&p->wecb, o);
         if (osp_load(&p->rpos, o) != r || (osp_load(&p->flags, o) & OSP_RCLOSED))
             continue;                   /* room made or reader closed before the clear */
+        if (abort && (e = abort(actx)) != 0)
+            return done ? (long)done : -e;   /* set before the clear: no WAIT */
         p->wwaits++;
         o->wait(&p->wecb, o->ctx);
+        woke = 1;
     }
     return (long)done;
 }
@@ -222,16 +240,31 @@ void osp_mapinit(OSE_FDMAP *m)
 
 void osp_mapnull(OSE_FDMAP *m)
 {
-    memcpy(m->eye, OSE_FDM_EYE2, 8);
+    if (memcmp(m->eye, OSE_FDM_EYE3, 8) != 0)
+        memcpy(m->eye, OSE_FDM_EYE2, 8);
     m->ent[0].kind = OSE_FDK_NULL;
     m->ent[0].pipe = 0;
+}
+
+void osp_maptty(OSE_FDMAP *m, int fd, void *att)
+{
+    memcpy(m->eye, OSE_FDM_EYE3, 8);
+    m->ent[fd].kind = OSE_FDK_TTY;
+    m->ent[fd].pipe = (OSE_PIPE *)att;
+}
+
+void *osp_mapatt(const void *map, int fd)
+{
+    if (osp_mapget(map, fd, 0) != OSE_FDK_TTY)
+        return 0;
+    return ((const OSE_FDMAP *)map)->ent[fd].pipe;
 }
 
 int osp_mapget(const void *map, int fd, OSE_PIPE **pipe)
 {
     const OSE_FDMAP *m = (const OSE_FDMAP *)map;
     unsigned kind;
-    int v2;
+    int v2, v3 = 0;
 
     if (pipe)
         *pipe = 0;
@@ -241,6 +274,8 @@ int osp_mapget(const void *map, int fd, OSE_PIPE **pipe)
         v2 = 0;
     else if (memcmp(m->eye, OSE_FDM_EYE2, 8) == 0)
         v2 = 1;
+    else if (memcmp(m->eye, OSE_FDM_EYE3, 8) == 0)
+        v2 = v3 = 1;                    /* OSE-210: NULL and TTY */
     else
         return -1;
     if (fd < 0 || fd >= OSE_FDM_COUNT)
@@ -248,8 +283,11 @@ int osp_mapget(const void *map, int fd, OSE_PIPE **pipe)
     kind = m->ent[fd].kind;
     if (kind == OSE_FDK_TERM)
         return OSE_FDK_TERM;
-    if (kind == OSE_FDK_NULL)           /* OSEFDM02 only, never osp_check */
+    if (kind == OSE_FDK_NULL)           /* OSEFDM02/03 only, never osp_check */
         return v2 && m->ent[fd].pipe == 0 ? OSE_FDK_NULL : -1;
+    if (kind == OSE_FDK_TTY)            /* OSEFDM03 only, an attachment */
+        return v3 && m->ent[fd].pipe
+               && memcmp((const char *)m->ent[fd].pipe, OSE_TTYA_EYE, 8) == 0 ? OSE_FDK_TTY : -1;
     if (kind != OSE_FDK_PIPER && kind != OSE_FDK_PIPEW)
         return -1;
     if (!osp_check(m->ent[fd].pipe))

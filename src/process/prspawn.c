@@ -31,6 +31,16 @@
 ** ose_end_all sets FORCED on every pipe before its first DETACH, and marks
 ** a DETACHed child's ends closed without waking anyone (H-P1).
 **
+** TTY (OSE-210, docs/research/2026-12-12-omvs-full-screen-design.md §7):
+** while the shell owns the full screen (ose_tset with a session), every
+** terminal descriptor of a new child is a TTY entry (eye OSEFDM03) naming
+** the child's attachment; a child with a TTY fd 1 or 2 gets its own output
+** ring (an OSE-204 pipe object it alone writes and the shell alone reads).
+** pr_thread's second try() closes the ring's write end; end_one sets
+** FORCED on the ring (and rforced for the input reader) before DETACH;
+** the reap drains what is left into the shell's sink, then frees ring and
+** attachment, so no POST reaches freed storage (design §7 cleanup).
+**
 ** Children run unauthorized and have no file access (design §5). The shell
 ** (omvs.c) opens no SVC 244 window while ose_children() > 0 (design §2).
 */
@@ -44,6 +54,7 @@
 #include "../omvs/omvs.h"
 #include "../cmds/oseenv.h"
 #include "../ipc/osepipe.h"
+#include "../ipc/osetty.h"
 #include "process.h"
 
 #define A24(x) ((unsigned)(x) & 0x00FFFFFFU)
@@ -70,6 +81,8 @@ typedef struct {
     int          pclose;                /* 1 closed, 0 ABENDed, -1 not reached */
     unsigned     pclose_code;           /* try()'s code when pclose is 0   */
     int          phook;                 /* test build: U3908 seam, or 0    */
+    OSE_TTYA    *att;                   /* OSE-210: TTY fds, or 0          */
+    OSE_PIPE    *ring;                  /* OSE-210: its output ring, or 0  */
     OSE_FDMAP    fdmap;                 /* word 3 (OSE-204, design §5)     */
     unsigned char env[OSE_ENVBLK_MAX];
 } PR_MVS;
@@ -89,6 +102,10 @@ static unsigned char g_scratch[OSE_ENVBLK_MAX];
 static SPT_TAB  g_pipes;                /* OSE-204: the shell's pipes      */
 static int      g_pcf;                  /* failed pipe cleanups (pclose 0) */
 static int      g_rpab;                 /* reap POSTs that ABENDed (caught) */
+static OSE_TTYS *g_sess;                /* OSE-210: full screen, or 0      */
+static unsigned g_gen;                  /* the generation of the next spawn */
+static void   (*g_sink)(int pid, const unsigned char *b, unsigned n, void *ctx);
+static void    *g_sinkctx;
 
 extern int cthread_driver(void) asm("CTHREAD");    /* V(CTHREAD) */
 
@@ -266,6 +283,10 @@ static int do_pclose(PR_MVS *m)
         (void)set;
         osp_finish(p, end, o);          /* a no-op when DONE */
     }
+    if (m->ring) {                      /* OSE-210: the output ring's write end */
+        osp_setf(m->ring, OSP_WCLOSED, o);
+        osp_finish(m->ring, OSP_WRITE, o);  /* the shell never waits: no POST */
+    }
     return 0;
 }
 
@@ -309,7 +330,7 @@ static int pr_thread(void *arg1, void *arg2)
 #endif
     m->req.try_rc = try(do_call, &m->req);
     m->req.done = 1;
-    if (m->pipes) {                     /* OSE-204: a second try() (design §4) */
+    if (m->pipes || m->ring) {          /* OSE-204: a second try() (design §4) */
         int code = try(do_pclose, m);
 
         m->pclose_code = (unsigned)code;
@@ -361,7 +382,7 @@ int ose_spawn(int *pid, const char *path, char *const argv[], char *const envp[]
     PR_MVS *m;
     PR_BINDOPS ops;
     OSE_PIPE *pp[2] = {0, 0};
-    int rc, envlen, i, why, err, k, end, null0 = 0;
+    int rc, envlen, i, why, err, k, end, null0 = 0, tty[3] = {0, 0, 0};
 
     init();
     *pid = 0;
@@ -388,6 +409,20 @@ int ose_spawn(int *pid, const char *path, char *const argv[], char *const envp[]
             if (end != (k == 0 ? OSP_READ : OSP_WRITE))
                 return refuse(ENOTSUP, "fd 0 must be a read end and fd 1 a write end");
         }
+    }
+    /* OSE-210: under the full screen the terminal descriptors are TTY */
+    if (g_sess) {
+        for (k = 0; k < 3; k++)
+            tty[k] = !fds || fds[k] == k;
+        if (tty[0] && g_gen == 0)
+            return refuse(ENOTSUP, "a terminal fd 0 only for a foreground job");
+        if (tty[0])
+            for (k = 0; k < PR_SLOTS; k++)
+                if (g_tab.slot[k].state != PR_FREE && g_tab.slot[k].mvs
+                    && ((PR_MVS *)g_tab.slot[k].mvs)->att
+                    && ((PR_MVS *)g_tab.slot[k].mvs)->att->gen == g_gen
+                    && (((PR_MVS *)g_tab.slot[k].mvs)->att->flags & OTTY_AREADER))
+                    return refuse(ENOTSUP, "a second terminal reader in one job");
     }
     rc = pr_argv_parm(argv, text, &len);
     if (rc)
@@ -435,9 +470,27 @@ int ose_spawn(int *pid, const char *path, char *const argv[], char *const envp[]
         return refuse(EAGAIN, "no storage for the process slot");
     }
     g_tab.slot[i].mvs = m;
+    if (tty[0] || tty[1] || tty[2]) {   /* OSE-210: attachment and ring */
+        m->att = (OSE_TTYA *)calloc(1, sizeof *m->att);
+        if (m->att && (tty[1] || tty[2])) {
+            m->ring = (OSE_PIPE *)calloc(1, sizeof *m->ring);
+            if (m->ring)
+                osp_init(m->ring);
+        }
+        if (!m->att || ((tty[1] || tty[2]) && !m->ring)) {
+            free(m->ring);
+            free(m->att);
+            free(m);
+            prt_set(&g_tab, i, PR_FREE);
+            return refuse(EAGAIN, "no storage for the terminal channel");
+        }
+        ott_ainit(m->att, g_sess, 0, g_gen, m->ring, tty[0]);
+    }
     /* 7. OSE-103 steps 1-4 */
     if (ext_prepare(member, dcb, &m->ext, &epa) != EXT_RAN) {
         rc = m->ext.refused;
+        free(m->ring);
+        free(m->att);
         free(m);
         prt_set(&g_tab, i, PR_FREE);
         return refuse(EACCES, rc == EXT_IN_JPA ? "a module of that name is already loaded"
@@ -460,6 +513,9 @@ int ose_spawn(int *pid, const char *path, char *const argv[], char *const envp[]
         }
     if (null0)                          /* OSE-208 D2 (a): OSEFDM02 only now */
         osp_mapnull(&m->fdmap);
+    for (k = 0; k < 3; k++)             /* OSE-210: OSEFDM03 only now */
+        if (tty[k])
+            osp_maptty(&m->fdmap, k, m->att);
     /* word 3: A(map)+X'80' (OSE-204 design §5). OSE-208: for every child,
     ** not only one given a pipe end, so that libose can tell a TERM entry
     ** (the shell's terminal) from no map (batch, a direct CALL: closed). */
@@ -484,12 +540,16 @@ int ose_spawn(int *pid, const char *path, char *const argv[], char *const envp[]
     m->task = cthread_create_ex(pr_thread, m, 0, 0);
     if (!m->task) {
         ext_unload(member, &m->ext);
+        free(m->ring);
+        free(m->att);
         free(m);
         prt_set(&g_tab, i, PR_FREE);
         return refuse(EAGAIN, "ATTACH failed");
     }
     prt_set(&g_tab, i, PR_RUNNING);
     *pid = g_last_pid = g_tab.slot[i].pid;
+    if (m->att)
+        m->att->pid = *pid;             /* diagnostic; the child reads no pid */
     for (k = 0; k < 2; k++)             /* consumed: the child holds them now */
         if (pp[k]) {
             spt_give(&g_pipes, fds[k], i);
@@ -592,6 +652,16 @@ static void reap(int i)
             g_pcf++;
         spt_reap(&g_pipes, i, m->pclose == 1, reap_alive, reap_ops());
     }
+    if (m->ring) {                      /* OSE-210: the rest of its output */
+        unsigned char b[512];
+        unsigned k;
+
+        while ((k = ott_drain(m->ring, b, sizeof b, osp_mvsops())) > 0)
+            if (g_sink)
+                g_sink(s->pid, b, k, g_sinkctx);
+        free(m->ring);                  /* its task has ended: nobody waits */
+    }
+    free(m->att);
     cthread_delete(&m->task);
     ext_unload(s->module, &m->ext);
     free(m);
@@ -726,6 +796,8 @@ static int end_one(int i)
     if (m->forced)                      /* an earlier DETACH failed: unknown state */
         return 0;
     m->forced = 1;
+    if (m->att)                         /* OSE-210: no POST to its ECBs from here */
+        ott_force(m->att, osp_mvsops());
 #ifdef OMVS_TEST_HOOKS
     if (g_hook == 5) {                  /* R203-17: ABEND at the DETACH, after forced */
         g_hook = 0;
@@ -820,6 +892,72 @@ int ose_endset(const int *pids, int n)
             reap(sl[k]);
     errno = 0;
     return failed ? -1 : ended;
+}
+
+/* ---- OSE-210: the terminal channel, for the full-screen shell */
+
+void ose_tset(void *sess, unsigned gen)
+{
+    g_sess = (OSE_TTYS *)sess;
+    g_gen = gen;
+}
+
+void ose_tsink(void (*sink)(int pid, const unsigned char *b, unsigned n, void *ctx), void *ctx)
+{
+    g_sink = sink;
+    g_sinkctx = ctx;
+}
+
+unsigned ose_tdrain(void)
+{
+    unsigned char b[512];
+    unsigned k, total = 0;
+    PR_MVS *m;
+    int i;
+
+    init();
+    for (i = 0; i < PR_SLOTS; i++) {
+        if (g_tab.slot[i].state == PR_FREE || !(m = (PR_MVS *)g_tab.slot[i].mvs) || !m->ring)
+            continue;
+        while ((k = ott_drain(m->ring, b, sizeof b, osp_mvsops())) > 0) {
+            total += k;
+            if (g_sink)
+                g_sink(g_tab.slot[i].pid, b, k, g_sinkctx);
+        }
+    }
+    return total;
+}
+
+int ose_tintr(unsigned gen)
+{
+    PR_MVS *m;
+    int i, n = 0;
+
+    init();
+    if (gen == 0)
+        return 0;
+    for (i = 0; i < PR_SLOTS; i++)
+        if (g_tab.slot[i].state == PR_RUNNING && (m = (PR_MVS *)g_tab.slot[i].mvs)
+            && m->att && m->att->gen == gen && !m->forced) {
+            ott_intr(m->att, osp_mvsops());
+            n++;
+        }
+    return n;
+}
+
+void ose_thup(void)
+{
+    PR_MVS *m;
+    int i;
+
+    init();
+    if (!g_sess)
+        return;
+    ott_hangup(g_sess, osp_mvsops());   /* first: a re-check sees it */
+    for (i = 0; i < PR_SLOTS; i++)
+        if (g_tab.slot[i].state == PR_RUNNING && (m = (PR_MVS *)g_tab.slot[i].mvs)
+            && m->att && !m->forced)
+            ott_hupw(m->att, osp_mvsops());
 }
 
 /* ---- status for the shell */

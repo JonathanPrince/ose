@@ -67,11 +67,13 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         p=src/process
         own="$own $p/prargv.c $p/prenv.c $p/prbind.c $p/prstat.c $p/prtab.c $p/prspawn.c"
         # OSE-204: the bounded pipe (src/ipc) and libose pipe descriptors
-        ipc="src/ipc/osepipe.c src/ipc/osepipw.c"
+        ipc="src/ipc/osepipe.c src/ipc/osepipw.c src/ipc/osetty.c"
         own="$own $ipc"
         fs="src/libose/osefs.c src/libose/osemap.c src/libose/osestub.c src/libose/osepfd.c"
         # OSE-208: the terminal descriptors
         fs="$fs src/libose/osetfd.c src/libose/osetfdw.c"
+        # OSE-210: the TTY descriptors of the full-screen shell
+        fs="$fs src/libose/osettyf.c"
         # warnings: the OSE sources alone, both builds; none allowed
         for f in $own $fs; do
             cc370 -O1 -Wall $inc -c -o /tmp/w.o $f >> $o/wall.log 2>&1
