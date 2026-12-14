@@ -566,6 +566,15 @@ static void test_status(void)
     s->hidden = 0;
     CHECK(strcmp(osc_status(s), "NOT ACCEPTED/MORE...") == 0, "NOT ACCEPTED/MORE...");
     CHECK(strlen("NOT ACCEPTED/MORE...") == OSC_STAT_W, "the widest status fits");
+    /* F1 (design §6): INTERRUPT SENT until the next key */
+    s->intr = 1;
+    CHECK(strcmp(osc_status(s), "INTERRUPT SENT") == 0, "INTERRUPT SENT");
+    s->state = OSC_S_SUBCMD;
+    CHECK(strcmp(osc_status(s), "SUBCOMMAND") == 0, "SUBCOMMAND before INTERRUPT SENT");
+    s->state = OSC_S_INPUT;
+    osc_key(s, OSC_F_BOTTOM);
+    CHECK(!s->intr && strcmp(osc_status(s), "INTERRUPT SENT") != 0, "a key clears INTERRUPT SENT");
+    CHECK(OSC_AID_PA1 == 0x6C, "PA1 AID X'6C' (H-S12)");
 }
 
 /* ---- escape conversion: appendix D */

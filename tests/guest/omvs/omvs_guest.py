@@ -182,8 +182,17 @@ class Tso:
             self.t.close()
 
 
-def call(s: Tso, dsn, member, label, until, timeout=60):
-    s.send(f"CALL '{dsn}({member})'", clear=True)
+SHELLS = ("OMVS", "OMVST")
+
+
+def call(s: Tso, dsn, member, label, until, timeout=60, parm=None):
+    """CALL a member. OSE-210 (design 2026-12-12 §9): the shell starts in
+    full screen unless told LINEMODE, and these line-mode suites drive a
+    TGET/TPUT line-mode shell, so OMVS and OMVST get 'LINEMODE' unless parm
+    says otherwise (parm "" for none)."""
+    if parm is None:
+        parm = "LINEMODE" if member in SHELLS else ""
+    s.send(f"CALL '{dsn}({member})'" + (f" '{parm}'" if parm else ""), clear=True)
     return s.wait(until, label, timeout)
 
 

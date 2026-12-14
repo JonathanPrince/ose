@@ -60,6 +60,8 @@ enum {
 #define OSC_AID_CLEAR  0x6D
 #define OSC_AID_PA2    0x6E             /* reshow                          */
 #define OSC_AID_PA3    0x6B
+#define OSC_AID_PA1    0x6C             /* attention under STTMPMD KEYS=ALL
+                                           (H-S12, run 20261214T105026Z-1922) */
 
 /* status base states (§3) */
 enum { OSC_S_RUNNING = 0, OSC_S_INPUT, OSC_S_SUBCMD };
@@ -106,6 +108,7 @@ typedef struct {
     unsigned long  mark;                /* first row not seen at last key  */
     int            state;               /* OSC_S_*                         */
     int            notacc;              /* NOT ACCEPTED                    */
+    int            intr;                /* INTERRUPT SENT until the next key (§6) */
     int            bell;                /* a BEL arrived; WCC alarm once   */
     unsigned char  in[OSC_INPUT_MAX];   /* the input field's content       */
     unsigned       inlen;

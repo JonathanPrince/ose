@@ -350,6 +350,8 @@ const char *osc_status(const OSC_SCR *s)
 
     if (s->state == OSC_S_SUBCMD)
         return "SUBCOMMAND";
+    if (s->intr)
+        return "INTERRUPT SENT";        /* design §6 */
     if (s->hidden) {
         if (s->notacc)
             return more ? "HIDDEN/NOTACC/MORE" : in ? "HIDDEN/NOTACC/INPUT" : "HIDDEN/NOT ACCEPTED";
@@ -478,6 +480,7 @@ int osc_key(OSC_SCR *s, int fn)
     unsigned long h;
 
     osc_setmsg(s, 0);
+    s->intr = 0;
     h = vh(s);
     switch (fn) {
     case OSC_F_ENTER:

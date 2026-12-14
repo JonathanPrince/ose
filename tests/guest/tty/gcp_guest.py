@@ -260,7 +260,7 @@ def full_probe(s, dsn, cp, rec):
 
 
 def shell_banner(s, dsn, cp, rec):
-    s.send(f"CALL '{dsn}(OMVST)'", clear=True)
+    s.send(f"CALL '{dsn}(OMVST)' 'LINEMODE'", clear=True)     # OSE-210: the line-mode text
     scr = s.wait(PROMPT, f"{cp}-shell", 60, fail=False) or ""
     rec["shell_screen_lines"] = [l for l in scr.split("\n") if l.strip()][:8]
     s.send("exit")
