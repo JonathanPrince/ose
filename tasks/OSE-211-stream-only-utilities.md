@@ -1,5 +1,5 @@
 # OSE-211 — First stream-only utilities (ADR 0014 tranche 1)
-Status: CLAIMED (phase 1, 2026-12-14; released by the human 2026-12-14; phase 2 after review and the human's approval)
+Status: REVIEW (phase 1 design note and reuse evaluation, 2026-12-14; awaiting independent high review, then the human's decisions U1–U5; phase 2 after approval)
 Milestone: post-M2 functionality track (ADR 0014 decision 3, first tranche; single-user lab)
 Dependencies: OSE-208 (terminal descriptors), OSE-209 (foreground pipelines), OSE-210 (full-screen terminal): all MERGED; ADR 0012, 0013, 0014, 0015 (Accepted)
 Owner: coordinator
@@ -65,5 +65,34 @@ Full evaluation required at phase 1 (ADR 0012 item 1: non-trivial user-facing ut
 ### Released — 2026-12-14
 - **Human decision:** phase 1 released ("Release"). Phase 1 (design note and full reuse evaluation, no code) is READY; phase 2 waits for the reviewed note and the human's approval of the set and the built-in collision rule.
 - **Usage/cost:** see `tasks/usage.jsonl`.
+
+### Phase 1 — 2026-12-14 (coordinator)
+- **Changed files:**
+  - `docs/research/2026-12-14-stream-only-utilities-design.md` (new);
+  - `docs/research/README.md` (index row);
+  - `docs/research/reuse-candidates.md` (new section, 8 rows);
+  - `docs/status.md` (this card's row);
+  - this card;
+  - `tasks/usage.jsonl`.
+- **Sources read:**
+  - OSE: `src/omvs/omvscmd.c` (`options`, `cat_file`, `b_cat`, built-in table); `src/omvs/omvs.c` (`job_builtin`, pipeline check, simple-command dispatch); `src/omvs/omvsreg.c`; `src/process/process.h`; `src/libose/include/{unistd,stdio}.h`; `tests/guest/ipc/pipet.c`; `tests/guest/omvs/build.sh`; the OSE-204, 208, 209 and 210 design notes; the OSE-205 storage budget.
+  - libc370 `fcde4e8` `src/stdio/@@isbuf.c`, `src/ctype/isspace.c`; the cc370 headers.
+  - Candidates, cloned read-only into a scratch directory at the pins in note §9.2: toybox, sbase, OpenBSD (sparse), BusyBox, Heirloom (read with `git show`).
+  - POSIX.1-2017 pages for `cat`, `wc`, `head`, `tail`, `tr`, `true`, `false` and `sleep`, and the IBM z/OS 3.1 `tr` page. The IBM `cat`, `wc`, `head`, `tail` and `sleep` pages were **not** read: the fetch failed because the response exceeded 10 MiB.
+- **Commands run:**
+  - Compile-only probe with `ose-toolchain:ose004-6ed1c08956ec` (cc370 1.6.3 `802dde1`): `cc370 -O1 -I src/libose/include -I <dir> -c -o x.o <file>` for 8 sbase and 6 OpenBSD sources.
+    - sbase `true.c`/`false.c` RC 0. The other six RC 1, each only from `regex.h`, then RC 0 with a one-line stub.
+    - Every OpenBSD file RC 1 (missing names in note §9.3).
+  - Nothing was linked or run; no guest and no lease.
+  - `python scripts/check_repo.py` and `git diff --check`: results in the commit message.
+- **Tests not run:** none applicable (documentation only).
+- **Outcome:** R4 (new OSE code on R0 loops) for `cat`, `wc` and `head`. No copyleft code and no R3 code proposed.
+- **Decisions for the human (note, "Decisions for the human"):**
+  - U1: the first set, `cat`, `wc`, `head`;
+  - U2: the built-in collision rule, (b) dispatch by operands, which changes how the shell resolves the word `cat` without a file operand (card escalation trigger);
+  - U3: `EPIPE` 141 and interrupt 130 without messages; U3b: the shell omits `exit status 141` for a non-last stage;
+  - U4: confirm R4, no copyleft and no R3;
+  - U5: build next to HELLO in `tests/guest/omvs/build.sh`.
+- **Next action:** independent high review of this note, recorded on `review/OSE-211-r1`; then the human decides U1–U5.
 
 ## Independent review and gate result
