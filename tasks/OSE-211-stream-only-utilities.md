@@ -1,5 +1,5 @@
 # OSE-211 — First stream-only utilities (ADR 0014 tranche 1)
-Status: REVIEW (phase 1 rework r1, 2026-12-14: R211-1..5 addressed; awaiting independent high review r2, then the human's decisions U1–U5; phase 2 after approval)
+Status: REVIEW (phase 1 rework r2, 2026-12-14: R211-6..7 addressed; awaiting independent high review r3, then the human's decisions U1–U5; phase 2 after approval)
 Milestone: post-M2 functionality track (ADR 0014 decision 3, first tranche; single-user lab)
 Dependencies: OSE-208 (terminal descriptors), OSE-209 (foreground pipelines), OSE-210 (full-screen terminal): all MERGED; ADR 0012, 0013, 0014, 0015 (Accepted)
 Owner: coordinator
@@ -127,6 +127,25 @@ Full evaluation required at phase 1 (ADR 0012 item 1: non-trivial user-facing ut
 - **Decisions for the human:** U1–U5 as restated in the note, now including U3c (`wc` order) and the vendored `arg.h` (U4).
 - **IBM pages (later the same day):** the human approved the fetch ("Go ahead and fetch the ibm docs"). Read through the IBM content API: `cat` z/OS 3.1; `wc`, `head`, `tail`, `sleep` z/OS 2.5; POSIX `head` re-read. They confirm review r1's report. The note's U-Z1..U-Z6 now quote them, name the extra z/OS options (`cat -B -s -v -e -t -W`, `wc -B -W`, `head -B -W -b -c -k -l -m -num`), and record the ambiguous `cat` 1/2 split. §8.3's precondition is met.
 - **Next action:** independent high review r2 on `review/OSE-211-r2`.
+
+### Rework r2 — 2026-12-14 (coordinator)
+- **Review:** `review/OSE-211-r2` `a6dcef4`. It was based on `ca22b32`, so it was merged (`3ee66a1`) after the IBM-quote commit `3037f46`, which r2 did not review. Changes requested: R211-6, R211-7.
+- **Changed files:** the design note (rework r2 table at its end); `docs/research/reuse-candidates.md` (musl row replaced with the evaluation, triggers for the R0 and sbase-`cat` rows, `arg.h` row marked alternative); `docs/status.md`; this card; `tasks/usage.jsonl`.
+- **R211-6:** built-in `-u` is now its own decision U2b (accept and ignore, recommended; or keep refusing), independent of the U2 option. The dispatch table, compatibility entry and tests state both outcomes.
+- **R211-7:**
+  - musl 1.2.5 was obtained as the release tarball from `https://musl.libc.org/releases/`, sha256 `a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4`. The `.asc` signature download timed out, so authenticity is not verified.
+  - `getopt.c` (106 lines, MIT) was read. It compiled with cc370 unchanged, given two OSE stub headers (RC 0, `-Wall` clean).
+  - It is now the recommended parser (standard `getopt()` API), with sbase `arg.h` as the alternative.
+  - The R0 and sbase-`cat` register rows have real reconsideration triggers.
+- **Commands run:**
+  - `curl` of the musl tarball (RC 0) and its `.asc` (RC 28, timeout);
+  - `sha256sum`;
+  - `tar -x` of four files;
+  - cc370 compile-only probe in `ose-toolchain:ose004-6ed1c08956ec` (RC 0);
+  - `python scripts/check_repo.py` and `git diff --check` (results in the commit message).
+- **Tests not run:** none applicable (documentation only). No guest and no lease.
+- **Decisions for the human:** U1–U5, now with U2b, and U4 proposing musl `getopt` (a vendored file and a new source pin).
+- **Next action:** independent high review r3 on `review/OSE-211-r3`, covering `3037f46` (IBM quotes) and this rework.
 
 ## Independent review and gate result
 

@@ -1,7 +1,7 @@
 # Stream-only utilities: first set, built-in collision, runtime contract and reuse evaluation (OSE-211 phase 1)
 
 - **Task:** `tasks/OSE-211-stream-only-utilities.md`, phase 1 (design note and full ADR 0012 reuse evaluation; no code).
-- **Date:** 2026-12-14. **Baseline:** `main` `7469064` (OSE-210 merged). **Revision:** rework r1 (review `review/OSE-211-r1` `5e16360`, findings R211-1..5; changes listed at the end).
+- **Date:** 2026-12-14. **Baseline:** `main` `7469064` (OSE-210 merged). **Revision:** rework r2 (reviews `review/OSE-211-r1` `5e16360`, R211-1..5, and `review/OSE-211-r2` `a6dcef4`, R211-6..7; changes listed at the end).
 - **Status:** proposal for independent high review and the human's decisions U1–U5 (below). Nothing here is built or run on the guest.
 - **Pins read:**
   - libc370 `fcde4e8` (`src/stdio/@@isbuf.c`, `src/ctype/isspace.c`);
@@ -51,7 +51,7 @@
      - BusyBox is copyleft;
      - Heirloom has mixed licences and is unmaintained.
    - Utilities: **R4 (new OSE code) on R0 loops.**
-   - **Option parser**, evaluated separately (§9.3): sbase `arg.h` (MIT, 64 lines, already shown to compile with cc370) is the recommended **R2**, copied unchanged with its licence notice. That is a vendored file, so the human decides (U4); the R4 fallback is `ut_getopt`. OpenBSD `getopt_long.c` and toybox `lib/args.c` are rejected. musl could not be obtained.
+   - **Option parser**, evaluated separately (§9.3): musl 1.2.5 `getopt.c` (MIT, 106 lines, the standard POSIX `getopt()` API) is the recommended **R2**. It is copied unchanged with its notice, and compiles with cc370 given two OSE-owned stub headers. sbase `arg.h` (MIT, 64 lines of macros) is the alternative. Either is a vendored file, so the human decides (U4); the R4 fallback is `ut_getopt`. OpenBSD `getopt_long.c`, toybox `lib/args.c` and BusyBox `getopt32.c` are rejected.
 6. **Package boundary (U5, §7):**
    - The MVP install job deletes and recreates its target library (`scripts/pkg/install.jcl` step 1), while the shell runs members only from its own `<hlq>.OSE.LOAD` (`src/omvs/omvsexec.c` steps 2–3). So an MVP package cannot deliver a runnable utility today without a reviewed change to one of the two.
    - Recommendation: on this card the three utilities are a **clearly separable small utility package, `OSEUTIL`**, with its own metadata file, sources, member list, licence notices, reproducible XMIT of just its members and sha256 manifest. It is deployed as members of the OSE library through the existing path.
@@ -140,7 +140,8 @@ The shell applies a pure predicate `cmd_cat_external(argc, argv)` to a stage or 
 | `cat ./-` | built-in: opens the file named `-` | built-in, unchanged: the way to name that file |
 | `cat FILE`, `cat -- FILE` | built-in | built-in, unchanged |
 | `cat -x` | built-in: `invalid option -- 'x'`, status 1 | external: usage error, status 2 |
-| `cat -x FILE`, `cat -u FILE` | built-in: invalid option, status 1 | built-in, unchanged (see §3.4 for `-u`) |
+| `cat -x FILE` | built-in: invalid option, status 1 | built-in, unchanged |
+| `cat -u FILE` | built-in: `invalid option -- 'u'`, status 1 | built-in; the result is decision **U2b** (§3.4): accepted (U2b yes, recommended) or `invalid option -- 'u'`, status 1, unchanged (U2b no) |
 | `x \| cat`, `cat \| x`, `x \| cat - \| y` | refused: a built-in cannot run in a pipeline, status 2 | external stage |
 | `x \| cat FILE` | refused (built-in in a pipeline), status 2 | refused before anything starts: `omvs: cat: a file operand needs the built-in cat, which cannot run in a pipeline`, status 2 |
 
@@ -157,9 +158,9 @@ The shell applies a pure predicate `cmd_cat_external(argc, argv)` to a stage or 
   - This is the existing, documented OSE-104 divergence, unchanged by this card. The note and the compatibility row say so explicitly instead of claiming POSIX behaviour.
   - Its end is M-5: an external `cat` with file access, after which the built-in retires or stays only for the SVC 244 recovery window.
 - **`cat FILE` in a pipeline** stays refused until M-5.
-- **Built-in `-u`:** `cat -u FILE` stays an invalid-option error in the built-in.
-  - Accepting `-u` there is a one-letter change to `omvscmd.c` (`options(…, "u", …)`). It is proposed as part of U2 (phase 2 file list), because POSIX `-u` is valid with file operands.
-  - If not approved, it is a listed divergence.
+- **Built-in `-u` (decision U2b, separate from the dispatch choice):** dispatch (b) sends `cat -u FILE` to the built-in, which today refuses `-u`. U2b decides the built-in's contract, independently of which U2 option is chosen:
+  - **U2b yes (recommended):** the built-in accepts `-u` and ignores it, as POSIX `-u` is valid with file operands and the built-in writes each line at once anyway. A one-letter change to `omvscmd.c` (`options(…, "u", …)`). Compatibility row: `-u` accepted. Tests: `cat -u FILE` gives the same output as `cat FILE`.
+  - **U2b no:** `cat -u FILE` stays `invalid option -- 'u'`, status 1. Compatibility row: divergence, `-u` refused with a file operand. Tests: that message and status.
 
 ### 3.5 Where it goes (phase 2, `src/omvs/` only)
 - `cmd_cat_external` sits next to `cmd_find` (pure, host-tested with every row of the §3.2 table).
@@ -212,17 +213,20 @@ The shell applies a pure predicate `cmd_cat_external(argc, argv)` to a stage or 
 - No utility on this card needs more: `head -n 2147483647` is 4 words.
 
 ### 4.5 Option parsing (decision U4; evaluation §9.3)
-- **Recommended (R2):** sbase `arg.h`, copied unchanged with its MIT notice into `src/utils/lib/arg.h`.
-  - Its `ARGBEGIN`/`ARGEND` loop follows the XBD 12.2 guidelines:
+- **Recommended (R2):** musl 1.2.5 `src/misc/getopt.c`, copied unchanged with musl's MIT `COPYRIGHT` notice into `src/utils/lib/getopt.c`.
+  - Two OSE-owned stub headers satisfy its musl-internal includes: `locale_impl.h` (`#define __lctrans_cur(x) (x)`) and `stdio_impl.h` (`FLOCK`/`FUNLOCK` as no-ops, `weak_alias` empty).
+  - It follows the XBD 12.2 guidelines:
     - grouped flags;
-    - an option argument attached or separate (`EARGF`);
-    - `--` ends options;
+    - an option argument attached or separate;
+    - `--` ends options and is consumed;
     - `-` alone is an operand;
-    - options stop at the first operand.
-  - Each utility supplies `usage()`, which writes the usage line to fd 2 and calls `exit(2)`.
-  - `EARGF(usage())` evaluates `usage()` when an argument is missing, so the `abort()` that follows it in the macro is unreachable. A host test proves that path ends with status 2 through a stub `exit`.
-  - An unknown letter reaches the `default:` case, where the utility names it with `ARGC()` (`cat: invalid option -- 'x'`) before `usage()`.
-- **Fallback (R4):** `ut_getopt`, about 50 lines with the same behaviour, if the human declines the vendored file.
+    - options stop at the first operand (no permutation).
+  - Utilities call it with a leading `:` in the option string and `opterr = 0`. musl's own message routine (stdio, so TPUT) is then never reached. A `?` return (unknown letter) or `:` return (missing argument) makes the utility write `cat: invalid option -- 'x'` or `head: option requires an argument -- 'n'` to fd 2, then the usage line, and exit 2.
+  - `mbtowc` reads one byte (`MB_LEN_MAX` is 1 in libc370), so option letters are single CP037 bytes.
+  - External names (8 characters, upper-cased by cc370): `GETOPT`, `OPTARG`, `OPTIND`, `OPTERR`, `OPTOPT`, `__OPTPOS`, `__OPTRES` (from `__optreset`), `__GETOPT` (from `__getopt_msg`). They are distinct from one another, and libc370 defines none of them (U-E4). Phase 2 checks the link map.
+  - **Why over `arg.h`:** `getopt()` is the interface POSIX defines and every later ported utility expects (OpenBSD failed partly on its absence, §9.2). It is plain C rather than control-flow macros, and it has no `abort()` path.
+- **Alternative (R2):** sbase `arg.h` (64 lines of `ARGBEGIN`/`EARGF` macros, MIT, compiles with cc370). Its `EARGF(x)` calls `abort()` if `x` returns, so each utility's `usage()` must exit; a host test would cover it.
+- **Fallback (R4):** `ut_getopt`, about 50 lines with the same behaviour, if the human declines both vendored files.
 
 ### 4.6 Per utility
 - **`cat [-u] [-]...`**
@@ -292,7 +296,7 @@ The shell applies a pure predicate `cmd_cat_external(argc, argv)` to a stage or 
 **`OSEUTIL` as a separable unit (option (a), phase 2):**
 - **Metadata:** `src/utils/oseutil.ini`, in the `package.ini` format of `examples/*/package.ini`: `[package]` name `OSEUTIL`, version `0.1.0`, summary, description. It is extended with:
   - `[members]`: `CAT = cat/cat.c`, `WC = wc/wc.c`, `HEAD = head/head.c`, plus the shared `lib/utlib.c` and libose sources;
-  - `[notices]`: `lib/arg.h` with the sbase MIT notice, if U4 (R2) is approved.
+  - `[notices]`: `lib/getopt.c` with musl's MIT `COPYRIGHT` (or `lib/arg.h` with the sbase MIT notice), as U4 decides.
 - **Sources:** only under `src/utils/{cat,wc,head,lib}/`. `src/utils/hello` is untouched.
 - **Build:** a function in `tests/guest/omvs/build.sh` reads `oseutil.ini` and builds the three members in the pinned image with the stamps the other modules use. It writes:
   - `OSEUTIL.xmit`, a load library of only those members, reproducible as the other XMITs;
@@ -344,7 +348,8 @@ Run with `python -I -m unittest discover -s tests/host -p "test_*.py"`, with a n
 **Options (status 2 unless noted):**
 - accepted: `-lw`, `-n5`, `-n 5`, `--`, `-`;
 - unknown option (message names the letter);
-- missing argument (`head -n`, the `EARGF` path; ends through the stub `exit`, never `abort`);
+- missing argument (`head -n`: the `:` return; message `option requires an argument -- 'n'`, status 2);
+- `cat -u FILE` routed to the built-in, as U2b decides (§3.4);
 - `wc -c -m`;
 - `head -n 0`, `-n -1`, `-n +1`, `-n 1x`, `-n 2147483648`;
 - `/bin/cat x` gives status 1.
@@ -419,17 +424,17 @@ Under a lease. New suite `tests/guest/utils/`, OMVST registry plus the productio
 | Candidate | Pin | Licence evidence | Size | Fit | Outcome |
 |---|---|---|---|---|---|
 | libc370 | `fcde4e8` | – | – | No `getopt` (U-E4). | none exists |
-| sbase `arg.h` | `c546c3a5724c81cee9a11d816a38ccdf17472129` | file: "Copy me if you can. by 20h"; repository `LICENSE` (MIT) lists "© 2012 Christoph Lohmann <20h@r-36.net>" | 64 lines, macros only | **Compiles with cc370:** all six sbase utilities that use `ARGBEGIN`/`EARGF` compiled RC 0 (§9.5). XBD 12.2 behaviour (§4.5). No stdio, no globals except `argv0` (5 characters, unique within 8). Hazard: `EARGF(x)` calls `abort()` if `x` returns; OSE's `usage()` exits, and a host test covers it. Macro-style control flow is unusual, but it is the whole design. | **proposed (R2), copied unchanged with the MIT notice**; the human decides on the vendored file (U4) |
+| sbase `arg.h` (alternative) | `c546c3a5724c81cee9a11d816a38ccdf17472129` | file: "Copy me if you can. by 20h"; repository `LICENSE` (MIT) lists "© 2012 Christoph Lohmann <20h@r-36.net>" | 64 lines, macros only | **Compiles with cc370:** all six sbase utilities that use `ARGBEGIN`/`EARGF` compiled RC 0 (§9.5). XBD 12.2 behaviour (§4.5). No stdio, no globals except `argv0` (5 characters, unique within 8). Hazard: `EARGF(x)` calls `abort()` if `x` returns; OSE's `usage()` exits, and a host test covers it. Macro-style control flow is unusual, but it is the whole design. | **alternative (R2)**, if U4 prefers it to musl `getopt` |
 | OpenBSD `lib/libc/stdlib/getopt_long.c` (OpenBSD has no separate `getopt.c`; `getopt()` is in this file) | `d2e424d00fbb4f8ee22bca88b99d99999f4a9ed9` (`$OpenBSD: getopt_long.c,v 1.32 2020/05/27`) | ISC (Todd C. Miller 2002) plus BSD-2-Clause (NetBSD Foundation 2000), file header at the pin | 513 lines | Needs `err.h`/`warnx` (stdio, so diagnostics would go to TPUT, not fd 2) and `getopt.h`. Reads `POSIXLY_CORRECT` with `getenv`. Permutes arguments GNU-style unless `+` leads the option string or that variable is set. Long options and `optreset` are unused here. | **rejected:** an R3 patch (replace `warnx`, force POSIX mode) on 513 lines for a 50-line need |
 | toybox `lib/args.c` | `6a0c0ef5eeb2c43e4feef9781398c1718b8bddcb` | 0BSD (`LICENSE`); file: "Copyright 2006 Rob Landley" | 536 lines | Includes `toys.h` (the framework of §9.2); option strings generated at build time. | **rejected:** framework-bound |
 | BusyBox `libbb/getopt32.c` | `394f1002438211793dd23e2dba2ecb36c987eef6` | file: "Licensed under GPLv2 or later"; copyleft | 629 lines | Needs `libbb`; copyleft. | **rejected at desk review** |
-| musl `src/misc/getopt.c` | not obtained | not read | – | `https://git.musl-libc.org/git/musl` timed out (port 443, 150 s, 2026-12-14). A GitHub mirror name tried (`bminor/musl`) does not exist. | **deferred:** reconsider if U4 declines `arg.h` and the R4 parser is challenged |
-| `ut_getopt` | – | OSE's own code | ~50 lines | Same behaviour as §4.5. | **fallback (R4)** if U4 declines `arg.h` |
+| musl `src/misc/getopt.c` | release 1.2.5, `https://musl.libc.org/releases/musl-1.2.5.tar.gz`, sha256 `a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4`. The `.asc` signature download timed out (30 s), so authenticity is **not verified**; phase 2 verifies the signature or a second source of the hash before copying. The git server timed out in rework r1. | `COPYRIGHT`: "musl as a whole is licensed under the following standard MIT license", "Copyright © 2005-2020 Rich Felker, et al." | 106 lines | Plain C, standard POSIX `getopt()`. Includes `locale_impl.h` and `stdio_impl.h` (musl-internal) for `__lctrans_cur`, `FLOCK`/`FUNLOCK` and `weak_alias`, which are satisfied by OSE stubs without editing the file (§9.5: RC 0). Uses `mbtowc` (`MB_LEN_MAX` 1). Its messages go through stdio, so they are suppressed with `:` and `opterr = 0` (§4.5). | **proposed (R2, recommended)**; the human decides on the vendored file and the new pin (U4) |
+| `ut_getopt` | – | OSE's own code | ~50 lines | Same behaviour as §4.5. | **fallback (R4)** if U4 declines both vendored parsers |
 
 ### 9.4 Outcome per utility
 | Utility | Outcome | Reason |
 |---|---|---|
-| `cat` | R4 on R0 loops; parser R2 `arg.h` (U4) | sbase `cat`'s fd loop equals R0. Every other candidate is stdio-based. |
+| `cat` | R4 on R0 loops; parser R2 musl `getopt` (U4) | sbase `cat`'s fd loop equals R0. Every other candidate is stdio-based. |
 | `wc` | R4; parser R2 | Candidates count white space and characters by Unicode, `wctype` or a locale. CP037 needs OSE's table (§5), and 64-bit overflow handling is OSE's (§4.6). |
 | `head` | R4; parser R2 | Candidates use FILE streams. |
 | `tail`, `tr`, `true`, `false`, `sleep` | deferred to their cards | The findings above carry over. |
@@ -443,12 +448,13 @@ Under a lease. New suite `tests/guest/utils/`, OMVST registry plus the productio
 - **OpenBSD:** every file RC 1.
   - `cat.c` 6 errors, `head.c` 4, `sleep.c` 5, `tr/str.c` 5, `tr/tr.c` 3, `wc.c` 19.
   - Missing names as in §9.2.
+- **musl `getopt.c` (rework r2):** `cc370 -O1 -Wall -I stub -c -o g.o getopt.c` with the unchanged file and the two stub headers of §4.5. RC 0, no diagnostics.
 - **64-bit counters (OSE probe source, not a candidate):** `cc370 -O1 -Wall -S` and `-c` of a 15-line file with an `int64_t` add-with-overflow-check and a `%`/`/` 10 formatter. RC 0, no warnings; the assembler calls `@@MODDI3` and `@@DIVDI3` (U-E16).
 
 ## 10. Phase 2 files (after review and the human's approval)
 - **New:**
   - `src/utils/lib/utlib.c`, `src/utils/lib/utlib.h`;
-  - `src/utils/lib/arg.h` (if U4 R2);
+  - `src/utils/lib/getopt.c` and `src/utils/lib/musl/{locale_impl,stdio_impl}.h` (if U4 chooses musl), or `src/utils/lib/arg.h` (if U4 chooses `arg.h`);
   - `src/utils/cat/cat.c`, `src/utils/wc/wc.c`, `src/utils/head/head.c`;
   - `src/utils/oseutil.ini`;
   - `tests/host/c-utils/`, `tests/host/test_utils.py`;
@@ -464,13 +470,14 @@ Under a lease. New suite `tests/guest/utils/`, OMVST registry plus the productio
 
 ## Decisions for the human
 - **U1:** the first set on this card: `cat`, `wc`, `head` (recommended). `tail` and `tr` get their own cards. `true`, `false` and `sleep` wait for shell control operators.
-- **U2:** the built-in collision rule: (b) dispatch by operands (recommended; §3.2), including the change of `cat -` from "the file named `-`" to standard input (§3.3), and the built-in accepting `-u`. Or (a), (c), (d) or (e).
+- **U2:** the built-in collision rule: (b) dispatch by operands (recommended; §3.2), including the change of `cat -` from "the file named `-`" to standard input (§3.3). Or (a), (c), (d) or (e).
+  - **U2b:** the built-in `cat` accepts and ignores `-u` (recommended), or keeps refusing it (§3.4). Independent of the U2 option.
 - **U3:** `EPIPE` gives status 141 with no message, and an interrupt gives 130 with no message (recommended).
   - **U3b:** the shell omits `exit status 141` for a non-last stage (recommended).
   - **U3c:** `wc` writes counts in POSIX order regardless of option order (recommended), diverging from z/OS (U-Z3).
 - **U4:** reuse:
   - R4 for the utilities, with no copyleft and no R3;
-  - for the option parser, vendor sbase `arg.h` unchanged with its MIT notice (R2, recommended; a new third-party file), or the R4 `ut_getopt`.
+  - for the option parser: vendor musl 1.2.5 `getopt.c` unchanged with its MIT notice and two OSE stub headers (R2, recommended; a new third-party file and source pin, signature to be verified); or sbase `arg.h` (R2); or the R4 `ut_getopt`.
 - **U5:** the package boundary: (a) `OSEUTIL` as a separable small package deployed in the OSE library, with the MVP install route as a later gating card (recommended). Or (b) or (c) on this card.
 
 ## Not settled here
@@ -487,3 +494,9 @@ Under a lease. New suite `tests/guest/utils/`, OMVST registry plus the productio
 | R211-3 z/OS comparison deferred | The z/OS facts reported by the review are recorded as U-Z1..U-Z5 and the contract follows them: usage status 2 (§4.2); `head -n 0` an error; extra options rejected with status 2 and listed. The order conflict is decision U3c. After the human approved the fetch, the IBM `cat` (3.1), `wc`, `head`, `tail` and `sleep` (2.5) pages were read and quoted (U-Z1..U-Z6); they confirm the review's report, and the extra z/OS options are named. |
 | R211-4 parser not evaluated; overstatements | §9.3 evaluates six parser candidates. The real OpenBSD file is `getopt_long.c`, read at the pin; musl could not be obtained. The Summary and §9.2 now say sbase `cat` is fd-based. The OpenBSD register row has a concrete reconsider-when. |
 | R211-5 package boundary absent | §7: the MVP install deletes its target library and the shell trusts only `OSE.LOAD` (U-E17, U-E18). `OSEUTIL` is defined as a separable unit with metadata, a member XMIT, a manifest, removal and reproducibility checks. The MVP route is a later gate before `supported`. Decision U5 is restated. |
+
+## Rework r2 (review `review/OSE-211-r2`, `a6dcef4`)
+| Finding | Change |
+|---|---|
+| R211-6 two contracts for built-in `cat -u FILE` | Split into its own decision U2b, independent of the U2 option (§3.4, Decisions). The §3.2 table, the compatibility entry and the tests (§8.1) state both outcomes. |
+| R211-7 musl not read; register rows without triggers | musl 1.2.5 obtained as a release tarball (sha256 recorded; signature not verified, download timed out). `getopt.c` read and compile-probed unchanged with two stub headers (RC 0). It is now the recommended parser, with `arg.h` the alternative (§4.5, §9.3, §9.5). The R0 and sbase-`cat` register rows now have real reconsideration triggers. |
