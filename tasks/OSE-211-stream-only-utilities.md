@@ -1,5 +1,5 @@
 # OSE-211 — First stream-only utilities (ADR 0014 tranche 1)
-Status: BACKLOG (proposed 2026-12-14 at the human's request; phase 1 READY when the human releases it)
+Status: READY (phase 1, released by the human 2026-12-14; phase 2 after review and the human's approval)
 Milestone: post-M2 functionality track (ADR 0014 decision 3, first tranche; single-user lab)
 Dependencies: OSE-208 (terminal descriptors), OSE-209 (foreground pipelines), OSE-210 (full-screen terminal): all MERGED; ADR 0012, 0013, 0014, 0015 (Accepted)
 Owner: —
@@ -61,6 +61,9 @@ Full evaluation required at phase 1 (ADR 0012 item 1: non-trivial user-facing ut
 - **Tests not run:** none applicable; documentation only, no guest.
 - **Decisions for the human:** release phase 1 to READY; later, the set and the collision rule (phase 1 outcome).
 - **Next action:** the human releases phase 1, or changes the scope.
+
+### Released — 2026-12-14
+- **Human decision:** phase 1 released ("Release"). Phase 1 (design note and full reuse evaluation, no code) is READY; phase 2 waits for the reviewed note and the human's approval of the set and the built-in collision rule.
 - **Usage/cost:** see `tasks/usage.jsonl`.
 
 ## Independent review and gate result
