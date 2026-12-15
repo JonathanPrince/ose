@@ -1,7 +1,7 @@
 # Stream-only utilities: first set, built-in collision, runtime contract and reuse evaluation (OSE-211 phase 1)
 
 - **Task:** `tasks/OSE-211-stream-only-utilities.md`, phase 1 (design note and full ADR 0012 reuse evaluation; no code).
-- **Date:** 2026-12-14. **Baseline:** `main` `7469064` (OSE-210 merged). **Revision:** rework r2 (reviews `review/OSE-211-r1` `5e16360`, R211-1..5, and `review/OSE-211-r2` `a6dcef4`, R211-6..7; changes listed at the end).
+- **Date:** 2026-12-14. **Baseline:** `main` `7469064` (OSE-210 merged). **Revision:** rework r3, 2026-12-15 (reviews `review/OSE-211-r1` `5e16360`, R211-1..5; `review/OSE-211-r2` `a6dcef4`, R211-6..7; `review/OSE-211-r3` `ef3bdd7`, R211-8..9; changes listed at the end).
 - **Status:** proposal for independent high review and the human's decisions U1–U5 (below). Nothing here is built or run on the guest.
 - **Pins read:**
   - libc370 `fcde4e8` (`src/stdio/@@isbuf.c`, `src/ctype/isspace.c`);
@@ -51,7 +51,7 @@
      - BusyBox is copyleft;
      - Heirloom has mixed licences and is unmaintained.
    - Utilities: **R4 (new OSE code) on R0 loops.**
-   - **Option parser**, evaluated separately (§9.3): musl 1.2.5 `getopt.c` (MIT, 106 lines, the standard POSIX `getopt()` API) is the recommended **R2**. It is copied unchanged with its notice, and compiles with cc370 given two OSE-owned stub headers. sbase `arg.h` (MIT, 64 lines of macros) is the alternative. Either is a vendored file, so the human decides (U4); the R4 fallback is `ut_getopt`. OpenBSD `getopt_long.c`, toybox `lib/args.c` and BusyBox `getopt32.c` are rejected.
+   - **Option parser**, evaluated separately (§9.3): musl 1.2.5 `getopt.c` (MIT, 106 lines, the standard POSIX `getopt()` API) is the recommended **R2**. Under ADR 0004 it is **not vendored**. It is pinned in `ose.lock.json` (commit `0784374d…`, release asset and sha256, file hash), fetched into the cache outside Git with hash checks, and compiled unchanged from there with two OSE-owned stub headers (§4.5.1). sbase `arg.h` (MIT, 64 lines of macros) is the alternative, consumed the same way. Either is a new pin, so the human decides (U4). Copying the file into the repository instead would need an ADR exception (U4b, not recommended). The R4 fallback is `ut_getopt`. OpenBSD `getopt_long.c`, toybox `lib/args.c` and BusyBox `getopt32.c` are rejected.
 6. **Package boundary (U5, §7):**
    - The MVP install job deletes and recreates its target library (`scripts/pkg/install.jcl` step 1), while the shell runs members only from its own `<hlq>.OSE.LOAD` (`src/omvs/omvsexec.c` steps 2–3). So an MVP package cannot deliver a runnable utility today without a reviewed change to one of the two.
    - Recommendation: on this card the three utilities are a **clearly separable small utility package, `OSEUTIL`**, with its own metadata file, sources, member list, licence notices, reproducible XMIT of just its members and sha256 manifest. It is deployed as members of the OSE library through the existing path.
@@ -160,7 +160,12 @@ The shell applies a pure predicate `cmd_cat_external(argc, argv)` to a stage or 
 - **`cat FILE` in a pipeline** stays refused until M-5.
 - **Built-in `-u` (decision U2b, separate from the dispatch choice):** dispatch (b) sends `cat -u FILE` to the built-in, which today refuses `-u`. U2b decides the built-in's contract, independently of which U2 option is chosen:
   - **U2b yes (recommended):** the built-in accepts `-u` and ignores it, as POSIX `-u` is valid with file operands and the built-in writes each line at once anyway. A one-letter change to `omvscmd.c` (`options(…, "u", …)`). Compatibility row: `-u` accepted. Tests: `cat -u FILE` gives the same output as `cat FILE`.
-  - **U2b no:** `cat -u FILE` stays `invalid option -- 'u'`, status 1. Compatibility row: divergence, `-u` refused with a file operand. Tests: that message and status.
+    - **This is an authorized-code change (R211-9).** The built-in `cat` is a file built-in. `run_builtin` (`omvs.c:478-511`) calls `auth_begin()` before `cmd_call()`, so the built-in's option parsing in `omvscmd.c` runs with SVC 244 authorization set.
+    - It therefore needs two things beyond the U2b decision itself:
+      1. the human's separate approval of an authorized-code change (standing rule);
+      2. an independent privileged-code review of the phase-2 diff to `omvscmd.c` (AGENTS.md).
+    - See §3.6.
+  - **U2b no:** `cat -u FILE` stays `invalid option -- 'u'`, status 1, and the code that runs in the window is unchanged. Compatibility row: divergence, `-u` refused with a file operand. Tests: that message and status.
 
 ### 3.5 Where it goes (phase 2, `src/omvs/` only)
 - `cmd_cat_external` sits next to `cmd_find` (pure, host-tested with every row of the §3.2 table).
@@ -168,6 +173,19 @@ The shell applies a pure predicate `cmd_cat_external(argc, argv)` to a stage or 
 - The pipeline check (`job_builtin`, `omvs.c:1861-1872`) must see the stage's words, not only the first. `sh_jobchk` passes one word per stage today, so phase 2 passes the split words to the predicate.
 - The registry's trust rule is unchanged: `/bin/cat` is a registry row like `/bin/hello`.
 - Escalation note: this changes how the shell resolves one existing word (card trigger); hence decision U2.
+
+### 3.6 Authorized surface in phase 2 (R211-9)
+The utilities themselves run unauthorized (§6). The shell changes do not all stay outside the authorized path.
+
+| Change | Runs authorized? | Why it is security-relevant | Routing |
+|---|---|---|---|
+| Built-in `-u` (U2b yes), `omvscmd.c` `cat` option set | **Yes**: inside the SVC 244 window (`run_builtin`, `omvs.c:489-501`) | Changes code executed with JSCBAUTH set | Human authorized-code approval before phase 2 writes it, and an independent privileged-code review of the diff |
+| `cmd_cat_external` predicate, `omvscmd.c` | No: called before `run_builtin` | Decides whether a `cat` command opens the window (built-in) or starts an unauthorized child. A wrong answer sends an operand form into the window. | Independent privileged-code review of the diff (it guards the window entry). Host tests over every row of §3.2. |
+| Simple-command path and pipeline check, `omvs.c` | No | The same routing decision, and the rule that a file built-in never runs in a pipeline (no window while a child exists, `omvs.c:484`) | As above |
+| U3b, `omvs.c` status report | No | None beyond the message | Normal review |
+
+- If the human chooses **U2b no**, no code that runs inside the window changes. The privileged-code review still covers the routing rows, because they decide entry to the window.
+- The card's Risk line is corrected accordingly: the earlier "no authorized code expected" was wrong for U2b yes.
 
 ## 4. Runtime contract of a utility
 
@@ -213,7 +231,7 @@ The shell applies a pure predicate `cmd_cat_external(argc, argv)` to a stage or 
 - No utility on this card needs more: `head -n 2147483647` is 4 words.
 
 ### 4.5 Option parsing (decision U4; evaluation §9.3)
-- **Recommended (R2):** musl 1.2.5 `src/misc/getopt.c`, copied unchanged with musl's MIT `COPYRIGHT` notice into `src/utils/lib/getopt.c`.
+- **Recommended (R2):** musl 1.2.5 `src/misc/getopt.c`, compiled unchanged from the pinned, hash-checked cache copy (§4.5.1). It is not copied into the repository.
   - Two OSE-owned stub headers satisfy its musl-internal includes: `locale_impl.h` (`#define __lctrans_cur(x) (x)`) and `stdio_impl.h` (`FLOCK`/`FUNLOCK` as no-ops, `weak_alias` empty).
   - It follows the XBD 12.2 guidelines:
     - grouped flags;
@@ -226,7 +244,62 @@ The shell applies a pure predicate `cmd_cat_external(argc, argv)` to a stage or 
   - External names (8 characters, upper-cased by cc370): `GETOPT`, `OPTARG`, `OPTIND`, `OPTERR`, `OPTOPT`, `__OPTPOS`, `__OPTRES` (from `__optreset`), `__GETOPT` (from `__getopt_msg`). They are distinct from one another, and libc370 defines none of them (U-E4). Phase 2 checks the link map.
   - **Why over `arg.h`:** `getopt()` is the interface POSIX defines and every later ported utility expects (OpenBSD failed partly on its absence, §9.2). It is plain C rather than control-flow macros, and it has no `abort()` path.
 - **Alternative (R2):** sbase `arg.h` (64 lines of `ARGBEGIN`/`EARGF` macros, MIT, compiles with cc370). Its `EARGF(x)` calls `abort()` if `x` returns, so each utility's `usage()` must exit; a host test would cover it.
-- **Fallback (R4):** `ut_getopt`, about 50 lines with the same behaviour, if the human declines both vendored files.
+- **Fallback (R4):** `ut_getopt`, about 50 lines with the same behaviour, if the human declines both new pins.
+
+### 4.5.1 How the parser source is consumed (ADR 0004; R211-8)
+ADR 0004 decision 4 says upstream source is not vendored. Decision 5 sends fetched sources to a cache outside Git, checked against the lock. ADR 0012 R2 says "Pin it under ADR 0004". The parser follows that route. Copying it into `src/` is not proposed.
+
+- **Lock entry (`ose.lock.json`, OSE's own lock; `dependencies.lock.json` is the vendored platform lock and is never edited in OSE):**
+
+  | Key | Value |
+  |---|---|
+  | `name` | `musl` |
+  | `role` | `getopt() for OSE utilities (src/misc/getopt.c only)` |
+  | `source_url` | `https://git.musl-libc.org/git/musl` |
+  | `commit` | `0784374d561435f7c787a555aeab8ede699ed298`: tag `v1.2.5`, a lightweight tag (`git ls-remote`, 2026-12-15). Commit subject "release 1.2.5", 2024-02-29 |
+  | `version` / `tag` | `1.2.5` / `v1.2.5` |
+  | `artifacts` | `https://musl.libc.org/releases/musl-1.2.5.tar.gz`, sha256 `a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4` |
+  | `files` (new optional key) | `src/misc/getopt.c` sha256 `6b027d4054958f58e8b626b28f84562c3616cc40eb196960c4d11f624cd4f2e2`; `COPYRIGHT` sha256 `f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af` |
+  | `license_spdx` | `MIT`, read from `COPYRIGHT` at the pin (ADR 0004 decision 6) |
+  | `redistribution` | `permitted (MIT; notice must accompany copies)` |
+  | `patches` | `[]` (R2: unchanged) |
+  | `pinned_by` | `ADR-0012 R2; OSE-211 U4` |
+
+  - **Hashing rule (upstream README):** the file hashes are over upstream bytes, not over a working tree.
+  - **Rework r3 evidence:** a shallow `git fetch` of the commit gave `git cat-file blob` hashes for `src/misc/getopt.c`, `COPYRIGHT` and `VERSION` that are byte-identical to the same files in the release tarball.
+  - **Second source for the tarball hash:** review r3 matched it independently against Debian and Buildroot records. The tag commit and the tarball therefore agree.
+  - **Signature:** the detached `.asc` signature has not been verified by OSE. Phase 2 records either a verification against a key fingerprint taken from a second source, or the human's acceptance of the hash and commit agreement above in its place.
+- **Manifest:** `upstream/musl/MANIFEST.md` (the ADR 0004 layout). It states:
+  - what is used (one file) and why (§9.3);
+  - the two stub headers and that they are OSE's;
+  - the build note (§4.5);
+  - the reconsider-when trigger of the register row.
+
+  There is no `patches/` directory, because R2 allows no patch.
+- **Notice:** `upstream/musl/COPYRIGHT`, a copy of the licence text at the pin. This follows the precedent of `upstream/platform/LICENSE`; it is licence text, not source.
+  - `OSEUTIL.manifest.json` carries the notice text, because the member XMIT contains object code derived from the file.
+  - A release-level notice is new for OSE: OSE has no `THIRD-PARTY.md` (the platform's one is not vendored, `ose.lock.json` `not_vendored`). Phase 2 adds `THIRD-PARTY.md` at the root, listing musl `getopt.c` (MIT) and pointing to `upstream/musl/COPYRIGHT`.
+- **Fetch and hash enforcement:** a new `scripts/upstream/fetch.py <component>` reads the lock entry. It then:
+  1. downloads the release asset to `artifacts/cache/<component>/` (already ignored by Git, `.gitignore:2`), unless the cached copy has the lock's sha256;
+  2. refuses an asset whose sha256 differs from the lock;
+  3. extracts only the files named in `files`. Each must be a regular tar member under the expected top directory: no links, absolute paths or `..`;
+  4. refuses any extracted file whose sha256 differs.
+
+  - The build never downloads. `tests/guest/omvs/build.sh` takes `getopt.c` only from the cache, and re-checks its sha256 against the lock before compiling. It fails with a message naming `fetch.py` if the copy is absent or differs.
+  - The build is offline once the cache is warm (ADR 0004 consequences).
+  - The fetch treats the download as untrusted: it is not run, it is opened only by the extractor, and the extractor runs with `-I`.
+- **Repository check:** `scripts/check_repo.py` already checks the lock's required keys, commit SHA and artifact sha256 format. Phase 2 extends it to check the new optional `files` key: 64-hex sha256 values and relative paths without `..`.
+  - Phase 2 also adds a check that no `getopt.c` exists under `src/`, so the file cannot be vendored by accident.
+  - `upstream/README.md` documents the new `files` key in the schema.
+- **Host tests (`tests/host/test_upstream_fetch.py`, no network):** run `fetch.py` against a local fake tarball and a fake lock. They check:
+  - an accepted asset;
+  - an asset hash mismatch is refused;
+  - a file hash mismatch is refused;
+  - a symlink member is refused;
+  - a `..` member is refused;
+  - only the named files are extracted.
+- **`arg.h`, if U4 picks the alternative:** the same route. sbase has no release asset at `c546c3a5`, so `fetch.py` fetches that commit with `git fetch --depth 1` instead. It checks the blob sha256 of `arg.h` and `LICENSE` against `files`, then copies them to the cache. The lock entry uses `artifacts: []`, plus `files` and `license_spdx` `MIT` from `LICENSE` at the pin.
+- **The other way, not recommended (U4b):** copy the file into `src/utils/lib/`. That conflicts with ADR 0004 decision 4, and accepted ADRs are not edited. It would need a new ADR, approved by the human, recording a narrow exception (single unchanged files under a set size, with the lock entry and a check that the copy matches the pinned blob). The pinned route above needs no exception and costs one script and its tests.
 
 ### 4.6 Per utility
 - **`cat [-u] [-]...`**
@@ -272,7 +345,7 @@ The shell applies a pure predicate `cmd_cat_external(argc, argv)` to a stage or 
   - The rows ship with the shell. The members ship with `OSEUTIL` (§7).
   - With the rows but without the members, the commands are refused before LOAD (`EXT_NOT_IN_LIBRARY`, U-E17). The shell does not depend on the package being present.
 - **Storage:** each utility links libose and the libc370 runtime, like PIPEC1 (144 765-byte module file). Its own data is a 4096-byte buffer or three 64-bit counters. A five-stage job is the shape OSE-209 measured under the 512 KiB floor (U-E15). Phase 2 measures the five-stage case again with the new modules.
-- **Authorization:** none. Unauthorized programs started by the shell like HELLO: no SVC 244, no APF, no files.
+- **Authorization:** none for the utilities. They are unauthorized programs started by the shell like HELLO: no SVC 244, no APF, no files. The shell-side changes are classified in §3.6.
 
 ## 7. Package boundary, build and deployment (decision U5)
 
@@ -296,7 +369,7 @@ The shell applies a pure predicate `cmd_cat_external(argc, argv)` to a stage or 
 **`OSEUTIL` as a separable unit (option (a), phase 2):**
 - **Metadata:** `src/utils/oseutil.ini`, in the `package.ini` format of `examples/*/package.ini`: `[package]` name `OSEUTIL`, version `0.1.0`, summary, description. It is extended with:
   - `[members]`: `CAT = cat/cat.c`, `WC = wc/wc.c`, `HEAD = head/head.c`, plus the shared `lib/utlib.c` and libose sources;
-  - `[notices]`: `lib/getopt.c` with musl's MIT `COPYRIGHT` (or `lib/arg.h` with the sbase MIT notice), as U4 decides.
+  - `[notices]`: musl `getopt.c` with `upstream/musl/COPYRIGHT` (or sbase `arg.h` with `upstream/sbase/LICENSE`), as U4 decides. The source itself comes from the cache (§4.5.1).
 - **Sources:** only under `src/utils/{cat,wc,head,lib}/`. `src/utils/hello` is untouched.
 - **Build:** a function in `tests/guest/omvs/build.sh` reads `oseutil.ini` and builds the three members in the pinned image with the stamps the other modules use. It writes:
   - `OSEUTIL.xmit`, a load library of only those members, reproducible as the other XMITs;
@@ -428,7 +501,7 @@ Under a lease. New suite `tests/guest/utils/`, OMVST registry plus the productio
 | OpenBSD `lib/libc/stdlib/getopt_long.c` (OpenBSD has no separate `getopt.c`; `getopt()` is in this file) | `d2e424d00fbb4f8ee22bca88b99d99999f4a9ed9` (`$OpenBSD: getopt_long.c,v 1.32 2020/05/27`) | ISC (Todd C. Miller 2002) plus BSD-2-Clause (NetBSD Foundation 2000), file header at the pin | 513 lines | Needs `err.h`/`warnx` (stdio, so diagnostics would go to TPUT, not fd 2) and `getopt.h`. Reads `POSIXLY_CORRECT` with `getenv`. Permutes arguments GNU-style unless `+` leads the option string or that variable is set. Long options and `optreset` are unused here. | **rejected:** an R3 patch (replace `warnx`, force POSIX mode) on 513 lines for a 50-line need |
 | toybox `lib/args.c` | `6a0c0ef5eeb2c43e4feef9781398c1718b8bddcb` | 0BSD (`LICENSE`); file: "Copyright 2006 Rob Landley" | 536 lines | Includes `toys.h` (the framework of §9.2); option strings generated at build time. | **rejected:** framework-bound |
 | BusyBox `libbb/getopt32.c` | `394f1002438211793dd23e2dba2ecb36c987eef6` | file: "Licensed under GPLv2 or later"; copyleft | 629 lines | Needs `libbb`; copyleft. | **rejected at desk review** |
-| musl `src/misc/getopt.c` | release 1.2.5, `https://musl.libc.org/releases/musl-1.2.5.tar.gz`, sha256 `a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4`. The `.asc` signature download timed out (30 s), so authenticity is **not verified**; phase 2 verifies the signature or a second source of the hash before copying. The git server timed out in rework r1. | `COPYRIGHT`: "musl as a whole is licensed under the following standard MIT license", "Copyright © 2005-2020 Rich Felker, et al." | 106 lines | Plain C, standard POSIX `getopt()`. Includes `locale_impl.h` and `stdio_impl.h` (musl-internal) for `__lctrans_cur`, `FLOCK`/`FUNLOCK` and `weak_alias`, which are satisfied by OSE stubs without editing the file (§9.5: RC 0). Uses `mbtowc` (`MB_LEN_MAX` 1). Its messages go through stdio, so they are suppressed with `:` and `opterr = 0` (§4.5). | **proposed (R2, recommended)**; the human decides on the vendored file and the new pin (U4) |
+| musl `src/misc/getopt.c` | release 1.2.5, `https://musl.libc.org/releases/musl-1.2.5.tar.gz`, sha256 `a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4`. Tag `v1.2.5` = commit `0784374d561435f7c787a555aeab8ede699ed298` (rework r3; its `getopt.c`, `COPYRIGHT` and `VERSION` blobs are byte-identical to the tarball's). Review r3 matched the tarball hash against Debian and Buildroot. The `.asc` signature is not verified by OSE (§4.5.1). | `COPYRIGHT`: "musl as a whole is licensed under the following standard MIT license", "Copyright © 2005-2020 Rich Felker, et al." | 106 lines | Plain C, standard POSIX `getopt()`. Includes `locale_impl.h` and `stdio_impl.h` (musl-internal) for `__lctrans_cur`, `FLOCK`/`FUNLOCK` and `weak_alias`, which are satisfied by OSE stubs without editing the file (§9.5: RC 0). Uses `mbtowc` (`MB_LEN_MAX` 1). Its messages go through stdio, so they are suppressed with `:` and `opterr = 0` (§4.5). | **proposed (R2, recommended)**, consumed from the pinned cache, not vendored (§4.5.1); the human decides on the new pin (U4) |
 | `ut_getopt` | – | OSE's own code | ~50 lines | Same behaviour as §4.5. | **fallback (R4)** if U4 declines both vendored parsers |
 
 ### 9.4 Outcome per utility
@@ -454,7 +527,10 @@ Under a lease. New suite `tests/guest/utils/`, OMVST registry plus the productio
 ## 10. Phase 2 files (after review and the human's approval)
 - **New:**
   - `src/utils/lib/utlib.c`, `src/utils/lib/utlib.h`;
-  - `src/utils/lib/getopt.c` and `src/utils/lib/musl/{locale_impl,stdio_impl}.h` (if U4 chooses musl), or `src/utils/lib/arg.h` (if U4 chooses `arg.h`);
+  - `src/utils/lib/musl/{locale_impl,stdio_impl}.h` (OSE stubs, if U4 chooses musl). `getopt.c` (or `arg.h`) is **not** added under `src/`; it comes from the cache (§4.5.1);
+  - `upstream/musl/MANIFEST.md`, `upstream/musl/COPYRIGHT` (or `upstream/sbase/MANIFEST.md`, `upstream/sbase/LICENSE`);
+  - `THIRD-PARTY.md` (release-level notice);
+  - `scripts/upstream/fetch.py`, `tests/host/test_upstream_fetch.py`;
   - `src/utils/cat/cat.c`, `src/utils/wc/wc.c`, `src/utils/head/head.c`;
   - `src/utils/oseutil.ini`;
   - `tests/host/c-utils/`, `tests/host/test_utils.py`;
@@ -471,13 +547,17 @@ Under a lease. New suite `tests/guest/utils/`, OMVST registry plus the productio
 ## Decisions for the human
 - **U1:** the first set on this card: `cat`, `wc`, `head` (recommended). `tail` and `tr` get their own cards. `true`, `false` and `sleep` wait for shell control operators.
 - **U2:** the built-in collision rule: (b) dispatch by operands (recommended; §3.2), including the change of `cat -` from "the file named `-`" to standard input (§3.3). Or (a), (c), (d) or (e).
-  - **U2b:** the built-in `cat` accepts and ignores `-u` (recommended), or keeps refusing it (§3.4). Independent of the U2 option.
+  - **U2b:** the built-in `cat` accepts and ignores `-u` (recommended), or keeps refusing it (§3.4). Independent of the U2 option. **U2b yes is an authorized-code change:** the built-in parses options inside the SVC 244 window. It needs your separate authorized-code approval, and an independent privileged-code review in phase 2 (§3.6). U2b no leaves the window's code unchanged.
 - **U3:** `EPIPE` gives status 141 with no message, and an interrupt gives 130 with no message (recommended).
   - **U3b:** the shell omits `exit status 141` for a non-last stage (recommended).
   - **U3c:** `wc` writes counts in POSIX order regardless of option order (recommended), diverging from z/OS (U-Z3).
 - **U4:** reuse:
   - R4 for the utilities, with no copyleft and no R3;
-  - for the option parser: vendor musl 1.2.5 `getopt.c` unchanged with its MIT notice and two OSE stub headers (R2, recommended; a new third-party file and source pin, signature to be verified); or sbase `arg.h` (R2); or the R4 `ut_getopt`.
+  - for the option parser, one of:
+    - musl 1.2.5 `getopt.c` unchanged, with two OSE stub headers (R2, recommended). It is a new pin in `ose.lock.json`, consumed under ADR 0004 from the hash-checked cache, not vendored. It brings a manifest, a notice, `THIRD-PARTY.md`, `scripts/upstream/fetch.py` and a lock-schema `files` key (§4.5.1). The signature is still to be verified, or the hash and commit agreement accepted in its place.
+    - sbase `arg.h` (R2), by the same route.
+    - The R4 `ut_getopt`.
+  - **U4b:** for a chosen R2 parser, the pinned-cache route of §4.5.1 (recommended, no ADR change), or a copy in `src/` under a new ADR exception to ADR 0004 decision 4 that you approve (not recommended).
 - **U5:** the package boundary: (a) `OSEUTIL` as a separable small package deployed in the OSE library, with the MVP install route as a later gating card (recommended). Or (b) or (c) on this card.
 
 ## Not settled here
@@ -500,3 +580,18 @@ Under a lease. New suite `tests/guest/utils/`, OMVST registry plus the productio
 |---|---|
 | R211-6 two contracts for built-in `cat -u FILE` | Split into its own decision U2b, independent of the U2 option (§3.4, Decisions). The §3.2 table, the compatibility entry and the tests (§8.1) state both outcomes. |
 | R211-7 musl not read; register rows without triggers | musl 1.2.5 obtained as a release tarball (sha256 recorded; signature not verified, download timed out). `getopt.c` read and compile-probed unchanged with two stub headers (RC 0). It is now the recommended parser, with `arg.h` the alternative (§4.5, §9.3, §9.5). The R0 and sbase-`cat` register rows now have real reconsideration triggers. |
+
+## Rework r3 (review `review/OSE-211-r3`, `ef3bdd7`)
+| Finding | Change |
+|---|---|
+| R211-8 parser copied without an ADR 0004 plan | The parser is no longer vendored. §4.5.1 defines the conforming route:
+
+- the `ose.lock.json` entry (commit `0784374d…`, now obtained with `git ls-remote`; release asset sha256; per-file blob sha256, with the git blobs checked identical to the tarball);
+- `upstream/musl/MANIFEST.md` and `COPYRIGHT`;
+- a root `THIRD-PARTY.md`;
+- `scripts/upstream/fetch.py`, with asset and file hash enforcement and a safe extractor;
+- a build that takes the file only from the cache and re-checks its hash;
+- `check_repo.py` extensions and host tests.
+
+`arg.h` follows the same route. A vendored copy is now the separate, not-recommended decision U4b (needs a new ADR). §4.5, §7, §9.3, §10 and the Decisions section were updated. |
+| R211-9 U2b changes authorized code | §3.6 classifies every shell change. The built-in's option parsing runs inside the SVC 244 window (`omvs.c:489-501`), so U2b yes needs the human's authorized-code approval and an independent privileged-code review. The `cmd_cat_external` and pipeline routing guard entry to the window and get the same review. U2b no leaves the window's code unchanged. The card's Risk and phase-2 scope are corrected. |

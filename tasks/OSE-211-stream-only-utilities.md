@@ -1,9 +1,9 @@
 # OSE-211 — First stream-only utilities (ADR 0014 tranche 1)
-Status: REVIEW (phase 1 rework r2, 2026-12-14: R211-6..7 addressed; awaiting independent high review r3, then the human's decisions U1–U5; phase 2 after approval)
+Status: REVIEW (phase 1 rework r3, 2026-12-15: R211-8..9 addressed; awaiting independent high review r4, then the human's decisions U1–U5 with U2b and U4b; phase 2 after approval)
 Milestone: post-M2 functionality track (ADR 0014 decision 3, first tranche; single-user lab)
 Dependencies: OSE-208 (terminal descriptors), OSE-209 (foreground pipelines), OSE-210 (full-screen terminal): all MERGED; ADR 0012, 0013, 0014, 0015 (Accepted)
 Owner: coordinator
-Risk: medium (first external user commands; process lifecycle, EBCDIC byte handling and possibly reused third-party source; no authorized code expected)
+Risk: medium (first external user commands; process lifecycle, EBCDIC byte handling and a new pinned third-party source consumed under ADR 0004. The utilities run unauthorized. Phase 2 changes the shell's routing into the SVC 244 window, and with U2b yes the built-in `cat` option parsing that runs inside it; both need an independent privileged-code review, and U2b yes needs separate human authorized-code approval: design note §3.6)
 Model tier: high
 Reviewer tier: high (independent)
 Budget: local-only
@@ -24,7 +24,7 @@ Goal: a small first set of external utilities that read fd 0 and write fd 1 (and
   - **Process and loading limits:** one running instance per module (ADR 0013 decision 4), so `cat | cat` is refused; keep and document it, or name the loading change as a separate card. Module names within 8 characters and their registry rows (`src/omvs/omvsreg.c`); 24-bit storage per module and per pipeline (OSE-205 budget); `tail`'s buffer bound.
   - **Packaging and build:** one load module per utility or one module under several names (as PROCT/PROCU), cc370 build in `tests/guest/omvs/build.sh` or a new production build script, the OSELOAD deployment, and whether utilities live under `src/utils/` (note: `src/utils/hello` is not changed without asking).
   - **Test plan:** host tests (byte-exact behaviour on EBCDIC input, option errors, exit status) and guest tests: each utility alone in line mode and in full screen, in a two-stage and a five-stage pipeline with a sha256 or count oracle, at EOF from the terminal, under PA1 (one affected call), and `_pstatus` back to its level after each case.
-- **Phase 2 (only after review and the human's approval of the set and the collision rule):** the utilities, registry rows, build and deployment, host and guest tests, `docs/compatibility.md` rows.
+- **Phase 2 (only after review and the human's approval of the set and the collision rule):** the utilities, registry rows, build and deployment, host and guest tests, `docs/compatibility.md` rows. **Authorized surface (R211-9):** the shell changes are classified in design note §3.6. The `cat` routing guards entry to the SVC 244 window. U2b yes changes code that runs inside it, so it needs separate human approval before it is written. Phase 2 review must include an independent privileged-code review of the `omvs.c`/`omvscmd.c` diff. **Parser source (R211-8):** consumed under ADR 0004 from a pinned, hash-checked cache, not vendored (design note §4.5.1).
 
 Non-goals: any file operand or path access (M-5; ADR 0014 tranche 2); running a utility inside the SVC 244 window or as a built-in; job control, signals, locale; changing ADR 0013's one-instance rule or OSE-204's pipe protocol on this card; `sort`, `grep`/regex, `sed`, `awk` (each a parser or algorithm that needs its own full reuse evaluation and card); changing libc370.
 
@@ -32,7 +32,13 @@ Non-goals: any file operand or path access (M-5; ADR 0014 tranche 2); running a 
 Spec §3.1, §3.5, §7–8; ADR 0012 (reuse), 0013 (process contract), 0014 (tranches), 0015; design notes OSE-208 (`docs/research/` terminal descriptors: D1, §2–§7), OSE-209 (`2026-12-13-foreground-pipelines-design.md`), OSE-210 (`2026-12-12-omvs-full-screen-design.md` §3, §6, §7, §16, §17); `docs/research/2026-12-11-m2-comparison-and-storage-budget.md`; `docs/research/reuse-candidates.md` (rows deferred by OSE-018/OSE-105: sbase, toybox, BSD userland, BusyBox, Heirloom); `docs/compatibility.md`; R0 code: `src/omvs/omvscmd.c` (built-in `cat`), `tests/guest/ipc/pipet.c` and `tests/guest/tty/ttyt.c` (stream test programs on libose fds), `src/omvs/omvsreg.c`; POSIX.1-2017 utility pages for each candidate; IBM z/OS UNIX System Services Command Reference for the same utilities.
 
 ## Allowed files / interfaces
-Phase 1: the design note under `docs/research/`, `docs/research/README.md`, `docs/research/reuse-candidates.md` (rows for this evaluation), `docs/status.md` (this card's row), this card, `tasks/usage.jsonl`. Phase 2: what the reviewed design names (expected: new utility sources, `src/omvs/omvsreg.c`, the shell's command resolution only if the collision rule needs it, the build and deployment scripts, host and guest tests, `docs/compatibility.md`). Nothing else without asking.
+Phase 1: the design note under `docs/research/`, `docs/research/README.md`, `docs/research/reuse-candidates.md` (rows for this evaluation), `docs/status.md` (this card's row), this card, `tasks/usage.jsonl`. Phase 2: what the reviewed design names (expected: new utility sources, `src/omvs/omvsreg.c`, the shell's command resolution only if the collision rule needs it, the build and deployment scripts, host and guest tests, `docs/compatibility.md`). If U4 picks an R2 parser, also as named in design note §4.5.1 and §10:
+- `ose.lock.json` (one new entry);
+- `upstream/<component>/MANIFEST.md` and its licence copy;
+- `THIRD-PARTY.md`;
+- `scripts/upstream/fetch.py` and its host test;
+- `scripts/check_repo.py` (the lock `files` key and the no-vendored-copy check);
+- `upstream/README.md` (schema). Nothing else without asking.
 
 ## Reuse check
 Full evaluation required at phase 1 (ADR 0012 item 1: non-trivial user-facing utilities, and `tr`/`wc` character handling).
@@ -146,6 +152,38 @@ Full evaluation required at phase 1 (ADR 0012 item 1: non-trivial user-facing ut
 - **Tests not run:** none applicable (documentation only). No guest and no lease.
 - **Decisions for the human:** U1–U5, now with U2b, and U4 proposing musl `getopt` (a vendored file and a new source pin).
 - **Next action:** independent high review r3 on `review/OSE-211-r3`, covering `3037f46` (IBM quotes) and this rework.
+
+### Rework r3 — 2026-12-15 (coordinator)
+- **Review:** `review/OSE-211-r3` `ef3bdd7` (fast-forward). Changes requested: R211-8, R211-9.
+- **Changed files:**
+  - the design note: new §3.6 and §4.5.1; edits to the Summary, §3.4, §4.5, §6, §7, §9.3, §10 and Decisions; a rework r3 table;
+  - `docs/research/reuse-candidates.md`: musl and `arg.h` rows;
+  - `docs/status.md`; this card (Status, Risk, phase-2 scope, allowed files); `tasks/usage.jsonl`.
+- **R211-8:**
+  - The parser is no longer copied into `src/`. It is pinned in `ose.lock.json` and fetched by a new `scripts/upstream/fetch.py` into `artifacts/cache/`, with asset and per-file sha256 enforcement and a safe extractor.
+  - The build takes it only from the cache and re-checks its hash.
+  - It comes with `upstream/musl/MANIFEST.md` and `COPYRIGHT`, a root `THIRD-PARTY.md`, the notice in `OSEUTIL.manifest.json`, `check_repo.py` checks and host tests.
+  - The musl commit is now obtained: tag `v1.2.5` = `0784374d561435f7c787a555aeab8ede699ed298` (lightweight tag; commit "release 1.2.5", 2024-02-29). Its `getopt.c`, `COPYRIGHT` and `VERSION` blobs are byte-identical to the tarball's (sha256 `6b027d40…`, `f9bc4423…`, `fe2b7c23…`).
+  - `arg.h` uses the same route.
+  - A vendored copy becomes decision U4b. It is not recommended, and would need a new ADR exception to ADR 0004 decision 4.
+- **R211-9:**
+  - §3.6 classifies every shell change. The built-in's option parsing runs inside the SVC 244 window (`omvs.c:489-501`, `auth_begin` before `cmd_call`).
+  - U2b yes therefore needs separate human authorized-code approval, and an independent privileged-code review.
+  - The routing predicate and pipeline check run outside the window but decide entry to it, so they get the same review.
+  - U2b no leaves the code that runs in the window unchanged.
+  - The Risk line's "no authorized code expected" is corrected.
+- **Commands run:**
+  - `git merge --ff-only review/OSE-211-r3` (RC 0);
+  - `git ls-remote https://git.musl-libc.org/git/musl refs/tags/v1.2.5` (RC 0);
+  - `git fetch --depth 1` of that commit into a scratch repository (RC 0);
+  - `git cat-file blob … | sha256sum` compared with the earlier tarball extraction (all three equal);
+  - `python scripts/check_repo.py` and `git diff --check` (results in the commit message).
+- **Not done:**
+  - The `.asc` signature is still not verified by OSE; phase 2 records it, or the human's acceptance of the hash and commit agreement.
+  - No `ose.lock.json` or script change on this card's phase 1: those are phase-2 files.
+  - No guest, no lease, no authorized execution.
+- **Decisions for the human:** U1–U5, with U2b (now marked as an authorized-code change) and U4b (cache route or ADR exception).
+- **Next action:** independent high review r4 on `review/OSE-211-r4`.
 
 ## Independent review and gate result
 
