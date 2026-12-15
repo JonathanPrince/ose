@@ -31,7 +31,7 @@ external_functions = _tl._external_functions
 
 SHELL = ["src/omvs/" + f for f in ("omvs.c", "omvsline.c", "omvsreg.c", "omvsexec.c", "omvsargs.c",
                                    "omvsenv.c", "omvscmd.c", "omvsterm.c", "omvsauth.c",
-                                   "omvsscr.c")]   # OSE-210
+                                   "omvsscr.c", "omvsredir.c")]   # OSE-210, OSE-212
 SHELL += ["src/process/" + f for f in ("prargv.c", "prenv.c", "prbind.c", "prstat.c", "prtab.c", "prspawn.c")]
 SHELL += ["src/ipc/osepipe.c", "src/ipc/osepipw.c", "src/ipc/osetty.c"]     # OSE-204, OSE-210
 FS = ["src/libose/osefs.c", "src/libose/osemap.c", "src/libose/osestub.c", "src/libose/osepfd.c",
@@ -161,7 +161,7 @@ class CatRouting(unittest.TestCase):
     def test_simple_cat_routes_by_operands_before_the_window(self):
         shell = _code("src/omvs/omvs.c")
         body = shell[shell.index("static void run_line(const char *line)\n{"):]
-        body = body[:body.index("g_status = run_builtin(b, argc, argv);")]
+        body = body[:body.index("g_status = run_builtin(b, argc, argv, redir ? rfile : 0, redir == SH_REDIR_APPEND);")]
         order = ["b = cmd_find(word);", 'strcmp(word, "cat") == 0', "sh_catext(cc, cv)", "b = 0;",
                  "if (!b) {", "run_job(stage, 1);"]
         pos = [body.index(o) for o in order]
@@ -203,6 +203,101 @@ class CatRouting(unittest.TestCase):
         bg = shell[shell.index("static void run_background(const char *line)"):]
         bg = bg[:bg.index("ose_spawn(")]
         self.assertNotIn("sh_catext", bg)
+
+
+@unittest.skipUnless(CC, "no host C compiler (gcc); set OSE_HOST_CC")
+class RedirTarget(unittest.TestCase):
+    """OSE-212 decision A1 (design note 2026-12-15 §5): rd_open over a fake
+    file layer that fails every call in turn."""
+
+    def test_rd_open(self):
+        with tempfile.TemporaryDirectory() as t:
+            exe = Path(t) / "test_omvsredir.exe"
+            cmd = [CC, "-std=gnu99", "-Wall", "-Werror", "-I", str(ROOT / "src" / "omvs"), "-o", str(exe),
+                   str(ROOT / "tests" / "host" / "c-omvs" / "test_omvsredir.c"),
+                   str(ROOT / "src" / "omvs" / "omvsredir.c")]
+            b = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(b.returncode, 0, f"compile failed:\n{b.stdout}\n{b.stderr}")
+            r = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+            m = re.search(r"SUMMARY (\d+) (\d+)", r.stdout)
+            self.assertIsNotNone(m, r.stdout)
+            self.assertEqual(int(m.group(2)), 0, r.stdout)
+            self.assertGreaterEqual(int(m.group(1)), 80)
+            self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_pure(self):
+        src = _code("src/omvs/omvsredir.c")
+        self.assertNotIn("__asm__", src)
+        self.assertNotIn("#include \"omvs.h\"", src)
+        for call in ("open(", "read(", "write(", "unlink(", "stat("):
+            self.assertIsNone(re.search(r"(?<![>\w])" + re.escape(call), src), call)
+
+
+class Redirection(unittest.TestCase):
+    """OSE-212 decisions G, W, O, S (design note 2026-12-15 §3-§7): the order
+    that keeps the target inside the SVC 244 window and every refusal before
+    a process or a window."""
+
+    def setUp(self):
+        self.shell = _code("src/omvs/omvs.c")
+        self.cmd = _code("src/omvs/omvscmd.c")
+
+    def body(self, src, head):
+        i = src.index(head)
+        return src[i:src.index("\n}\n", i)]
+
+    def test_run_builtin_window_order(self):
+        rb = self.body(self.shell, "static int run_builtin(")
+        self.assertIn("files = cmd_files(b) || rfile;", rb)
+        child = rb.index("ose_children() > 0")
+        begin = rb.index("auth_begin()")
+        tried = rb.index("try(do_builtin, &r)")
+        abort = rb.index("try(do_redir_abort, 0)")
+        end = rb.index("auth_end()", tried)
+        self.assertLess(child, begin)
+        self.assertLess(begin, tried)
+        self.assertLess(tried, abort)
+        self.assertLess(abort, end)
+        db = self.body(self.shell, "static int do_builtin(")
+        self.assertLess(db.index("cmd_rdbegin("), db.index("cmd_call("))
+        self.assertLess(db.index("cmd_call("), db.index("cmd_rdend(0)"))
+        # the target is opened nowhere else
+        self.assertEqual(self.shell.count("cmd_rdbegin("), 1)
+        self.assertEqual(self.cmd.count("rd_open("), 1)
+
+    def test_run_line_refusals_first(self):
+        rl = self.body(self.shell, "static void run_line(const char *line)\n{")
+        scan = rl.index("redir = sh_redir(buf, rfile, sizeof rfile, &bad);")
+        self.assertLess(scan, rl.index("n = sh_stages("))
+        self.assertLess(rl.index("if (redir < 0)"), rl.index("n = sh_stages("))
+        m5 = rl.index("if (redir && (bg || n > 1))")
+        self.assertLess(m5, rl.index("run_background(stage[0])"))
+        self.assertLess(m5, rl.index("run_job(stage, n)"))
+        wait = rl.index('strcmp(word, "wait") == 0')
+        self.assertLess(wait, rl.index("if (redir)", wait))
+        self.assertLess(rl.index("if (redir)", wait), rl.index("run_wait(msg)"))
+        ext = rl.index("if (!b) {")
+        self.assertLess(rl.index("say(REDIR_M5)", ext), rl.index("run_job(stage, 1)"))
+        self.assertIn("run_builtin(b, argc, argv, redir ? rfile : 0, redir == SH_REDIR_APPEND)", rl)
+        self.assertIn("run_builtin(cmd_null(), 0, 0, rfile, redir == SH_REDIR_APPEND)", rl)
+        self.assertEqual(self.shell.count("run_builtin("), 3)   # definition and two calls
+
+    def test_output_split(self):
+        """Decision O: standard output through cmd_put, diagnostics cmd_out."""
+        for name in ("b_echo", "b_pwd", "ls_dir", "b_ls", "b_export"):
+            self.assertIn("cmd_put(", self.body(self.cmd, f"static int {name}("), name)
+        ls = self.body(self.cmd, "static int ls_dir(")
+        self.assertIn('cmd_out(g_msg);\n        return 2;', ls)       # cannot open: diagnostic
+        cat = self.body(self.cmd, "static int cat_file(")
+        self.assertIn("if (g_sink >= 0) {", cat)
+        self.assertIn("sink_write(buf, n)", cat)                     # bytes as they are
+        for name in ("b_cd", "b_cp", "b_mkdir", "b_rm", "b_unset", "cp_one"):
+            self.assertNotIn("cmd_put(", self.body(self.cmd, f"static int {name}("), name)
+
+    def test_cat_input_is_output(self):
+        rb = self.body(self.cmd, "int cmd_rdbegin(")
+        self.assertLess(rb.index("same_path(argv[i], path)"), rb.index("rd_open("))
+        self.assertIn('"cat: %.200s: input file is output file"', rb)
 
 
 class SourceRules(unittest.TestCase):

@@ -42,6 +42,7 @@
 #include <ose/fs.h>
 #include "osemap.h"
 #include "omvs.h"
+#include "omvsredir.h"
 
 #define OMVS_OUT_MAX  160
 #define LS_MAX        512
@@ -80,6 +81,101 @@ static const char *why(int e)
 {
     return ose_strerror(e);
 }
+
+/* ---- OSE-212: standard output and its redirection (design note
+** 2026-12-15 §5-§7). g_sink is the target's descriptor while a redirected
+** built-in runs, inside the SVC 244 window; diagnostics stay on the
+** terminal (cmd_out). The first failed write is kept and reported once by
+** cmd_rdend; later lines are dropped. */
+static int  g_sink = -1;
+static int  g_sinkerr;
+static char g_sinkpath[OMVS_LINE_MAX + 1];
+
+static int sink_write(const char *b, int n)
+{
+    int w;
+
+    if (g_sinkerr)
+        return 1;
+    w = write(g_sink, b, n);
+    if (w != n) {
+        g_sinkerr = w < 0 ? errno : ENOSPC;
+        return 1;
+    }
+    return 0;
+}
+
+/* A line of standard output: the terminal, or the line and X'15' to the
+** redirection target. 0, or nonzero after a failure. */
+int cmd_put(const char *text)
+{
+    char line[sizeof g_msg + 1];
+    int n;
+
+    if (g_sink < 0)
+        return cmd_out(text);
+    n = strlen(text);
+    if (n + 1 > (int)sizeof line)
+        return sink_write(text, n) || sink_write("\n", 1);
+    memcpy(line, text, n);
+    line[n] = '\n';
+    return sink_write(line, n + 1);
+}
+
+int cmd_rdactive(void)
+{
+    return g_sink >= 0;
+}
+
+/* the file layer under rd_open (omvsredir.c); negative errno on failure */
+static int op_kind(const char *path, long *size)
+{
+    struct stat st;
+
+    if (stat(path, &st) != 0)
+        return errno == ENOENT ? RD_KIND_NONE : -errno;
+    *size = (long)st.st_size;
+    return S_ISDIR(st.st_mode) ? RD_KIND_DIR : RD_KIND_FILE;
+}
+
+static int op_open(const char *path, int mode)
+{
+    int fd;
+
+    if (mode == RD_READ)
+        fd = open(path, O_RDONLY);
+    else if (mode == RD_EXCL)
+        fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+    else
+        fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    return fd < 0 ? -errno : fd;
+}
+
+static int op_read(int fd, char *buf, int n)
+{
+    int r = read(fd, buf, n);
+
+    return r < 0 ? -errno : r;
+}
+
+static int op_write(int fd, const char *buf, int n)
+{
+    int w = write(fd, buf, n);
+
+    return w < 0 ? -errno : w;
+}
+
+static int op_close(int fd)
+{
+    return close(fd) != 0 ? -errno : 0;
+}
+
+static int op_unlink(const char *path)
+{
+    return unlink(path) != 0 ? -errno : 0;
+}
+
+static const RD_OPS g_rdops = {op_kind, op_open, op_read, op_write, op_close, op_unlink};
 
 /* "cmd: invalid option -- 'x'" for an argument starting with "-" (not "-"
 ** alone); stops at "--". Returns the index of the first operand, or -1
@@ -124,8 +220,8 @@ static int b_echo(int argc, char **argv)
         n += l;
         line[n] = '\0';
     }
-    rc = cmd_out(line);
-    if (rc) {
+    rc = cmd_put(line);
+    if (rc && g_sink < 0) {                 /* a target's error: cmd_rdend */
         sprintf(g_msg, "echo: write error (TPUT rc=%d)", rc);
         cmd_out(g_msg);
         return 1;
@@ -147,7 +243,7 @@ static int b_pwd(int argc, char **argv)
         cmd_out(g_msg);
         return 1;
     }
-    cmd_out(cwd);
+    cmd_put(cwd);
     return 0;
 }
 
@@ -204,10 +300,10 @@ static int ls_dir(const char *path, int all, int header)
     qsort(g_names, n, sizeof g_names[0], by_name);
     if (header) {
         sprintf(g_msg, "%.200s:", path);
-        cmd_out(g_msg);
+        cmd_put(g_msg);
     }
     for (i = 0; i < n; i++)
-        cmd_out(g_names[i]);
+        cmd_put(g_names[i]);
     if (more) {
         sprintf(g_msg, "ls: '%.200s': more than %d names; the rest are not shown", path, LS_MAX);
         cmd_out(g_msg);
@@ -238,12 +334,12 @@ static int b_ls(int argc, char **argv)
         }
         if (S_ISDIR(st.st_mode)) {
             if (header && i > first)
-                cmd_out("");
+                cmd_put("");
             r = ls_dir(argv[i], seen['a'], header);
             if (r > rc)
                 rc = r;
         } else {
-            cmd_out(argv[i]);
+            cmd_put(argv[i]);
         }
     }
     return rc;
@@ -262,12 +358,27 @@ static int cat_file(const char *path)
         cmd_out(g_msg);
         return 1;
     }
+    if (g_sink >= 0) {                  /* OSE-212 §6: to a file, the bytes as they are */
+        while ((n = read(fd, buf, sizeof buf)) > 0)
+            if (sink_write(buf, n)) {
+                close(fd);
+                return 1;               /* reported by cmd_rdend */
+            }
+        if (n < 0) {
+            sprintf(g_msg, "cat: %.200s: %s", path, why(errno));
+            cmd_out(g_msg);
+            close(fd);
+            return 1;
+        }
+        close(fd);
+        return 0;
+    }
     while ((n = read(fd, buf, sizeof buf)) > 0) {
         for (i = 0; i < n; i++) {
             unsigned char c = (unsigned char)buf[i];
             if (buf[i] == '\n') {
                 line[len] = '\0';
-                cmd_out(line);
+                cmd_put(line);
                 len = 0;
                 pending = 0;
                 continue;
@@ -276,7 +387,7 @@ static int cat_file(const char *path)
             pending = 1;
             if (len == OMVS_OUT_MAX) {
                 line[len] = '\0';
-                cmd_out(line);
+                cmd_put(line);
                 len = 0;
                 pending = 0;
             }
@@ -290,7 +401,7 @@ static int cat_file(const char *path)
     }
     if (pending) {
         line[len] = '\0';
-        cmd_out(line);
+        cmd_put(line);
     }
     close(fd);
     return 0;
@@ -514,7 +625,7 @@ static int b_export(int argc, char **argv)
     if (argc == 1) {
         for (i = 0; (name = sh_env_entry(i, &value)) != 0; i++) {
             sprintf(g_msg, "export %s='%s'", name, value);
-            cmd_out(g_msg);
+            cmd_put(g_msg);
         }
         return 0;
     }
@@ -588,4 +699,94 @@ const char *cmd_name(const void *b)
 int cmd_call(const void *b, int argc, char **argv)
 {
     return ((const BUILTIN *)b)->fn(argc, argv);
+}
+
+/* ---- OSE-212: the empty command and the redirection target */
+
+static int b_null(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    return 0;
+}
+
+static const BUILTIN g_null = {"omvs", b_null, 1};
+
+/* `> f` and `>> f` with no command word (design note §4): the target is
+** opened and closed; the name is only for messages. */
+const void *cmd_null(void)
+{
+    return &g_null;
+}
+
+/* Open the target for a redirected built-in; the caller is in the SVC 244
+** window. 0, or 1 after the message (the built-in must not run). */
+int cmd_rdbegin(const void *b, int argc, char **argv, const char *path, int append)
+{
+    char bk[OSE_PATH_MAX + 8];
+    int fd, e, r, i, opts = 1;
+
+    if (append && b != &g_null && strcmp(cmd_name(b), "cat") == 0) {
+        /* §6: cat f >> f would read the file while it is rewritten */
+        for (i = 1; i < argc; i++) {
+            if (opts && argv[i][0] == '-' && argv[i][1] != '\0') {
+                if (strcmp(argv[i], "--") == 0)
+                    opts = 0;
+                continue;
+            }
+            opts = 0;
+            if (same_path(argv[i], path)) {
+                sprintf(g_msg, "cat: %.200s: input file is output file", argv[i]);
+                cmd_out(g_msg);
+                return 1;
+            }
+        }
+    }
+    r = rd_open(&g_rdops, path, append, bk, sizeof bk, &fd, &e);
+    switch (r) {
+    case RD_OK:
+        break;
+    case RD_EUNLINK:
+        sprintf(g_msg, "omvs: %.120s: the backup copy %.120s could not be removed: %s", path, bk, why(e));
+        cmd_out(g_msg);
+        break;
+    case RD_EBACKUP:
+        sprintf(g_msg, "omvs: %.200s: cannot append, no backup copy: %s; the file is unchanged", path, why(e));
+        cmd_out(g_msg);
+        return 1;
+    case RD_EREWRITE:
+        sprintf(g_msg, "omvs: %.120s: append failed: %s; the previous content is in %.120s", path, why(e), bk);
+        cmd_out(g_msg);
+        return 1;
+    default:
+        sprintf(g_msg, "omvs: %.200s: %s", path, why(e));
+        cmd_out(g_msg);
+        return 1;
+    }
+    g_sink = fd;
+    g_sinkerr = 0;
+    strncpy(g_sinkpath, path, sizeof g_sinkpath - 1);
+    g_sinkpath[sizeof g_sinkpath - 1] = '\0';
+    return 0;
+}
+
+/* Close the target. 1 after a write or close error (message unless quiet,
+** after an ABEND the shell reports the ABEND instead). */
+int cmd_rdend(int quiet)
+{
+    int fd = g_sink, e = g_sinkerr;
+
+    if (fd < 0)
+        return 0;
+    g_sink = -1;
+    g_sinkerr = 0;
+    if (close(fd) != 0 && !e)
+        e = errno;
+    if (!e)
+        return 0;
+    if (!quiet) {
+        sprintf(g_msg, "omvs: %.200s: write error: %s", g_sinkpath, why(e));
+        cmd_out(g_msg);
+    }
+    return 1;
 }

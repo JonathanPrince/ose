@@ -58,7 +58,7 @@ Test IDs: guest tests `T-PSX-001`..`008` (`tests/guest/posix/`; first run `20261
 **OMVS shell built-ins (OSE-104, `src/omvs/omvscmd.c`, single-user lab only, ADR 0009).** Common to every row:
 - Built-ins run in the shell. Those that use files (cd, ls, cat, cp, mkdir, rm) run inside the shell's SVC 244 window on the OSE-102 layer, so the layer's limits above apply. A user without the SVC 244 grant gets `cmd: file access refused: this user has no SVC 244 grant`, exit status 1.
 - Access to a file is what UFSD allows on that object (human decision 2026-12-02). UFSD 1.5.2 checks only that a mount is writable (OSE-005 G-3), so in the lab the ADMIN user reaches every file. The built-ins add no access check of their own.
-- Words are split at blanks; `'...'` and `"..."` quote, with no escapes. There is no `$` expansion, globbing, redirection or `;`. OSE-209: `|` makes a foreground pipeline of external commands ("Shell command lines" below); a built-in cannot be a stage.
+- Words are split at blanks; `'...'` and `"..."` quote, with no escapes. There is no `$` expansion, globbing or `;`. OSE-209: `|` makes a foreground pipeline of external commands ("Shell command lines" below); a built-in cannot be a stage. OSE-212: `>` and `>>` redirect a built-in's standard output to a file ("Output redirection" below); every redirected built-in runs in the SVC 244 window, `echo`, `pwd`, `export` and `unset` included.
 - Messages follow GNU coreutils (`cmd: 'path': reason`, libc370's strerror words). Exit status 1 on failure, 2 for `ls` when an operand cannot be read and for any invalid `ls` option. Options: only `ls -a`; any other is `invalid option`. `--` ends options.
 - Exit status of an external command: its return code; 127 not found; 126 not run; 134 ABEND.
 - Guest checks: `omvscheck.REQUIRED` items `104-1`, `104-2`, `104-4` (session G of `tests/guest/omvs/omvs_guest.py`). Host: `tests/host/test_omvscmd.py`.
@@ -115,10 +115,32 @@ POSIX reference, quoted from The Open Group Base Specifications Issue 7, 2018 ed
 | `!` | not provided: `!` is read as a command word, not registered, status 127 | §2.9.2 | — |
 | Attention | absorbed while the shell waits (as for `wait`); a stage in a terminal read gets -1/EINTR; the next prompt's attention is taken as that one. **Observed limit:** lines the stages write to the terminal after the attention, until the shell's next prompt, may be lost (TSO; cf. OSE-208 finding 4): lost in run 20261213T161935Z-38034, shown in run 20261213T163729Z-38248; the job itself runs to its end in both | no signals: **divergence** (no SIGINT) | F-I |
 | No forced end | apart from a refused start, a job whose stages never end (a reader of an ended writer that ignores EOF, a writer that ignores EPIPE) keeps the shell waiting until LOGOFF; there is no SIGPIPE | **limit** | — |
-| Words of an external command | split as for a built-in (quotes removed) and passed as argv; a word containing a double quote cannot be passed (EINVAL), M1 passed the raw text | words are argv | OSE-101 `x_args_do_not_redirect` |
+| Words of an external command | split as for a built-in (quotes removed) and passed as argv; a word containing a double quote cannot be passed (EINVAL), M1 passed the raw text. OSE-212: an unquoted `>`, `>>`, `<` or `n>` is no longer a word character ("Output redirection" below); quote it to pass it | words are argv | OSE-101 `x_args_do_not_redirect` |
 | Refusal texts | `omvs: x: not started: <reason>` (the spawn path's, as for `&`); `_status` REFUSED is the spawn's errno | | OSE-101 `x_no_linklist_fallback`, `x_loaded_copy_refused` |
 
 Guest evidence: see the OSE-209 card's handoff (run ids and results).
+
+## Output redirection (OSE-212)
+
+**Single-user lab only; design `docs/research/2026-12-15-builtin-output-redirection-design.md`; human decisions A (A1), G, W, O, S of 2026-12-15.** Source: `src/omvs/omvsargs.c` (`sh_redir`), `src/omvs/omvs.c` (`run_line`, `run_builtin`), `src/omvs/omvscmd.c` (`cmd_put`, `cmd_rdbegin`, `cmd_rdend`), `src/omvs/omvsredir.c` (`rd_open`). Host: `tests/host/test_omvscmd.py` (`Redirection`, `RedirTarget`), `c-omvs/test_omvsenv.c` (`test_redir`), `c-omvs/test_omvsredir.c`. Guest: `tests/guest/redir`.
+
+POSIX reference: XCU §2.7, §2.7.2, §2.7.3, §2.8.1, §2.8.2, §2.9.1 (https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html, read 2026-12-15). z/OS: UNIX System Services Command Reference 3.1, `sh`, "File descriptors and redirection" (read 2026-12-15). Quotes in the design note §1.
+
+| Item | OSE behaviour | POSIX / z/OS UNIX | Test IDs |
+|---|---|---|---|
+| `cmd > file` | a built-in's standard output goes to `file`, created (mode 0644) or truncated before the built-in runs; its diagnostics stay on the terminal. Each output line is written with X'15' | §2.7.2: same | R-W, R-E; host `test_redir` |
+| `cmd >> file` | appended. **Not an atomic append:** UFSD 1.5.2 cannot append or seek (G-7), so the shell copies `file` to a backup `file.oseN` (N 0-9, a new name), rewrites `file` from the backup, removes the backup, then writes the output (decision A1). If the backup cannot be made, the file is unchanged (`cannot append, no backup copy`); if the rewrite fails, the message names the backup that holds the old content; status 1, the built-in does not run. Needs room for a second copy for a moment | §2.7.3: `O_APPEND`; IBM: "appended to the current contents" | R-B, R-F; host `RedirTarget` |
+| Forms | `>f`, `> f`, `>>f`, `>> f`, anywhere in the command (`> f echo a`); a quoted file name; `'>'` and `">"` are text | §2.7: same | host `test_redir` |
+| Only one | a second redirection in a command: `omvs: only one output redirection is supported`, status 2 (**divergence**: POSIX performs each in order; IBM allows one per descriptor) | §2.7 | R-R |
+| Not provided | `<`, `<>`, `n>` (a word of digits just before `>`: `2>f`), `>|`, `>&`, `>>>`: `omvs: redirection 'X' is not supported`, status 2, nothing runs (**divergence**; before OSE-212 these were word characters) | §2.7 | R-R |
+| No file name | `echo a >`, `> \| cat`, `> ''`: `omvs: syntax error: no file name after '>'`, status 2 | §2.10 grammar | R-R |
+| Where | built-ins (`echo`, `pwd`, `cd`, `ls`, `cat FILE`, `cp`, `mkdir`, `rm`, `export`, `unset`) and the empty command (`> f`, `>> f`: create or truncate, status 0). An external command, a stream-only `cat` (`cat > f`, `cat - > f`, which would run `/bin/cat`), a pipeline, a background command and `wait`: `omvs: output redirection is only for built-ins until M-5`, status 2, nothing starts and no file is created (**divergence** until M-5 gives programs file access) | §2.9.1 | R-R |
+| Output vs diagnostics | standard output: `echo`'s line, `pwd`'s directory, `ls`'s names, headers and blank lines, `cat`'s file, `export`'s list; everything else (errors, `cd`/`cp`/`mkdir`/`rm`/`unset` messages, test hooks) stays on the terminal | fd 1 / fd 2 | R-W; host `test_output_split` |
+| `cat FILE > f` | the bytes as they are (unlike `cat FILE` on the terminal, which displays); `cat f > f` empties `f` first, as POSIX; `cat f >> f`: `cat: f: input file is output file`, status 1, `f` unchanged | as POSIX `cat` | R-B, R-F |
+| Failures | the target cannot be opened (a directory, a missing directory, no space): `omvs: file: reason`, status 1, the built-in does not run; a write error: `omvs: file: write error: reason`, status 1 | §2.8.2: 1-125; IBM: 1 | R-F |
+| While processes run | a redirected built-in is refused like a file built-in: `x: file access is not available while processes exist (wait for them first)`, status 1, nothing opened (ADR 0013 decision 2) | | R-C |
+| `exit > f` | the existing operand check: `omvs: exit: operand must be a number 0-255`; the shell does not exit | | — |
+
 
 ## Full-screen terminal (OSE-210)
 

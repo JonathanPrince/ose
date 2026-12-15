@@ -60,19 +60,20 @@ UFSD can only write a file from offset 0 after truncating it (§1). `>>` therefo
 
 | | How | Old content if something fails | Cost |
 |---|---|---|---|
-| **A1 backup file** | copy `f` to a new file `f.ose-<pid>-<n>` in the same directory; open `f` with truncate; copy the backup back into `f`; run the built-in into `f`; close; remove the backup | always in `f` or in the backup: if the rewrite fails, the backup is kept and the message names it; status 1; the built-in does not run | twice the file's size in I/O and temporarily on disk; a create and an unlink per `>>` |
+| **A1 backup file** | copy `f` to a new file `f.oseN` (N 0-9) in the same directory; open `f` with truncate; copy the backup back into `f`; remove the backup; run the built-in into `f`; close | always in `f` or in the backup: if the rewrite fails, the backup is kept and the message names it; status 1; the built-in does not run | twice the file's size in I/O and temporarily on disk; a create and an unlink per `>>` |
 | A2 memory | read `f` into shell storage (bounded, e.g. 64 KiB), truncate, write it back, run the built-in | lost if the rewrite fails after the truncate | bounded by the 24-bit budget (OSE-205: shell bookkeeping under 150 KiB); a larger file is refused |
 | A3 none | `>` only; `>>` refused: "omvs: '>>' is not available: the file system cannot append" | n/a | none; `>>` waits for an append in UFSD (an upstream change needs the human's approval, OSE-005 route) |
 
 **Recommendation: A1.** It never leaves the old content only in memory, it is not bounded by shell storage, and it uses only calls the file layer already has (`open` read and write-truncate, `read`, `write`, `unlink`). Its weak points, recorded:
-- the backup name could exist already: `O_CREAT|O_EXCL` on it, and on `EEXIST` the next `n` (at most 10 tries, then refuse, status 1);
+- the backup name could exist already: `O_CREAT|O_EXCL` on it, and on `EEXIST` the next N (`.ose0` to `.ose9`, then refuse, status 1). The shell has no process id of its own to put in the name (phase 2 change from `f.ose-<pid>-<n>`);
+- the backup is removed as soon as the old content is back in `f`, before the built-in runs (phase 2: equally safe, since `f` then holds the old content, and it keeps the backup's life short); a failed removal is reported and the built-in still runs;
 - the directory must allow a new file; `>>` into a full file system fails before `f` is touched (the backup is written first);
 - every truncate is on UFSD's G-15 path (blocks handed out twice after a failed truncate, `docs/runbooks/ufsd-operator-rules.md`); A1 truncates `f` once, as `>` does, and only after the backup is complete;
 - `>>` to a file that is not a regular file (a directory) is refused before any copy (`EISDIR`).
 
 ## 6. Built-in output and diagnostics (proposal O)
 
-Split `cmd_out` into two functions:
+Split `cmd_out` into two functions (phase 2 names: `cmd_put` and `cmd_out`; the open and close are `cmd_rdbegin`/`cmd_rdend`, the A1 sequence `rd_open` in `src/omvs/omvsredir.c` over a table of file calls, so that the host test can fail each call):
 - `cmd_put(line)`: standard output. Without redirection, the terminal as now. With redirection, the line's bytes and X'15' (CP037 newline, OSE-211) written to the target fd.
 - `cmd_err(line)`: diagnostics, always the terminal (fd 2 behaviour).
 
@@ -86,7 +87,7 @@ Per built-in (every other line is a diagnostic):
 | `cat FILE` | the file (see below) |
 | `export` (no operand) | the `export NAME='value'` lines |
 | `cd`, `cp`, `mkdir`, `rm`, `unset` | nothing (they write diagnostics only) |
-| test hooks `_mkfile`, `_mkbin`, `_sha` (`tests/guest/omvs/omvsth.c`) | `_sha` prints its digest on standard output; the others nothing |
+| test hooks `_mkfile`, `_mkbin`, `_sha` (`tests/guest/omvs/omvsth.c`) | nothing: their lines are the guest oracle's markers and stay on the terminal (phase 2 change) |
 
 **`cat FILE > f`.** With redirection, the built-in `cat` copies bytes unchanged (the `cp_one` loop: `read` into a 4 KiB buffer, `write` the same count), so `cat a > b` gives `b` byte-identical to `a` (sha256 oracle in the guest test). Without redirection it stays the display it is today. This makes the built-in agree with POSIX `cat` whenever the output is a file.
 
@@ -102,7 +103,7 @@ Every redirection needs the window (the target is a UFSD file), also for built-i
 2. `auth_begin`; refused → as today.
 3. In `try()`: open the target (`>`: `O_WRONLY|O_CREAT|O_TRUNC`; `>>`: A1's sequence). On failure: "omvs: f: <strerror>", status 1, the built-in does not run (POSIX §2.8.2: 1..125; IBM: 1).
 4. In the same `try()`: the built-in, with `cmd_put` bound to the target fd.
-5. Close the target fd; for A1, remove the backup.
+5. Close the target fd (A1 removed its backup in step 3, before the built-in).
 6. If `try()` returned an ABEND code: a second `try()` closes the target fd if it is still open (the layer must not keep a descriptor the shell no longer knows), then the ABEND message as today.
 7. `auth_end`; JSCBAUTH still set → `fatal_end` as today.
 

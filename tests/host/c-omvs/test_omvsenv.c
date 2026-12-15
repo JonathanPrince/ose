@@ -2,7 +2,8 @@
 ** table and environment block (omvsenv.c), and the command-side block
 ** reader (src/cmds/oseenvw.c). OSE-209: pipeline stages and the `&` rule
 ** (sh_stages, the table of design note 2026-12-13 §2), the job checks
-** (sh_jobchk, §4) and LINE_PIPE (omvsline.c). Pure C; built by
+** (sh_jobchk, §4) and LINE_PIPE (omvsline.c). OSE-212: the output
+** redirection scan (sh_redir, design note 2026-12-15 §3). Pure C; built by
 ** tests/host/test_omvscmd.py. */
 #include <stdio.h>
 #include <string.h>
@@ -448,6 +449,129 @@ static void test_env(void)
     CHECK(sh_env_block(blk, sizeof blk) == OSE_ENVBLK_HDR && ose_envwalk(blk, sizeof blk, 0, 0) == 0, "empty block");
 }
 
+/* ---- OSE-212: sh_redir (design note 2026-12-15 §3) */
+
+/* want: the result; file: the target (for OUT/APPEND); rest: the line after
+** the operator and its word are blanked, compared word by word through
+** sh_split; bad: the refused operator (NOTSUP) */
+static void redir_is(const char *line, int want, const char *file, const char *rest, const char *bad)
+{
+    char buf[300], f[64], rb[300], wb[300], *av[SH_ARGS_MAX + 1], *wv[SH_ARGS_MAX + 1];
+    const char *b = "?";
+    int r, i, n, m;
+
+    strcpy(buf, line);
+    r = sh_redir(buf, f, sizeof f, &b);
+    CHECK(r == want, "redir [%s]: %d, want %d", line, r, want);
+    if (r != want)
+        return;
+    if (r == SH_REDIR_NOTSUP)
+        CHECK(strcmp(b, bad) == 0, "redir [%s]: bad [%s], want [%s]", line, b, bad);
+    if (r == SH_REDIR_NONE)
+        CHECK(strcmp(buf, line) == 0, "redir [%s]: line changed to [%s]", line, buf);
+    if (r != SH_REDIR_OUT && r != SH_REDIR_APPEND)
+        return;
+    CHECK(strcmp(f, file) == 0, "redir [%s]: file [%s], want [%s]", line, f, file);
+    CHECK(strlen(buf) == strlen(line), "redir [%s]: length changed", line);
+    strcpy(rb, buf);
+    strcpy(wb, rest);
+    n = sh_split(rb, av, SH_ARGS_MAX);
+    m = sh_split(wb, wv, SH_ARGS_MAX);
+    CHECK(n == m, "redir [%s]: rest [%s] has %d words, want %d ([%s])", line, buf, n, m, rest);
+    for (i = 0; i < n && i < m; i++)
+        CHECK(strcmp(av[i], wv[i]) == 0, "redir [%s]: rest word %d [%s], want [%s]", line, i, av[i], wv[i]);
+}
+
+static void test_redir(void)
+{
+    char buf[300], f[8];
+    const char *b;
+    int i;
+
+    /* none: the line is untouched */
+    redir_is("echo a b", SH_REDIR_NONE, 0, 0, 0);
+    redir_is("echo '>' \">>\" a'>'b", SH_REDIR_NONE, 0, 0, 0);
+    redir_is("echo 'a < b'", SH_REDIR_NONE, 0, 0, 0);
+    redir_is("echo '2>f'", SH_REDIR_NONE, 0, 0, 0);
+    redir_is("", SH_REDIR_NONE, 0, 0, 0);
+    redir_is("echo 'open > f", SH_REDIR_NONE, 0, 0, 0);    /* left to sh_stages */
+    /* > and >>, blanks or none, quoted words */
+    redir_is("echo a > f", SH_REDIR_OUT, "f", "echo a", 0);
+    redir_is("echo a >f", SH_REDIR_OUT, "f", "echo a", 0);
+    redir_is("echo a>f", SH_REDIR_OUT, "f", "echo a", 0);
+    redir_is("echo a >\tf b", SH_REDIR_OUT, "f", "echo a b", 0);
+    redir_is("> f", SH_REDIR_OUT, "f", "", 0);
+    redir_is(">f", SH_REDIR_OUT, "f", "", 0);
+    redir_is("echo a >> f", SH_REDIR_APPEND, "f", "echo a", 0);
+    redir_is("echo a>>f", SH_REDIR_APPEND, "f", "echo a", 0);
+    redir_is(">> f", SH_REDIR_APPEND, "f", "", 0);
+    redir_is("> f echo a", SH_REDIR_OUT, "f", "echo a", 0);
+    redir_is("echo > f a", SH_REDIR_OUT, "f", "echo a", 0);
+    redir_is("echo a > 'x y'", SH_REDIR_OUT, "x y", "echo a", 0);
+    redir_is("echo a > \"/tmp/a b\"c", SH_REDIR_OUT, "/tmp/a bc", "echo a", 0);
+    redir_is("echo a > /u/x/f.txt", SH_REDIR_OUT, "/u/x/f.txt", "echo a", 0);
+    redir_is("echo 'a > b' > f", SH_REDIR_OUT, "f", "echo 'a > b'", 0);
+    redir_is("echo a2>f", SH_REDIR_OUT, "f", "echo a2", 0);        /* not all digits */
+    redir_is("echo '2'>f", SH_REDIR_OUT, "f", "echo '2'", 0);      /* quoted: not a descriptor */
+    redir_is("echo 2x>f", SH_REDIR_OUT, "f", "echo 2x", 0);
+    /* a pipeline or & stays in the line (refused later by run_line, §4) */
+    redir_is("echo a > f | cat", SH_REDIR_OUT, "f", "echo a | cat", 0);
+    redir_is("echo a > f &", SH_REDIR_OUT, "f", "echo a &", 0);
+    redir_is("echo a > f|cat", SH_REDIR_OUT, "f", "echo a |cat", 0);
+    redir_is("hello 1 > f", SH_REDIR_OUT, "f", "hello 1", 0);
+    /* refused operators */
+    redir_is("echo a < f", SH_REDIR_NOTSUP, 0, 0, "<");
+    redir_is("cat <f", SH_REDIR_NOTSUP, 0, 0, "<");
+    redir_is("echo a <> f", SH_REDIR_NOTSUP, 0, 0, "<");
+    redir_is("echo a 2> f", SH_REDIR_NOTSUP, 0, 0, "n>");
+    redir_is("echo a 2>f", SH_REDIR_NOTSUP, 0, 0, "n>");
+    redir_is("echo a 1>f", SH_REDIR_NOTSUP, 0, 0, "n>");
+    redir_is("echo a 12>>f", SH_REDIR_NOTSUP, 0, 0, "n>");
+    redir_is("2>f", SH_REDIR_NOTSUP, 0, 0, "n>");
+    redir_is("echo a|2>f", SH_REDIR_NOTSUP, 0, 0, "n>");
+    redir_is("echo a >| f", SH_REDIR_NOTSUP, 0, 0, ">|");
+    redir_is("echo a >& f", SH_REDIR_NOTSUP, 0, 0, ">&");
+    redir_is("echo a >&2", SH_REDIR_NOTSUP, 0, 0, ">&");
+    redir_is("echo a >>> f", SH_REDIR_NOTSUP, 0, 0, ">>>");
+    redir_is("echo a >>| f", SH_REDIR_NOTSUP, 0, 0, ">|");
+    redir_is("echo a ><f", SH_REDIR_NOTSUP, 0, 0, "<");
+    redir_is("echo a > f < g", SH_REDIR_NOTSUP, 0, 0, "<");
+    /* two redirections */
+    redir_is("echo a > f > g", SH_REDIR_TWO, 0, 0, 0);
+    redir_is("echo a >f>g", SH_REDIR_TWO, 0, 0, 0);
+    redir_is("echo a >> f > g", SH_REDIR_TWO, 0, 0, 0);
+    redir_is("> f > g", SH_REDIR_TWO, 0, 0, 0);
+    redir_is("echo a > f | cat > g", SH_REDIR_TWO, 0, 0, 0);
+    /* no file word */
+    redir_is("echo a >", SH_REDIR_NOFILE, 0, 0, 0);
+    redir_is("echo a >   ", SH_REDIR_NOFILE, 0, 0, 0);
+    redir_is("echo a >>", SH_REDIR_NOFILE, 0, 0, 0);
+    redir_is(">", SH_REDIR_NOFILE, 0, 0, 0);
+    redir_is("echo a > | cat", SH_REDIR_NOFILE, 0, 0, 0);
+    redir_is("echo a > &", SH_REDIR_NOFILE, 0, 0, 0);
+    redir_is("echo a > ''", SH_REDIR_NOFILE, 0, 0, 0);
+    redir_is("echo a > \"\"", SH_REDIR_NOFILE, 0, 0, 0);
+    /* an open quote in the file word */
+    redir_is("echo a > 'f", SH_REDIR_QUOTE, 0, 0, 0);
+    redir_is("echo a >\"f g", SH_REDIR_QUOTE, 0, 0, 0);
+    /* too long for the buffer: 7 characters fit in f[8], 8 do not */
+    strcpy(buf, "echo > abcdefg");
+    CHECK(sh_redir(buf, f, sizeof f, &b) == SH_REDIR_OUT && strcmp(f, "abcdefg") == 0, "redir: 7 fit");
+    strcpy(buf, "echo > abcdefgh");
+    CHECK(sh_redir(buf, f, sizeof f, &b) == SH_REDIR_LONG, "redir: 8 do not fit");
+    strcpy(buf, "echo > 'abcdefgh'");
+    CHECK(sh_redir(buf, f, sizeof f, &b) == SH_REDIR_LONG, "redir: 8 quoted do not fit");
+    /* every unquoted > and < is seen, wherever it is in a 255-character line */
+    for (i = 0; i < 250; i += 7) {
+        char line[300];
+        memset(line, 'a', 250);
+        line[250] = '\0';
+        line[i] = '<';
+        strcpy(buf, line);
+        CHECK(sh_redir(buf, f, sizeof f, &b) == SH_REDIR_NOTSUP, "redir: < at %d", i);
+    }
+}
+
 int main(void)
 {
     test_split();
@@ -456,6 +580,7 @@ int main(void)
     test_jobchk();
     test_catext();
     test_line();
+    test_redir();
     printf("SUMMARY %d %d\n", g_ok, g_fail);
     return g_fail ? 1 : 0;
 }
