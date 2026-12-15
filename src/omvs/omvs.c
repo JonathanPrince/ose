@@ -186,6 +186,7 @@ typedef struct {
     int ticks;                          /* 100 ms ticks waited after a refusal */
     int status;
     unsigned sp_us, wt_us;              /* H-F2: spawning, then waiting (TOD) */
+    int rc[SH_STAGES_MAX];              /* OSE-211: each reaped stage's status (stage_end), -1 if none */
 } SHJOB;
 static SHJOB g_job;
 
@@ -374,6 +375,12 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
                      g_job.ended, g_job.ticks, g_job.status, g_job.sp_us, g_job.wt_us);
         for (k = 0; k < g_job.n; k++)
             at += sprintf(msg + at, " %d", g_job.pid[k]);
+        term_put(msg);
+        /* OSE-211: every stage's status (U3b hides 141), on a line of its own:
+        ** hook lines stay under 80 columns (rows are not joined) */
+        at = sprintf(msg, "OMVST JOBRC");
+        for (k = 0; k < g_job.n; k++)
+            at += sprintf(msg + at, " %d", g_job.rc[k]);
         term_put(msg);
     } else if (strncmp(arg, "_childhook ", 11) == 0) {
         ose_test_hook(arg[11] - '0');
@@ -2093,9 +2100,11 @@ static void run_job(char **stage, int n)
     g_job.wt_us = tod_us() - t1;
     /* messages in stage order, after the job (§5) */
     st = 0;
-    for (k = 0; k < n; k++)
+    for (k = 0; k < n; k++) {
+        g_job.rc[k] = -1;
         if (done[k] == 1)
-            st = stage_end(word[k], &ends[k], k < n - 1);
+            st = g_job.rc[k] = stage_end(word[k], &ends[k], k < n - 1);
+    }
     if (refused >= 0)
         g_status = (g_job.ended > 0 || !done[n - 1]) ? (rc == ENOENT ? 127 : 126) : st;
     else if (g_job.ended > 0)

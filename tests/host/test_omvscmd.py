@@ -187,6 +187,9 @@ class CatRouting(unittest.TestCase):
         shell = _code("src/omvs/omvs.c")
         self.assertIn("!(quiet && (e->rc & 0xFF) == 141)", shell)
         self.assertEqual(re.findall(r"stage_end\(word\[k\], &ends\[k\], ([^)]*)\)", shell), ["k < n - 1"])
+        # the test build's _job line reports every stage's status (RCS), so a
+        # guest test can see the 141 that U3b no longer prints
+        self.assertIn('"OMVST JOBRC"', shell)
 
     def test_background_cat_unchanged(self):
         shell = _code("src/omvs/omvs.c")
