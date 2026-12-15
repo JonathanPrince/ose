@@ -705,7 +705,10 @@ def session_cmds(s: Tso, dsn, checks, data):
     checks["c_cat"] = made and all_of([
         step("cat f1", "cat", ["line 1", "line 2", "line 3"], 0),
         step("cat nofile", "cat-missing", ["cat: nofile: No such file or directory"], 1),
-        step("cat", "cat-none", ["cat: reading the terminal is not supported; name a file"], 1),
+        # OSE-211 U2: "cat" alone now runs /bin/cat (reads the terminal), so the
+        # built-in's no-operand message is no longer reachable; U2b: -u accepted
+        step("cat -x f1", "cat-badopt", ["cat: invalid option -- 'x'"], 1),
+        step("cat -u f1", "cat-u", ["line 1", "line 2", "line 3"], 0),
         step(f"cat {D}", "cat-dir", [f"cat: {D}: Is a directory"], 1)])
     checks["c_ls"] = all_of([
         step("ls", "ls", ["f1"], 0),

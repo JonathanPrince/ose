@@ -5,6 +5,8 @@
 //* tests/guest/omvs/omvs_guest.py: the XMIT's 80-byte EBCDIC records
 //* replace the XMIT marker card; the deck goes to reader 001A.
 //* Same method and fail-closed guard as jcl/hello/deploy.jcl (OSE-004).
+//* OSE-211: staging space raised (20,10) to (150,50) trk: OSEUTIL made
+//* the XMIT 2.8 MB and STAGE ended SB37 (run 20261215T071424Z-51791).
 //DELOLD   EXEC PGM=IDCAMS
 //SYSPRINT DD  SYSOUT=*
 //SYSIN    DD  *
@@ -21,7 +23,7 @@
 //SYSPRINT DD  SYSOUT=*
 //SYSIN    DD  DUMMY
 //SYSUT2   DD  DSN={HLQ}.OSE.OMVS.XMIT,DISP=(NEW,CATLG,DELETE),
-//             UNIT=SYSDA,SPACE=(TRK,(20,10),RLSE),
+//             UNIT=SYSDA,SPACE=(TRK,(150,50),RLSE),
 //             DCB=(RECFM=FB,LRECL=80,BLKSIZE=3120)
 //SYSUT1   DD  DATA,DLM={DLM}
 {XMIT}

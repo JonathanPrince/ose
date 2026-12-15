@@ -32,6 +32,12 @@ typedef struct {
 
 static const REGENT registry[] = {
     {"/bin/hello", "HELLO"},        /* OSE-004 hello: prints a line, returns its PARM */
+    /* OSE-211: the stream utilities of package OSEUTIL (src/utils/oseutil.ini).
+    ** The rows ship with the shell, the members with the package: without a
+    ** member the command is refused before LOAD (EXT_NOT_IN_LIBRARY). */
+    {"/bin/cat", "CAT"},            /* cat [-u] [-]...: fd 0 to fd 1 (U2: no file operand) */
+    {"/bin/wc", "WC"},              /* wc [-c|-m] [-lw] */
+    {"/bin/head", "HEAD"},          /* head [-n number] */
 #ifdef OMVS_TEST_HOOKS
     /* test build only (OMVST): never in the OMVS registry */
     {"/bin/osejscb", "OSEJSCB"},    /* reads JSCBAUTH while it runs (acceptance 6) */

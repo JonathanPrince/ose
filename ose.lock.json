@@ -47,6 +47,46 @@
       "verified_date": "2026-11-26",
       "verified_by": "OSE-002 (coordinator session, high tier)",
       "notes": "Annotated tag object 60d74845. Newest overall is v3.2.0. Go program (go.mod). Per README, v2+ builds entirely on the host and 'MVS is only touched by make deploy'; the deploy transport is for OSE-004 to establish."
+    },
+    {
+      "name": "musl",
+      "role": "getopt() for the OSE utilities (OSE-211): src/misc/getopt.c only, compiled unchanged",
+      "source_url": "https://git.musl-libc.org/git/musl",
+      "commit": "0784374d561435f7c787a555aeab8ede699ed298",
+      "version": "1.2.5",
+      "tag": "v1.2.5",
+      "artifacts": [
+        {
+          "url": "https://musl.libc.org/releases/musl-1.2.5.tar.gz",
+          "sha256": "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4"
+        }
+      ],
+      "archive_root": "musl-1.2.5",
+      "files": [
+        {
+          "path": "src/misc/getopt.c",
+          "sha256": "6b027d4054958f58e8b626b28f84562c3616cc40eb196960c4d11f624cd4f2e2"
+        },
+        {
+          "path": "COPYRIGHT",
+          "sha256": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af"
+        }
+      ],
+      "license_spdx": "MIT",
+      "license_evidence": "COPYRIGHT at the pin: 'musl as a whole is licensed under the following standard MIT license'; copy in upstream/musl/COPYRIGHT",
+      "redistribution": "permitted (MIT; the notice must accompany copies: upstream/musl/COPYRIGHT, THIRD-PARTY.md, OSEUTIL.manifest.json)",
+      "patches": [],
+      "pinned_by": "ADR-0012 R2; OSE-211 decisions U4 and U4b (human, 2026-12-15)",
+      "verified_date": "2026-12-15",
+      "verified_by": "OSE-211 phase 2 (coordinator, high tier)",
+      "signature": {
+        "url": "https://musl.libc.org/releases/musl-1.2.5.tar.gz.asc",
+        "sha256": "d9030116fd03e4acfa0b665a13a5de46110296b4e30bb8e67be1f08af29f6306",
+        "key_fingerprint": "836489290BB6B70F99FFDA0556BCDB593020450F",
+        "result": "gpg --verify: Good signature from 'musl libc <musl@libc.org>', 2026-12-15",
+        "key_sources": "https://musl.libc.org/musl.pub and Debian musl 1.2.5-3 debian/upstream/signing-key.asc (byte-identical, sha256 bf6baaa63c2c4958636850a24bb9d2d514c8b6a1b3ab9c08f3b75910fb6f57be)"
+      },
+      "notes": "Consumed under ADR-0004 decisions 4-5: never vendored; scripts/upstream/fetch.py musl fetches the asset into artifacts/cache/musl/ and extracts only the files listed, each hash-checked. 'files' and 'archive_root' are OSE-only optional keys (checked by scripts/check_repo.py). Git blobs of getopt.c, COPYRIGHT and VERSION at the commit equal the tarball's (OSE-211 rework r3). Manifest: upstream/musl/MANIFEST.md."
     }
   ],
   "excluded": [

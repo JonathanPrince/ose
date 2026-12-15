@@ -156,6 +156,36 @@ class RepoCopy(unittest.TestCase):
         p.write_text(json.dumps(d), encoding="utf-8")
         self.assertTrue(any("'ufsd' is pinned in both locks" in e for e in check_repo.check_lock(self.tmp)))
 
+    def _musl(self, mutate):
+        p = self.tmp / "ose.lock.json"
+        d = json.loads(p.read_text(encoding="utf-8"))
+        mutate(next(c for c in d["components"] if c["name"] == "musl"))
+        p.write_text(json.dumps(d), encoding="utf-8")
+        return check_repo.check_lock(self.tmp)
+
+    def test_lock_files_key_valid_in_real_lock(self):
+        self.assertEqual(self._musl(lambda c: None), [])
+
+    def test_lock_files_key_rejects_unsafe_path_and_bad_hash(self):
+        def bad(c):
+            c["files"][0]["path"] = "../src/misc/getopt.c"
+            c["files"][1]["sha256"] = "abc"
+        errs = self._musl(bad)
+        self.assertTrue(any("without '..'" in e for e in errs), errs)
+        self.assertTrue(any("'COPYRIGHT' needs 64-hex sha256" in e for e in errs), errs)
+
+    def test_lock_files_key_needs_archive_root(self):
+        errs = self._musl(lambda c: c.pop("archive_root"))
+        self.assertTrue(any("archive_root" in e for e in errs), errs)
+
+    def test_vendored_copy_of_a_cache_pinned_file_fails(self):
+        self.assertEqual(check_repo.check_no_vendored_upstream(self.tmp), [])
+        p = self.tmp / "src" / "utils" / "lib" / "getopt.c"
+        p.parent.mkdir(parents=True)
+        p.write_text("/* copy */\n", encoding="utf-8")
+        errs = check_repo.check_no_vendored_upstream(self.tmp)
+        self.assertTrue(any("src/utils/lib/getopt.c" in e and "ADR-0004" in e for e in errs), errs)
+
     def test_local_edit_to_a_vendored_platform_file_fails(self):
         p = self.tmp / "scripts/lib/common.sh"
         p.write_bytes(p.read_bytes() + b"# local edit\n")

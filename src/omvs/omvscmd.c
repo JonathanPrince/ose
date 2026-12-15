@@ -300,7 +300,11 @@ static int b_cat(int argc, char **argv)
 {
     int first, i, rc = 0;
 
-    first = options(argc, argv, "", 0);
+    /* OSE-211 U2b (human decision 2026-12-15, authorized-code change
+    ** approved): -u is accepted and ignored, as POSIX allows it with file
+    ** operands; every line is written at once anyway. Runs inside the SVC
+    ** 244 window (omvs.c run_builtin). */
+    first = options(argc, argv, "u", 0);
     if (first < 0)
         return 1;
     if (first == argc) {

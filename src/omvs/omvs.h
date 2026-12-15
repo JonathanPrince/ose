@@ -94,6 +94,9 @@ int  sh_split(char *line, char **argv, int max); /* in place; argc or SH_SPLIT_*
 #define SH_PIPE_AMP      (-4)               /* an `&` other than a trailing one */
 #define SH_PIPE_BGPIPE   (-5)               /* a trailing `&` after a `|`  */
 int  sh_stages(char *line, char **stage, int max, int *bg);
+/* OSE-211 U2: 1 if "cat ..." (argv[0] "cat") runs /bin/cat, 0 if the
+** built-in: external when every operand is "-" or there is none. */
+int  sh_catext(int argc, char *const argv[]);
 int  sh_haspipe(const char *line);          /* 1: an unquoted `|` in line  */
 
 /* OSE-209 §4 checks 2-5, before anything is started (no side effect): n

@@ -186,6 +186,7 @@ typedef struct {
     int ticks;                          /* 100 ms ticks waited after a refusal */
     int status;
     unsigned sp_us, wt_us;              /* H-F2: spawning, then waiting (TOD) */
+    int rc[SH_STAGES_MAX];              /* OSE-211: each reaped stage's status (stage_end), -1 if none */
 } SHJOB;
 static SHJOB g_job;
 
@@ -374,6 +375,12 @@ static int run_hook(const char *arg, SHELLCTX *ctx, int len)
                      g_job.ended, g_job.ticks, g_job.status, g_job.sp_us, g_job.wt_us);
         for (k = 0; k < g_job.n; k++)
             at += sprintf(msg + at, " %d", g_job.pid[k]);
+        term_put(msg);
+        /* OSE-211: every stage's status (U3b hides 141), on a line of its own:
+        ** hook lines stay under 80 columns (rows are not joined) */
+        at = sprintf(msg, "OMVST JOBRC");
+        for (k = 0; k < g_job.n; k++)
+            at += sprintf(msg + at, " %d", g_job.rc[k]);
         term_put(msg);
     } else if (strncmp(arg, "_childhook ", 11) == 0) {
         ose_test_hook(arg[11] - '0');
@@ -1858,12 +1865,16 @@ static void fs_tick(void)
         fs_draw();
 }
 
-/* OSE-209 §4 check 2: a stage that names a built-in, `wait` or `exit`. */
+/* OSE-209 §4 check 2: a stage that names a built-in, `wait` or `exit`.
+** OSE-211 U2: a "cat" stage is not judged here; run_job has already
+** refused every cat stage that needs the built-in (sh_catext). */
 static int job_builtin(const char *w)
 {
     const char *e = "exit";
     int i;
 
+    if (strcmp(w, "cat") == 0)
+        return 0;
     if (cmd_find(w) || strcmp(w, "wait") == 0)
         return 1;
     for (i = 0; i < 4 && w[i] && tolower((unsigned char)w[i]) == e[i]; i++)
@@ -1877,8 +1888,10 @@ static const char *job_resolve(const char *w)
 }
 
 /* How a reaped stage ended: M1's message (nothing for status 0) and its
-** exit status (OSE-209 §5). */
-static int stage_end(const char *word, const PR_EXIT *e)
+** exit status (OSE-209 §5). OSE-211 U3b: quiet (a stage that is not the
+** last) omits "exit status 141", a stage ended by EPIPE, as POSIX shells
+** print nothing for SIGPIPE. */
+static int stage_end(const char *word, const PR_EXIT *e, int quiet)
 {
     char msg[OMVS_LINE_MAX + 60];
 
@@ -1897,7 +1910,7 @@ static int stage_end(const char *word, const PR_EXIT *e)
         say(msg);
         return PR_NOTRUN;
     }
-    if (e->rc & 0xFF) {
+    if ((e->rc & 0xFF) && !(quiet && (e->rc & 0xFF) == 141)) {
         sprintf(msg, "omvs: %.200s: exit status %d", word, e->rc & 0xFF);
         say(msg);
     }
@@ -1944,6 +1957,13 @@ static void run_job(char **stage, int n)
         }
         word[k] = av[k][0];
         done[k] = 0;
+        /* OSE-211 U2: a cat stage with a file operand needs the built-in,
+        ** which cannot run in a pipeline (nor run as a process). */
+        if (strcmp(word[k], "cat") == 0 && !sh_catext(c, av[k])) {
+            say("omvs: cat: a file operand needs the built-in cat, which cannot run in a pipeline");
+            g_status = g_job.status = 2;
+            return;
+        }
     }
     ose_proc_status(&p);
     switch (sh_jobchk(n, word, job_builtin, job_resolve, PR_SLOTS - p.children,
@@ -2080,9 +2100,11 @@ static void run_job(char **stage, int n)
     g_job.wt_us = tod_us() - t1;
     /* messages in stage order, after the job (§5) */
     st = 0;
-    for (k = 0; k < n; k++)
+    for (k = 0; k < n; k++) {
+        g_job.rc[k] = -1;
         if (done[k] == 1)
-            st = stage_end(word[k], &ends[k]);
+            st = g_job.rc[k] = stage_end(word[k], &ends[k], k < n - 1);
+    }
     if (refused >= 0)
         g_status = (g_job.ended > 0 || !done[n - 1]) ? (rc == ENOENT ? 127 : 126) : st;
     else if (g_job.ended > 0)
@@ -2145,6 +2167,24 @@ static void run_line(const char *line)
         }
     }
     b = cmd_find(word);
+    if (b && strcmp(word, "cat") == 0) {
+        /* OSE-211 U2 (§3.2): "cat" with no operand or only "-" operands runs
+        ** /bin/cat; with a file operand it stays the built-in. Split a copy:
+        ** sh_split cuts its input, and run_job splits stage[0] again. The
+        ** copy is split as run_job splits (PR_ARGS_MAX + 2 words), not with
+        ** the built-in's SH_ARGS_MAX: a stream-only cat of 33..51 words goes
+        ** to the process path, which accepts 49 words after argv[0] and
+        ** refuses more with E2BIG (R211-10). More than PR_ARGS_MAX + 2
+        ** words: TOOMANY, the built-in, which refuses it (fail closed). */
+        char cp[OMVS_LINE_MAX + 1], *cv[PR_ARGS_MAX + 3];
+        int cc;
+
+        strncpy(cp, stage[0], OMVS_LINE_MAX);
+        cp[OMVS_LINE_MAX] = '\0';
+        cc = sh_split(cp, cv, PR_ARGS_MAX + 2);
+        if (cc > 0 && sh_catext(cc, cv))
+            b = 0;                      /* quote errors stay the built-in's report */
+    }
     if (!b) {
         run_job(stage, 1);
         return;
