@@ -45,6 +45,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -72,7 +73,8 @@ N = 65536
 D = "/tmp/u211"                          # the U-B directory
 
 REQUIRED = {
-    "deploy": "setup: OMVST, CAT, WC, HEAD, PIPEW, PIPER, PIPEC1 in the load library",
+    "deploy": "setup: OMVST, CAT, WC, HEAD, PIPEW, PIPER, PIPEC1, TTYT in the load library",
+    "c_ufsd_up": "setup: S UFSD reached UFSD001I READY (U-B needs /tmp; run 20261215T091359Z-52224 had it down)",
     "f_cat": "§8.2 U-1 (full screen): cat copies a typed line; escape d is EOF; status 0",
     "f_wc_pipe": "§8.2 U-2 (full screen): pipew 64 KiB | wc -c prints 65536",
     "f_intr_read": "§8.2 U-I (full screen): PA1 while cat waits for a line: status 130",
@@ -111,6 +113,34 @@ MEASURED = {
 CHECKS, DATA = {}, {}
 JOB = re.compile(r"OMVST JOB N=(\d+) REF=(-?\d+) END=(\d+) T=(\d+) ST=(\d+) SP=(\d+) WT=(\d+) PIDS((?: -?\d+)*)")
 JOBRC = re.compile(r"OMVST JOBRC((?: -?\d+)*)\s*$", re.M)
+
+
+S3270_LIMIT = 180       # seconds for one s3270 action (s3270 normally answers at once)
+
+
+def guard(t, limit=S3270_LIMIT):
+    """Bound every action of the vendored S3270 (scripts/lib/tso-smoke.py,
+    not edited): do() blocks on readline() with no time limit. When an action
+    takes longer than (limit), the s3270 process is killed, readline() sees
+    end of file and do() raises "s3270 exited"; the session fails instead of
+    hanging (run 20261215T071744Z-51971 waited 1 h 40 min on Ascii())."""
+    orig = t.do
+
+    def fire(action):
+        DATA.setdefault("s3270_watchdog", []).append(action[:40])
+        print(f"s3270 watchdog: no answer to {action[:40]!r} in {limit}s; s3270 killed", file=sys.stderr)
+        t.p.kill()
+
+    def do(action, secret=False):
+        timer = threading.Timer(limit, fire, ("String(<redacted>)" if secret else action,))
+        timer.daemon = True
+        timer.start()
+        try:
+            return orig(action, secret)
+        finally:
+            timer.cancel()
+
+    t.do = do
 
 
 def pattern(seed, n):
@@ -388,7 +418,11 @@ def session_f(s, dsn):
     s.t.do("PA(1)")
     fg.prompt(s, "f-intr-read", 60)
     CHECKS["f_intr_read"] = fg.rc_is(s, 130, "f-intr-read-rc")
-    fg.typed(s, f"pipew w n={N} seed=37 | cat")
+    # Printable lines (ttyt flood), not PIPEW's binary pattern: run
+    # 20261215T071744Z-51971 hung here, s3270 never answered Ascii() on a
+    # screen of PIPEW bytes. ttyt goes on after cat ends (its writes then
+    # fail EPIPE) and reports on the terminal.
+    fg.typed(s, "ttyt flood n=2000 | cat")
     w = fg.wait_status(s, r"MORE", "f-intr-write-more", 60)
     s.t.do("PA(1)")
     time.sleep(2)
@@ -432,16 +466,22 @@ def main():
                                        "CLEANUP": "0000"}, result)
         members = hello.members_listed(text, dsn)
         DATA["members"] = members
-        CHECKS["deploy"] = good and {"OMVST", "CAT", "WC", "HEAD", "PIPEW", "PIPER", "PIPEC1",
+        CHECKS["deploy"] = good and {"OMVST", "CAT", "WC", "HEAD", "PIPEW", "PIPER", "PIPEC1", "TTYT",
                                      "OSEJSCB"} <= set(members)
         print(f"deploy: members {members}")
         if CHECKS["deploy"]:
+            og.ufsd_start(h, CHECKS, DATA)       # as OSE-101: S UFSD, then wait for READY
             mark0 = len(h.console)
             s = og.Tso(tso, ev, "u", secrets)
+            guard(s.t)
             s.herc = h
             try:
                 s.logon(au, ap)
-                for name, fn in (("session_f", session_f), ("session_l", session_l), ("session_m", session_m)):
+                # Full screen last: a stall there cannot cost the line-mode results.
+                for name, fn in (("session_l", session_l), ("session_m", session_m), ("session_f", session_f)):
+                    if DATA.get("s3270_watchdog"):
+                        DATA[f"{name}_error"] = "skipped: s3270 ended by the watchdog"
+                        continue
                     try:
                         fn(s, dsn)
                     except Exception as e:  # noqa: BLE001
@@ -453,6 +493,11 @@ def main():
             finally:
                 s.logoff()
                 (ev / "u-transcript.txt").write_text("\n".join(s.transcript) + "\n", encoding="utf-8")
+                if CHECKS.get("c_ufsd_up"):
+                    try:
+                        og.ufsd_stop(h, DATA)    # after LOGOFF: PRUNE (recorded), P UFSD
+                    except Exception as e:      # noqa: BLE001
+                        DATA["ufsd_stop_error"] = str(e)[:300]
             window = h.console[mark0:]
             DATA["console_abend_lines"] = [oc.redact(l, secrets) for l in window
                                            if re.search(r"ABEND|IEA995I|IEF450I|S806|CSV", l)]
