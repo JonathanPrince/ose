@@ -1,5 +1,5 @@
 # OSE-211 — First stream-only utilities (ADR 0014 tranche 1)
-Status: VERIFIED (phase 1 review r4, 2026-12-15: R211-1..9 closed; ready for the human's decisions U1–U5 with U2b and U4b; phase 2 remains closed until approval)
+Status: CLAIMED (phase 2, 2026-12-15; phase 1 VERIFIED in review r4 `4ab739f`; the human approved U1–U5, U2b yes with the authorized-code change, and U4b on 2026-12-15)
 Milestone: post-M2 functionality track (ADR 0014 decision 3, first tranche; single-user lab)
 Dependencies: OSE-208 (terminal descriptors), OSE-209 (foreground pipelines), OSE-210 (full-screen terminal): all MERGED; ADR 0012, 0013, 0014, 0015 (Accepted)
 Owner: coordinator
@@ -184,6 +184,21 @@ Full evaluation required at phase 1 (ADR 0012 item 1: non-trivial user-facing ut
   - No guest, no lease, no authorized execution.
 - **Decisions for the human:** U1–U5, with U2b (now marked as an authorized-code change) and U4b (cache route or ADR exception).
 - **Next action:** independent high review r4 on `review/OSE-211-r4`.
+
+### Human decisions — 2026-12-15
+The human accepted every recommendation of the phase-1 design note ("Accept all recommendations; U2b yes, authorized change approved"):
+- **U1:** the first set is `cat` (standard input only), `wc` and `head`. `tail` and `tr` get their own cards. `true`, `false` and `sleep` wait for shell control operators.
+- **U2:** dispatch by operands (§3.2). This includes `cat -` reading standard input.
+- **U2b:** yes. The built-in `cat` accepts and ignores `-u`.
+  - **The authorized-code change to `omvscmd.c` is approved.**
+  - The independent privileged-code review of the `omvs.c`/`omvscmd.c` diff remains required (§3.6).
+- **U3:** status 141 for `EPIPE` and 130 for an interrupt, with no message.
+- **U3b:** the shell omits `exit status 141` for a stage that is not the last.
+- **U3c:** `wc` uses POSIX output order.
+- **U4:** R4 utilities. The option parser is musl 1.2.5 `getopt.c` (R2), unchanged, with two OSE stub headers.
+- **U4b:** the pinned-cache route of §4.5.1. No copy goes into `src/`, and no ADR exception is needed.
+- **U5:** `OSEUTIL` is a separate small package deployed in `<hlq>.OSE.LOAD`. The MVP install route is a later gating card.
+- **Still open, as a phase-2 precondition:** musl authenticity. The human accepted the recommendation, which is to verify the signature or record the human's acceptance of the hash and commit agreement. Phase 2 attempts the signature verification first.
 
 ## Independent review and gate result
 
