@@ -1,5 +1,5 @@
 # OSE-211 — First stream-only utilities (ADR 0014 tranche 1)
-Status: REVIEW (phase 1 rework r3, 2026-12-15: R211-8..9 addressed; awaiting independent high review r4, then the human's decisions U1–U5 with U2b and U4b; phase 2 after approval)
+Status: VERIFIED (phase 1 review r4, 2026-12-15: R211-1..9 closed; ready for the human's decisions U1–U5 with U2b and U4b; phase 2 remains closed until approval)
 Milestone: post-M2 functionality track (ADR 0014 decision 3, first tranche; single-user lab)
 Dependencies: OSE-208 (terminal descriptors), OSE-209 (foreground pipelines), OSE-210 (full-screen terminal): all MERGED; ADR 0012, 0013, 0014, 0015 (Accepted)
 Owner: coordinator
@@ -216,3 +216,11 @@ Focused independent high-tier review of `a6dcef4..4366fd4`, explicitly including
 2. **R211-9 (P2), card `:6,16-18`; design note `:161-163,465` — U2b is an authorized-code change but the card says no authorized code is expected.** Accepting `cat -u FILE` changes the built-in command parser whose `cat` runs in the shell's SVC 244 window. The existing high tier and human U2b decision are appropriate, but the phase-2 scope/handoff must identify the authorized surface and require the independent privileged-code review; alternatively choose U2b=no and leave `omvscmd.c` unchanged.
 
 Checks: `python scripts/check_repo.py` RC 0; `git diff --check a6dcef4..4366fd4` RC 0; full host suite RC 0, 481 tests OK (16 skipped); changed-added-line password-value scan found no values. Independent musl compile and link probes used `ose-toolchain:ose004-6ed1c08956ec`, cc370 1.6.3 and pinned libc370; no guest run, lease, authorized execution, merge or push.
+
+### Review r4 — 2026-12-15 (`review/OSE-211-r4`)
+
+Focused independent high-tier review of `ef3bdd7..7327646`: **VERIFIED; phase 1 passes and R211-8..9 are closed.** The parser is no longer vendored: the design now specifies OSE's authoritative lock, an external hash-checked cache, build-time rechecking, upstream manifest and licence copy, release notice, repository enforcement and offline host tests. The alternative `arg.h` follows the same route; copying either parser into `src/` is correctly separated as U4b and requires a human-approved ADR exception. The musl `v1.2.5` tag independently resolves to the recorded commit `0784374d561435f7c787a555aeab8ede699ed298`; review r3 already matched the release, commit blobs and hashes. The unverified detached signature is explicitly left for phase 2 or human acceptance of the independent hash/commit agreement.
+
+The authorization classification matches the current shell: `run_builtin` calls `auth_begin()` before `cmd_call()`, so U2b=yes changes code executed with JSCBAUTH set and requires separate human approval plus independent privileged-code review. The routing predicate runs before the window but controls whether it opens, so applying the same review is appropriate. U2b=no leaves the code executed inside the window unchanged.
+
+Checks: `python scripts/check_repo.py` RC 0; `git diff --check ef3bdd7..7327646` RC 0; full host suite RC 0, 481 tests OK (16 skipped); changed-added-line password-value scan found no values. `git ls-remote https://git.musl-libc.org/git/musl refs/tags/v1.2.5` RC 0 and returned the recorded commit; a redundant shallow blob fetch later timed out and is not used as evidence. No guest run, lease, authorized execution, merge or push. Phase 1 is ready for the human's U1–U5 decisions (including U2b and U4b); phase 2 remains closed until those decisions and any required authorized-code approval.
