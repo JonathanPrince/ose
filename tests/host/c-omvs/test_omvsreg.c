@@ -90,8 +90,13 @@ static void t_table(void)
         CHECK(reg_resolve(p, 0) == m, "entry %d resolves to itself", i);
     }
     CHECK(reg_entry(n, 0) == 0 && reg_entry(-1, 0) == 0, "out of range");
+    is("cat", "CAT");               /* OSE-211: production rows of OSEUTIL */
+    is("/bin/wc", "WC");
+    is("head", "HEAD");
+    is("CAT", 0);
+    is("/bin/cat/", 0);
 #ifdef OMVS_TEST_HOOKS
-    CHECK(n == 14, "OMVST has %d entries", n);
+    CHECK(n == 17, "OMVST has %d entries", n);
     is("osejscb", "OSEJSCB");
     is("abendt", "ABENDT");
     is("br14", "IEFBR14");
@@ -106,7 +111,7 @@ static void t_table(void)
     is("pipec2", "PIPEC2");
     is("/bin/pipec3", "PIPEC3");
 #else
-    CHECK(n == 1, "OMVS has %d entries", n);
+    CHECK(n == 4, "OMVS has %d entries", n);    /* hello; OSE-211 cat, wc, head */
     is("osejscb", 0);
     is("abendt", 0);
     is("ttyt", 0);                  /* OSE-208: test build only */

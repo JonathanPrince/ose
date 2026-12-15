@@ -39,12 +39,13 @@ class Registry(unittest.TestCase):
 
 
 class Source(unittest.TestCase):
-    def test_registry_is_const_and_only_hello_in_omvs(self):
+    def test_registry_is_const_and_only_hello_and_oseutil_in_omvs(self):
         src = (ROOT / "src" / "omvs" / "omvsreg.c").read_text(encoding="utf-8")
         self.assertIn("static const REGENT registry[]", src)
         table = src[src.index("registry[] = {"):src.index("{0, 0}")]
         prod = table.split("#ifdef OMVS_TEST_HOOKS")[0]
-        self.assertEqual(re.findall(r'\{"(/[^"]+)", "([A-Z0-9@#$]+)"\}', prod), [("/bin/hello", "HELLO")])
+        self.assertEqual(re.findall(r'\{"(/[^"]+)", "([A-Z0-9@#$]+)"\}', prod), [("/bin/hello", "HELLO"),
+                         ("/bin/cat", "CAT"), ("/bin/wc", "WC"), ("/bin/head", "HEAD")])   # OSE-211
 
     def test_link_only_with_a_dcb(self):
         """The shell refuses external commands when it has no library DCB, so LINK
