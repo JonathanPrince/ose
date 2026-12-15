@@ -572,6 +572,45 @@ static void test_redir(void)
     }
 }
 
+/* ---- OSE-212 R212-2: exit and test hooks are refused before their own handling */
+static int fake_builtin(const char *w)
+{
+    return strcmp(w, "_mkfile") == 0 || strcmp(w, "_sha") == 0;
+}
+
+static void pre_is(const char *line, int want)
+{
+    int code, kind, r;
+    const char *arg, *bad;
+
+    kind = line_classify(line, &code, &arg);
+    r = line_redir_pre(kind, line, fake_builtin, &bad);
+    CHECK(r == want, "line_redir_pre [%s] (kind %d): %d, want %d", line, kind, r, want);
+}
+
+static void test_redir_pre(void)
+{
+    pre_is("exit > f", SH_REDIR_OUT);
+    pre_is("exit >> f", SH_REDIR_APPEND);
+    pre_is("exit 3 > f", SH_REDIR_OUT);
+    pre_is("  exit>f", SH_REDIR_NONE);           /* LINE_OTHER: run_line refuses it (not a table built-in) */
+    pre_is("exit 2>f", SH_REDIR_NOTSUP);
+    pre_is("exit < f", SH_REDIR_NOTSUP);
+    pre_is("exit >", SH_REDIR_NOFILE);
+    pre_is("_job > f", SH_REDIR_OUT);
+    pre_is("_job a >> f", SH_REDIR_APPEND);
+    pre_is("_pipe 'a' 'b' > f", SH_REDIR_OUT);
+    pre_is("_mkfile x 1 > f", SH_REDIR_NONE);    /* a built-in hook: run_line decides */
+    pre_is("_sha x > f", SH_REDIR_NONE);
+    pre_is("exit", SH_REDIR_NONE);
+    pre_is("exit 3", SH_REDIR_NONE);
+    pre_is("exit '>'", SH_REDIR_NONE);           /* quoted: exit's own message */
+    pre_is("_job", SH_REDIR_NONE);
+    pre_is("echo a > f", SH_REDIR_NONE);         /* LINE_OTHER: run_line handles it */
+    pre_is("echo a | cat > f", SH_REDIR_NONE);   /* LINE_PIPE: run_line refuses it */
+    pre_is("", SH_REDIR_NONE);
+}
+
 int main(void)
 {
     test_split();
@@ -581,6 +620,7 @@ int main(void)
     test_catext();
     test_line();
     test_redir();
+    test_redir_pre();
     printf("SUMMARY %d %d\n", g_ok, g_fail);
     return g_fail ? 1 : 0;
 }

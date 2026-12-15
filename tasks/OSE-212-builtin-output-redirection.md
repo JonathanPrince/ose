@@ -1,5 +1,5 @@
 # OSE-212 — Output redirection `>` and `>>` for shell built-ins
-Status: REVIEW (independent high review r1 changes requested: R212-1..2; includes privileged-code review; phases 1 and 2 implemented 2026-12-15; phase 2 was implemented before the phase 1 review at the human's instruction; the human accepted A (A1), G, W, O and S, including the authorized-code change; scope "built-ins now")
+Status: REVIEW (rework r1 for R212-1..2 done 2026-12-16; awaiting independent high review r2, privileged-code review required; r1 changes requested R212-1..2; phases 1 and 2 implemented 2026-12-15; phase 2 was implemented before the phase 1 review at the human's instruction; the human accepted A (A1), G, W, O and S, including the authorized-code change; scope "built-ins now")
 Milestone: post-M2 functionality track (ADR 0014 decision 1: "descriptor mappings, redirection and foreground pipelines"; single-user lab)
 Dependencies: OSE-101/102/104 (shell, file layer, built-ins), OSE-209 (pipelines), OSE-211 (built-in/external `cat` routing): all MERGED; ADR 0009, 0012, 0013, 0014, 0015 (Accepted). Full redirection for external commands waits for M-5 (OSE-017) and is not this card.
 Owner: coordinator
@@ -96,7 +96,7 @@ Full evaluation (ADR 0012 item 1: a shell parser change and authorized code), in
   - Regressions (acceptance 4), same volume and lease, all driver rc 0 with no false or missing check: OSE-101 omvs `20261215T183058Z-1477` (785 s); OSE-203 process `20261215T184403Z-1636` (784 s); OSE-204 ipc `20261215T185707Z-1790` (849 s); OSE-208 tty `20261215T191116Z-1949` (534 s); OSE-209 pipe `20261215T192011Z-2103` (965 s); OSE-210 full screen `20261215T193616Z-2260` (1169 s); OSE-211 utilities `20261215T195545Z-2414` (813 s); M1 `20261215T200919Z-2571` (phase 1 rc 0, 375 s; phase 2 rc 0, 178 s).
   - Evidence: `artifacts/evidence/ose-212/guest/runs/<run>/` and each suite's own evidence directory in this worktree (not committed, as for earlier cards). `python scripts/check_repo.py` OK and `git diff --check` clean before each commit.
 - **Tests not run and why:** no guest test injects a UFSD failure in the middle of a `>>` rewrite (the host fault-injection test covers each step; a guest fault would need a full file system or a UFSD fault hook); the UFSD session count is not compared before and after (recorded by `ufsd_stop` in DATA only); no independent review yet.
-- **Known limits:** an ABEND inside `rd_open` itself (not in the built-in) can leave a `.oseN` backup and descriptors in the layer until the UFSD session closes; the backup then still holds the old content. A file larger than the free space cannot be appended to (`cannot append, no backup copy`, file unchanged).
+- **Known limits:** (superseded by rework r1, R212-1) an ABEND inside `rd_open` itself (not in the built-in) can leave a `.oseN` backup and descriptors in the layer until the UFSD session closes; the backup then still holds the old content. A file larger than the free space cannot be appended to (`cannot append, no backup copy`, file unchanged).
 - **Next action:** one combined independent high review r1 of `7469064..HEAD` (phase 1 note and phase 2 code, privileged-code review of the window changes). Human owns merge.
 - **Usage/cost:** see `tasks/usage.jsonl`.
 
@@ -169,3 +169,61 @@ for environment/baseline failures (Windows error 623 launching compiled test
 programs, denied junction creation and sandbox-local clone paths); it is not
 claimed as a product failure or a pass. No source, guest volume, merge or push
 was changed by the reviewer.
+
+### Rework r1 — 2026-12-15/16 (coordinator)
+Review `review/OSE-212-r1` (`7fcba39`) fast-forwarded into the task branch; both findings fixed within decisions S and W as accepted (no decision revised).
+- **R212-1 (ABEND inside `rd_open`):**
+  - `src/omvs/omvsredir.{c,h}`: `rd_open(o, st, path, append, &e)` records every descriptor in an `RD_STATE` (`fd` target, `b` backup, `in` input) as soon as the open returns, and clears a slot only after its close. It also records the stage (`BACKUP` / `REWRITE` / `UNLINK`) and the backup name.
+  - New `rd_abort`:
+    - moves each held descriptor to a check list before closing it;
+    - closes again any listed descriptor that `fstat` (new `isopen` op) shows still open, which covers a close that ABENDed in an earlier pass;
+    - removes the backup in stage `BACKUP`;
+    - keeps a backup name only if that file exists;
+    - returns the number of listed descriptors still open.
+  - `src/omvs/omvscmd.c`:
+    - `cmd_rdbegin` uses the shared state.
+    - `cmd_rdabort` (new) ends the redirection only when nothing is open. It reports where the old content is: `omvs: f: the previous content is in f.oseN` in stage `REWRITE`, otherwise `the backup copy … may have been left`.
+    - `cmd_rdactive` stays 1 until then.
+    - `cmd_rdforget` (new) gives up without a file call.
+  - `src/omvs/omvs.c` `run_builtin`: after `try(do_builtin)`, `try(do_redir_abort)` runs while `cmd_rdactive()`, at most 4 times. If it is still active, the shell says `omvs: the redirection target could not be released` and calls `cmd_rdforget`. All of this happens before `auth_end`.
+  - Host test `test_omvsredir.c` `test_abend` (an ABEND seam, separate from the returned-error fault table): a longjmp at every file call of a `>>` on a 9000-byte file, with and without a second ABEND in `rd_abort`'s first close, and at the first calls of a `>`. Each case then checks:
+    - no descriptor open, and `rd_abort`'s own count is 0;
+    - every listed descriptor is closed;
+    - the old content is in the target, or (stage `REWRITE`) in the named backup;
+    - a backup left in another stage is complete or empty.
+- **R212-2 (`exit` and hooks bypassed W):**
+  - `src/omvs/omvsline.c` `line_redir_pre` (new) runs in `shell()` right after `line_classify` and before `switch (kind)`. It covers `LINE_EXIT`, `LINE_BADEXIT`, and `LINE_HOOK` unless the hook is a table built-in (`_mkfile`, `_mkbin`, `_sha` go on to `run_line`).
+  - Any redirection on those lines gets `run_line`'s messages (shared `redir_say`) and status 2. `exit > f` neither exits nor checks its operand.
+  - Ordinary `exit` and hooks are unchanged. `exit>f` is one word and `run_line` refuses it.
+  - Host tests: `test_omvsenv.c` `test_redir_pre` (19 lines). Guest: `exit > r12` and `_job > r13` added to R-R, and `r1`–`r13` must stay missing.
+  - `docs/compatibility.md`: the `exit` row now gives the M-5 refusal (divergence from §2.9.1); the "Where" row names `exit` and the hooks; new "After an ABEND" row. The design note §4, §5, §7 step 6 and §11 are updated.
+- **Commands run and results:**
+  - Host: `python -m unittest discover -s tests/host` RC 0, 522 tests OK, 13 skipped.
+    - `test_omvsredir` SUMMARY 283 0; `test_omvsenv` SUMMARY 531 0.
+    - New source tests `Redirection.test_abend_cleanup` and `test_shell_refuses_exit_and_hooks_before_their_handlers`.
+    - The 8-character collision test against libc370/libufs ran this time: pinned libc370 `fcde4e88` cache copied into the worktree; OK.
+  - `sh tests/guest/omvs/build.sh`: RC 0, `wall.log` empty. OMVS `93177835…`, OMVST `b096e21f…`, OSELOAD.xmit `9307c1e6…`. CAT, WC, HEAD and OSEUTIL.xmit are unchanged.
+  - Guest redir (same command, volume `ose-g212-a`, OSE-212 lease, baseline `h009-base-20261127t165549z-1614`):
+    - `20261215T211542Z-7734`: driver rc 1, setup failure before any shell session. OSEODEP steps all ended with the expected codes, but the member list read from the job's printout came back empty, so `deploy` was false and every case MISSING; clean shutdown. Cause not found (harness or printout capture); not a shell result.
+    - `20261215T211911Z-7918`: **driver rc 0, 24/24**, 1034 s. `exit > r12` and `_job > r13` rc 2 with the M-5 message; `r1`–`r13` missing; storage, pipes and JSCBAUTH clean.
+  - Regressions (same volume and lease, run one after another), all driver rc 0 with no false or missing check:
+
+    | Suite | Run | Time |
+    |---|---|---|
+    | OSE-101 omvs | `20261215T213840Z-8077` | 764 s |
+    | OSE-203 process | `20261215T215125Z-8235` | 717 s |
+    | OSE-204 ipc | `20261215T220322Z-8389` | 852 s |
+    | OSE-208 tty | `20261215T221735Z-8543` | 538 s |
+    | OSE-209 pipe | `20261215T222633Z-8697` | 951 s |
+    | OSE-210 full screen | `20261215T224225Z-8851` | 1159 s |
+    | OSE-211 utilities | `20261215T230145Z-9005` | 817 s |
+    | M1 | `20261215T231522Z-9159` | 672 s (phase 1 rc 0, phase 2 rc 0) |
+
+  - `python scripts/check_repo.py` OK and `git diff --check` clean.
+- **Authorized surface added (for the privileged-code review):** `rd_abort` (closes, `fstat`, one `unlink`, one `stat`), `cmd_rdabort`, `cmd_rdforget` (no file call) and the bounded retry loop, all inside the window before `auth_end`. `line_redir_pre` runs outside the window (no file access).
+- **Tests not run and why:** no guest test can raise an ABEND inside the UFSD client mid-`>>`; the ABEND paths are covered by the host seam only.
+- **Known limits:**
+  - If a close ABENDs on every one of the 4 passes, the descriptors are reported and forgotten; they stay in the layer until the UFSD session closes.
+  - An ABEND inside the open of a backup name may leave an empty `f.oseN`. It is reported if it exists and is not removed, because nothing shows that it is ours.
+- **Next action:** independent high review r2 of `7fcba39..HEAD` (privileged code). Human owns merge.
+- **Usage/cost:** see `tasks/usage.jsonl`.

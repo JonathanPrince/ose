@@ -252,7 +252,7 @@ class Redirection(unittest.TestCase):
         child = rb.index("ose_children() > 0")
         begin = rb.index("auth_begin()")
         tried = rb.index("try(do_builtin, &r)")
-        abort = rb.index("try(do_redir_abort, 0)")
+        abort = rb.index("try(do_redir_abort, &left)")
         end = rb.index("auth_end()", tried)
         self.assertLess(child, begin)
         self.assertLess(begin, tried)
@@ -264,6 +264,35 @@ class Redirection(unittest.TestCase):
         # the target is opened nowhere else
         self.assertEqual(self.shell.count("cmd_rdbegin("), 1)
         self.assertEqual(self.cmd.count("rd_open("), 1)
+
+    def test_abend_cleanup(self):
+        """R212-1: after an ABEND, cmd_rdabort runs in its own try() until
+        nothing is open (bounded), inside the window, then gives up loudly."""
+        rb = self.body(self.shell, "static int run_builtin(")
+        loop = rb.index("for (tries = 0; cmd_rdactive() && tries < 4; tries++)")
+        self.assertLess(loop, rb.index("try(do_redir_abort, &left)"))
+        forget = rb.index("cmd_rdforget();")
+        self.assertLess(rb.index("try(do_redir_abort, &left)"), forget)
+        self.assertLess(forget, rb.index("auth_end()", forget))
+        ab = self.body(self.cmd, "int cmd_rdabort(void)")
+        self.assertIn("g_rdab = 1;", ab)
+        self.assertLess(ab.index("g_rd.fd = g_sink;"), ab.index("g_sink = -1;"))
+        self.assertLess(ab.index("rd_abort(&g_rdops, &g_rd, &closed)"), ab.index("g_rdab = 0;"))
+        self.assertIn("|| g_rdab;", self.body(self.cmd, "int cmd_rdactive(void)"))
+        # the descriptors rd_open uses are recorded in the state, not locals
+        rd = _code("src/omvs/omvsredir.c")
+        op = self.body(rd, "int rd_open(")
+        self.assertNotRegex(op, r"=\s*o->open\(")
+        self.assertEqual(rd.count("o->open("), 1)                   # only in rd_openslot
+
+    def test_shell_refuses_exit_and_hooks_before_their_handlers(self):
+        """R212-2: exit and test hooks that are not built-ins get decision W's
+        refusal before shell() hands them to their own code."""
+        sh = self.body(self.shell, "static int shell(")
+        pre = sh.index("line_redir_pre(kind, line, job_builtin, &bad)")
+        self.assertLess(pre, sh.index("switch (kind)"))
+        self.assertLess(pre, sh.index("g_status = 2;", pre) + 1)
+        self.assertIn("redir_say(rr, bad);", sh[pre:pre + 200])
 
     def test_run_line_refusals_first(self):
         rl = self.body(self.shell, "static void run_line(const char *line)\n{")

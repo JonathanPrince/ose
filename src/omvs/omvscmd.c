@@ -122,9 +122,12 @@ int cmd_put(const char *text)
     return sink_write(line, n + 1);
 }
 
+static RD_STATE g_rd;                   /* R212-1: what rd_open holds, for cmd_rdabort */
+static int g_rdab;                      /* cmd_rdabort has not finished with nothing open */
+
 int cmd_rdactive(void)
 {
-    return g_sink >= 0;
+    return g_sink >= 0 || rd_held(&g_rd) || g_rdab;
 }
 
 /* the file layer under rd_open (omvsredir.c); negative errno on failure */
@@ -175,7 +178,14 @@ static int op_unlink(const char *path)
     return unlink(path) != 0 ? -errno : 0;
 }
 
-static const RD_OPS g_rdops = {op_kind, op_open, op_read, op_write, op_close, op_unlink};
+static int op_isopen(int fd)
+{
+    struct stat st;
+
+    return fstat(fd, &st) == 0;
+}
+
+static const RD_OPS g_rdops = {op_kind, op_open, op_read, op_write, op_close, op_unlink, op_isopen};
 
 /* "cmd: invalid option -- 'x'" for an argument starting with "-" (not "-"
 ** alone); stops at "--". Returns the index of the first operand, or -1
@@ -723,8 +733,7 @@ const void *cmd_null(void)
 ** window. 0, or 1 after the message (the built-in must not run). */
 int cmd_rdbegin(const void *b, int argc, char **argv, const char *path, int append)
 {
-    char bk[OSE_PATH_MAX + 8];
-    int fd, e, r, i, opts = 1;
+    int e, r, i, opts = 1;
 
     if (append && b != &g_null && strcmp(cmd_name(b), "cat") == 0) {
         /* §6: cat f >> f would read the file while it is rewritten */
@@ -742,12 +751,15 @@ int cmd_rdbegin(const void *b, int argc, char **argv, const char *path, int appe
             }
         }
     }
-    r = rd_open(&g_rdops, path, append, bk, sizeof bk, &fd, &e);
+    strncpy(g_sinkpath, path, sizeof g_sinkpath - 1);
+    g_sinkpath[sizeof g_sinkpath - 1] = '\0';
+    rd_init(&g_rd);
+    r = rd_open(&g_rdops, &g_rd, path, append, &e);
     switch (r) {
     case RD_OK:
         break;
     case RD_EUNLINK:
-        sprintf(g_msg, "omvs: %.120s: the backup copy %.120s could not be removed: %s", path, bk, why(e));
+        sprintf(g_msg, "omvs: %.120s: the backup copy %.120s could not be removed: %s", path, g_rd.bk, why(e));
         cmd_out(g_msg);
         break;
     case RD_EBACKUP:
@@ -755,7 +767,7 @@ int cmd_rdbegin(const void *b, int argc, char **argv, const char *path, int appe
         cmd_out(g_msg);
         return 1;
     case RD_EREWRITE:
-        sprintf(g_msg, "omvs: %.120s: append failed: %s; the previous content is in %.120s", path, why(e), bk);
+        sprintf(g_msg, "omvs: %.120s: append failed: %s; the previous content is in %.120s", path, why(e), g_rd.bk);
         cmd_out(g_msg);
         return 1;
     default:
@@ -763,11 +775,63 @@ int cmd_rdbegin(const void *b, int argc, char **argv, const char *path, int appe
         cmd_out(g_msg);
         return 1;
     }
-    g_sink = fd;
     g_sinkerr = 0;
-    strncpy(g_sinkpath, path, sizeof g_sinkpath - 1);
-    g_sinkpath[sizeof g_sinkpath - 1] = '\0';
+    g_sink = g_rd.fd;                   /* the target moves to g_sink ... */
+    g_rd.fd = -1;                       /* ... and only then leaves g_rd */
     return 0;
+}
+
+/* the report after cmd_rdabort: where the old content is, what is still open */
+static void rdabort_say(int left, int closed)
+{
+    if (g_rd.bk[0]) {
+        if (g_rd.stage == RD_ST_REWRITE)
+            sprintf(g_msg, "omvs: %.120s: the previous content is in %.120s", g_sinkpath, g_rd.bk);
+        else
+            sprintf(g_msg, "omvs: %.120s: the backup copy %.120s may have been left", g_sinkpath, g_rd.bk);
+        cmd_out(g_msg);
+    }
+    if (left) {
+        sprintf(g_msg, "omvs: %.200s: %d of %d descriptors are still open after the ABEND", g_sinkpath, left, closed);
+        cmd_out(g_msg);
+    }
+}
+
+/* R212-1 (design note §7 step 6): after an ABEND in the target's open, in
+** the built-in or in the close. Closes the target and every descriptor
+** rd_open holds, each recorded before its close, closes again any that
+** fstat shows still open (a close that ABENDed), and checks with fstat
+** that the layer holds none of them. Run in its own try(); while it has not
+** finished with nothing open, cmd_rdactive stays 1 and the caller runs it
+** again, a bounded number of times, then cmd_rdforget. 0, or the number of
+** descriptors still open. */
+int cmd_rdabort(void)
+{
+    int closed, left;
+
+    g_rdab = 1;                         /* until a pass ends with nothing open */
+    if (g_sink >= 0) {
+        g_rd.fd = g_sink;               /* recorded before g_sink is cleared */
+        g_sink = -1;
+        g_sinkerr = 0;
+    }
+    left = rd_abort(&g_rdops, &g_rd, &closed);
+    if (left == 0) {
+        rdabort_say(0, closed);
+        rd_init(&g_rd);
+        g_rdab = 0;
+    }
+    return left;
+}
+
+/* the caller gave up on cmd_rdabort: report and forget (no file layer call) */
+void cmd_rdforget(void)
+{
+    /* not checked again: each recorded descriptor may still be open */
+    rdabort_say(g_rd.nchk, g_rd.nchk);
+    rd_init(&g_rd);
+    g_sink = -1;
+    g_rdab = 0;
 }
 
 /* Close the target. 1 after a write or close error (message unless quiet,

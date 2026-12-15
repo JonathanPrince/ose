@@ -215,13 +215,14 @@ def case_r(s, base):
                       ("echo a 2> r8", "omvs: redirection 'n>' is not supported"),
                       ("echo a >| r9", "omvs: redirection '>|' is not supported"),
                       ("echo a > r10 > r11", "omvs: only one output redirection is supported"),
-                      ("echo a >", "omvs: syntax error: no file name after '>'")):
+                      ("echo a >", "omvs: syntax error: no file name after '>'"),
+                      ("exit > r12", M5), ("_job > r13", M5)):          # R212-2: before their own handling
         t, r = run(s, line, f"rr{len(out)}", re.escape(msg))
         out.append({"line": line, "rc": r, "ok": r == 2 and msg in ug.lines_of(t)})
     DATA["rr"] = out
     CHECKS["rr_refused"] = all(x["ok"] for x in out)
     p1 = ig.pstatus(s, "rr_ps1")
-    gone = [missing(s, f"r{i}", f"rr_gone{i}") for i in range(1, 12)]
+    gone = [missing(s, f"r{i}", f"rr_gone{i}") for i in range(1, 14)]
     DATA["rr_gone"] = gone
     CHECKS["rr_nothing"] = (all(gone) and p0 is not None and p1 is not None and p1["children"] == 0
                             and p1["last_pid"] == p0["last_pid"])

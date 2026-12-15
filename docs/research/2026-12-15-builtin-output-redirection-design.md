@@ -47,12 +47,12 @@ G1 changes the meaning of an unquoted `<` and of `2>` from "a character in a wor
 
 | Command | With `>` or `>>` |
 |---|---|
-| a built-in from the table (`echo`, `pwd`, `cd`, `ls`, `cat FILE...`, `cp`, `mkdir`, `rm`, `export`, `unset`, test hooks) | runs with its standard output in the file (§6) |
+| a built-in from the table (`echo`, `pwd`, `cd`, `ls`, `cat FILE...`, `cp`, `mkdir`, `rm`, `export`, `unset`, the test build's file hooks `_mkfile`, `_mkbin`, `_sha`) | runs with its standard output in the file (§6; the hooks' own lines stay on the terminal) |
 | no command word (`> f`, `>> f`) | `>` creates or truncates `f`, `>>` creates `f` if missing; status 0 (POSIX §2.9.1) |
-| an external command, a routed stream-only `cat` (`cat > f`, `cat - > f`), a pipeline, a background command | refused, status 2: "omvs: output redirection is only available for built-ins until M-5 (file access for programs)"; nothing starts |
+| an external command, a routed stream-only `cat` (`cat > f`, `cat - > f`), a pipeline, a background command | refused, status 2: "omvs: output redirection is only for built-ins until M-5"; nothing starts |
 | shell words handled before the table (`exit`, `wait`, `_job` and the other test words) | refused, status 2, same message |
 
-A refused line starts no process and opens no window. The check happens on the parsed line in `run_line`, before routing.
+A refused line starts no process and opens no window. The check happens on the parsed line in `run_line`, before routing. `exit` and the test words that are not table built-ins (`_job`, `_pipe`, `_pstatus`, ...) never reach `run_line`: `shell()` hands them to their own code after `line_classify`. Rework r1 (R212-2): `shell()` first runs `line_redir_pre` (`src/omvs/omvsline.c`) on those lines (`LINE_EXIT`, `LINE_BADEXIT`, and `LINE_HOOK` unless the hook is a table built-in) and refuses any redirection with the same messages and status 2 before that code runs; so `exit > f` neither exits nor checks its operand, and `_job > f` shows nothing. `exit>f` is one word, not `exit`; `run_line` refuses it as a command that is not a table built-in.
 
 ## 5. Append without an append in UFSD (decision A)
 
@@ -66,6 +66,7 @@ UFSD can only write a file from offset 0 after truncating it (§1). `>>` therefo
 
 **Recommendation: A1.** It never leaves the old content only in memory, it is not bounded by shell storage, and it uses only calls the file layer already has (`open` read and write-truncate, `read`, `write`, `unlink`). Its weak points, recorded:
 - the backup name could exist already: `O_CREAT|O_EXCL` on it, and on `EEXIST` the next N (`.ose0` to `.ose9`, then refuse, status 1). The shell has no process id of its own to put in the name (phase 2 change from `f.ose-<pid>-<n>`);
+- an ABEND anywhere in this sequence is cleaned up by §7 step 6 (rework r1);
 - the backup is removed as soon as the old content is back in `f`, before the built-in runs (phase 2: equally safe, since `f` then holds the old content, and it keeps the backup's life short); a failed removal is reported and the built-in still runs;
 - the directory must allow a new file; `>>` into a full file system fails before `f` is touched (the backup is written first);
 - every truncate is on UFSD's G-15 path (blocks handed out twice after a failed truncate, `docs/runbooks/ufsd-operator-rules.md`); A1 truncates `f` once, as `>` does, and only after the backup is complete;
@@ -104,7 +105,7 @@ Every redirection needs the window (the target is a UFSD file), also for built-i
 3. In `try()`: open the target (`>`: `O_WRONLY|O_CREAT|O_TRUNC`; `>>`: A1's sequence). On failure: "omvs: f: <strerror>", status 1, the built-in does not run (POSIX §2.8.2: 1..125; IBM: 1).
 4. In the same `try()`: the built-in, with `cmd_put` bound to the target fd.
 5. Close the target fd (A1 removed its backup in step 3, before the built-in).
-6. If `try()` returned an ABEND code: a second `try()` closes the target fd if it is still open (the layer must not keep a descriptor the shell no longer knows), then the ABEND message as today.
+6. After `try()` (rework r1, R212-1): if anything is still held — only after an ABEND in the target's open (the A1 sequence), in the built-in or in the close — `cmd_rdabort` runs in its own `try()`, at most 4 times while `cmd_rdactive` says so; then the ABEND message as today. What it relies on: `rd_open` (`src/omvs/omvsredir.c`) records every descriptor in an `RD_STATE` (`fd` target, `b` backup, `in` input) as the open returns it and clears the slot only after the close; it records the stage (`BACKUP`: the backup exists and the target is untouched; `REWRITE`: the target may be truncated, the backup is the old content; `UNLINK`) and the backup's name. `rd_abort` moves each held descriptor to a check list before closing it, closes again any descriptor on the list that `fstat` shows still open (a close that ABENDed in an earlier pass), removes the backup in stage `BACKUP`, keeps a backup name only if that file exists, and counts with `fstat` the listed descriptors still open. `cmd_rdabort` ends the redirection only when that count is 0, reporting where the old content is (`omvs: f: the previous content is in f.oseN` in stage `REWRITE`; `the backup copy f.oseN may have been left` otherwise). If 4 passes do not get there: `omvs: the redirection target could not be released`, the count, and the shell forgets the descriptors (`cmd_rdforget`, no file call). All of it is inside the window, before `auth_end`. Host test: `test_omvsredir.c` `test_abend` raises an ABEND (longjmp) at every file call of a `>>` and of a `>`, with and without a second ABEND in `rd_abort`'s first close, and checks that no descriptor stays open and the old content is in the target or in the named backup.
 7. `auth_end`; JSCBAUTH still set → `fatal_end` as today.
 
 New code in the window: the target open and close, `cmd_put`'s file path, `cat`'s byte copy, A1's copy/rewrite/unlink, and `echo`/`pwd`/`export`/`unset` themselves when redirected. No new SVC, no new APF use, no change to who may enter the window (the user's RAKF SVC 244 grant, unchanged). Every part of it is single-user lab code under ADR 0009. **The human must approve this authorized-code change before phase 2** (as for OSE-211 U2b).
@@ -146,7 +147,7 @@ Guest (under a lease, line mode and full screen; `tests/guest/redir/`):
 - `cat a > b` byte-exact for a binary file (`_mkbin`) and a file without a final X'15';
 - `> f` truncates, `>> g` creates;
 - failures: `echo x > /`, `echo x > /no/such/f`, `cat f >> f` — status and message, the old file unchanged;
-- refusals: `hello > f`, `cat > f`, `echo a | cat > f`, `echo a > f &`, `exit > f`, `echo a < b`, `echo a 2> f`, `echo a > f > g` — status 2, no process started (`_pstatus` unchanged), no file created;
+- refusals: `hello > f`, `cat > f`, `echo a | cat > f`, `echo a > f &`, `wait > f`, `exit > f`, `_job > f` (rework r1), `echo a < b`, `echo a 2> f`, `echo a > f > g` — status 2, no process started (`_pstatus` unchanged), no file created;
 - while a child is running (`ttyt` held in the background): `echo a > f` refused, status 1, window not opened;
 - JSCBAUTH clear at every prompt, UFSD session count unchanged, no storage loss;
 - the OSE-101, 203, 204, 208, 209, 210, 211 and M1 suites still pass.
