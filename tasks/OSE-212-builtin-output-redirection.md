@@ -1,15 +1,15 @@
 # OSE-212 — Output redirection `>` and `>>` for shell built-ins
-Status: BACKLOG (proposed 2026-12-15 at the human's request, scope "built-ins now"; phase 1 READY when the human releases it)
+Status: IMPLEMENTED (phase 1 design note, 2026-12-15; awaiting independent high review; released and claimed 2026-12-15 on the human's instruction "carry on with the next priority"; scope "built-ins now" chosen by the human)
 Milestone: post-M2 functionality track (ADR 0014 decision 1: "descriptor mappings, redirection and foreground pipelines"; single-user lab)
 Dependencies: OSE-101/102/104 (shell, file layer, built-ins), OSE-209 (pipelines), OSE-211 (built-in/external `cat` routing): all MERGED; ADR 0009, 0012, 0013, 0014, 0015 (Accepted). Full redirection for external commands waits for M-5 (OSE-017) and is not this card.
-Owner: —
+Owner: coordinator
 Risk: high (changes authorized shell code: the redirect target is opened and written inside the SVC 244 window; UFSD truncation is on the G-15 path)
 Model tier: high
 Reviewer tier: high (independent; privileged-code review)
 Budget: local-only
 Branch: task/OSE-212-builtin-output-redirection
 Guest resources: phase 1 none; phase 2 lease required (see tasks/README.md)
-Baseline commit: —
+Baseline commit: `d0a12ae`
 
 ## Why here
 The human asked for `>` and `>>` (2026-12-15) and chose the scope **"built-ins now"** over buffered external output and over waiting for M-5. The reasons for that limit:
@@ -39,10 +39,11 @@ Spec §3.1, §3.3, §3.5, §7–8; ADR 0009 (authorization in the lab), 0012, 00
 Phase 1: the design note under `docs/research/`, `docs/research/README.md`, `docs/research/reuse-candidates.md` (rows for this evaluation), `docs/status.md` (this card's row), this card, `tasks/usage.jsonl`. Phase 2: what the reviewed design names (expected: `src/omvs/omvs.c`, `src/omvs/omvscmd.c`, `src/omvs/omvsargs.c`, `src/omvs/omvs.h`, host tests under `tests/host/`, guest tests under `tests/guest/`, `docs/compatibility.md`). libose and UFSD only if the append choice needs them, and then with the human's approval. Nothing else without asking.
 
 ## Reuse check
-Full evaluation required at phase 1 (ADR 0012 item 1: a shell parser change and authorized code).
-- **R0:** `sh_stages`/`sh_split` quote scanning, `cp_one` (file write in the window), `cat_file`.
-- **Candidates to look at:** the redirection parts of the mrsh parser (`docs/research/2026-12-13-foreground-pipelines-design.md:224-230`, MIT) and the dash lexer (rejected for word splitting in OSE-018/OSE-105, `docs/research/reuse-candidates.md:45`). Either one runs in the SVC 244 window if adopted (ADR 0012 item 5).
-- R4 (new OSE code) only where no candidate has a better overall result; register rows in `docs/research/reuse-candidates.md`.
+Full evaluation (ADR 0012 item 1: a shell parser change and authorized code), in the design note §9:
+- **R0 result:** the `sh_stages`/`sh_haspipe` quote scan, `cp_one`'s copy loop, `same_path`, and `run_builtin`'s window order are reused; new code (R4) is the redirection scan, `cmd_put`/`cmd_err` and the `>>` backup rewrite.
+- **R1:** no MVS-ecosystem shell grammar among the pins (OSE-209 §11 search).
+- **R2/R3:** mrsh `4c81598721bc5eeb28f9faa818b3102d0471b7f6` (MIT): rejected for OSE-209's reasons (8-character name collisions, C99, a grammar OSE cannot execute), and it would run in the SVC 244 window (item 5); dash, BusyBox `ash`, OpenBSD `ksh`: parsers bound to their runtimes (OSE-209 §11). No new clone.
+- **Selected:** R0 + R4; register section "Shell output redirection (OSE-212 phase 1)" in `docs/research/reuse-candidates.md`.
 
 ## Acceptance tests (commands and expected outcomes)
 1. Phase 1 note independently reviewed; the human approves the append choice and the authorized-code change.
@@ -65,6 +66,16 @@ Full evaluation required at phase 1 (ADR 0012 item 1: a shell parser change and 
 - **Tests not run:** none applicable; documentation only, no guest.
 - **Decisions for the human:** scope "built-ins now" (taken 2026-12-15); release phase 1 to READY; later, the append choice and the authorized-code change.
 - **Next action:** the human releases phase 1, or changes the scope.
+- **Usage/cost:** see `tasks/usage.jsonl`.
+
+### Phase 1 — 2026-12-15 (coordinator)
+- **Changed files / commits:** `docs/research/2026-12-15-builtin-output-redirection-design.md` (new), `docs/research/README.md`, `docs/research/reuse-candidates.md` (new section), this card, `docs/status.md` (row), `tasks/usage.jsonl`. Branch `task/OSE-212-builtin-output-redirection`, worktree `artifacts/worktrees/OSE-212`, from `d0a12ae`.
+- **Sources read:** POSIX.1-2017 XCU §2.7, §2.8.1–2.8.2, §2.9.1 and IBM z/OS 3.1 `sh` "File descriptors and redirection" (both read 2026-12-15 through the fetch agent; quotes in the note §1); UFSD `1a63bf52` `src/ufsd#fil.c:17, 770-860`, `include/ufsd.h:471-478` (`UFSD_FD_APPEND` defined, unused); libose `osefs.c:1-40`, `osemap.h:44-56`; shell `omvs.c:219-230, 485-518, 2160-2205`, `omvscmd.c` (all built-ins, `cmd_out`, `cp_one`, `same_path`, table), `omvsargs.c`, `tests/guest/omvs/omvsth.c`; OSE-209 note §11 (mrsh and others).
+- **Main findings:** UFSD has no append (every write open truncates), so `>>` must rewrite the file (decision A, recommendation A1: backup copy first); built-ins have no output/diagnostic split (`cmd_out` for both); the built-in `cat` is a display and must copy bytes when redirected; every redirected built-in has to run in the SVC 244 window, including `echo`, `pwd`, `export`, `unset` (authorized-code change, decision S).
+- **Commands run:** `python scripts/check_repo.py`, `git diff --check` (results in the commit message).
+- **Tests not run:** none applicable; documentation only, no guest.
+- **Decisions for the human (note §10):** A (`>>` on a file system without append), G (grammar and refusals), W (where accepted), O (output split, `cat` byte copy), S (the authorized-code change).
+- **Next action:** independent high review of phase 1; then the human's decisions A, G, W, O, S; phase 2 only after both.
 - **Usage/cost:** see `tasks/usage.jsonl`.
 
 ## Independent review and gate result

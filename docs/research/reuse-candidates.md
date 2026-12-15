@@ -82,6 +82,15 @@ Read from shallow clones of each primary repository on 2026-12-13 (text only, no
 | BusyBox `ash` `cbd1f58e998261938eea291f8eb8bcc1353c0821` | R3 | 2026-12-13 (OSE-209) | GPL-2.0 (`LICENSE`); `ash.c`: "GPLv2 or later": copyleft, the human decides | rejected: one 15 370-line file, parser and executor together, `depends on !NOMMU` | design note §11 | a process model with fork **and** the human decides on copyleft |
 | OpenBSD `ksh` (pdksh), `openbsd/src` `8ce620f9e359f8702902e57890743ae87de338a4` | R3 | 2026-12-13 (OSE-209) | `bin/ksh/LEGAL`: "the vast majority … is in the public domain", exceptions "[REMOVED]" | rejected: `syn.c` depends on `sh.h` globals; ksh grammar; fork-based executor | design note §11 | a process model with fork |
 
+## Shell output redirection (OSE-212 phase 1)
+
+No new clone: the OSE-209 rows above stand (pins and licence evidence there). Evaluation: `docs/research/2026-12-15-builtin-output-redirection-design.md` §9.
+
+| Candidate / version | Class | Evaluated | Licence evidence | Outcome | Evidence | Reconsider when |
+|---|---|---|---|---|---|---|
+| `sh_stages` quote scan, `cp_one` copy loop, `same_path`, `run_builtin` window order (`src/omvs/`) plus a new redirection scan, `cmd_put`/`cmd_err` and the `>>` backup rewrite | R0 + R4 | 2026-12-15 (OSE-212) | OSE's own code | proposed: one output redirection per built-in under the existing quote rule; small enough for the SVC 244 window audit | design note §3, §5, §9 | M4 plans the full grammar, or M-5 brings redirection for programs |
+| mrsh `4c81598721bc5eeb28f9faa818b3102d0471b7f6` (redirection parts of `parser/`) | R3 | 2026-12-15 (OSE-212, desk only) | MIT (OSE-209 row) | rejected for this card: OSE-209's reasons, and it would run in the SVC 244 window (ADR 0012 item 5) | design note §9 | as the OSE-209 row |
+
 ## Stream-only utilities `cat`, `wc`, `head` (OSE-211 phase 1; `tail`, `tr`, `true`, `false`, `sleep` desk-reviewed for their later cards)
 
 The deferred rows of "File utilities" above stay as they are: they concern path access, which is still missing. These rows are the stream-only evaluation. Pins and licence quotes are in the design note §9.
