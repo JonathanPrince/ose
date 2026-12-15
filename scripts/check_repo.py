@@ -162,6 +162,21 @@ def _check_one_lock(root: Path, lockname: str, seen: dict[str, set[str]]) -> lis
         for a in c.get("artifacts", []) or []:
             if not SHA256.match(str(a.get("sha256", ""))):
                 errs.append(f"{label}: artifact {a.get('url')} needs 64-hex sha256")
+        # OSE-211: optional per-file pins of a source consumed from the cache
+        # (ADR-0004 decision 5; scripts/upstream/fetch.py)
+        files = c.get("files")
+        if files is not None:
+            if not isinstance(files, list) or not files:
+                errs.append(f"{label}: 'files' must be a non-empty list")
+                files = []
+            for f in files:
+                path = f.get("path") if isinstance(f, dict) else None
+                if not _safe_rel(path):
+                    errs.append(f"{label}: file path {path!r} must be relative, '/'-separated, without '..'")
+                if not isinstance(f, dict) or not SHA256.match(str(f.get("sha256", ""))):
+                    errs.append(f"{label}: file {path!r} needs 64-hex sha256")
+            if not _safe_rel(c.get("archive_root")):
+                errs.append(f"{label}: 'files' needs a safe 'archive_root'")
     for i, x in enumerate(data.get("excluded", []) or []):
         for k in EXCLUDED_KEYS:
             if not isinstance(x, dict) or not x.get(k):
@@ -173,6 +188,34 @@ def _check_one_lock(root: Path, lockname: str, seen: dict[str, set[str]]) -> lis
         if isinstance(x, dict) and x.get("component") not in names:
             errs.append(f"{lockname} pending_enforcement[{i}]: unknown component "
                         f"'{x.get('component')}'")
+    return errs
+
+
+def _safe_rel(path) -> bool:
+    if not isinstance(path, str) or not path or path.startswith("/") or "\\" in path:
+        return False
+    parts = path.split("/")
+    return not any(p in ("", ".", "..") for p in parts) and ":" not in parts[0]
+
+
+def check_no_vendored_upstream(root: Path) -> list[str]:
+    """OSE-211: a source consumed from the cache is never copied into src/ (ADR-0004 decision 4)."""
+    errs: list[str] = []
+    try:
+        data = json.loads((root / "ose.lock.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []  # reported by check_lock
+    src = root / "src"
+    if not src.is_dir():
+        return []
+    for c in data.get("components", []) or []:
+        for f in (c.get("files") or []) if isinstance(c, dict) else []:
+            name = Path(str(f.get("path", ""))).name if isinstance(f, dict) else ""
+            if not name or not name.endswith((".c", ".h")):
+                continue
+            for hit in sorted(src.rglob(name)):
+                errs.append(f"{hit.relative_to(root).as_posix()}: '{name}' is pinned in ose.lock.json "
+                            f"({c.get('name')}) and must come from the cache, not be vendored (ADR-0004)")
     return errs
 
 
@@ -222,7 +265,7 @@ def check_vendored(root: Path) -> list[str]:
 
 
 CHECKS = [check_required, check_tasks, check_adrs, check_lock, check_usage, check_links,
-          check_vendored]
+          check_vendored, check_no_vendored_upstream]
 
 
 def run(root: Path) -> list[str]:
