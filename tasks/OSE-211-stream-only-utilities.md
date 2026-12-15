@@ -1,5 +1,5 @@
 # OSE-211 — First stream-only utilities (ADR 0014 tranche 1)
-Status: VERIFIED (phase 2 independent high review r6; R211-10 closed; phase 1 VERIFIED in review r4 `4ab739f`; the human approved U1–U5, U2b yes with the authorized-code change, and U4b on 2026-12-15; human owns merge)
+Status: MERGED (2026-12-15 as `56be535`; phase 2 VERIFIED r6 `606f292`; R211-10 closed; phase 1 VERIFIED in review r4 `4ab739f`; the human approved U1–U5, U2b yes with the authorized-code change, and U4b on 2026-12-15)
 Milestone: post-M2 functionality track (ADR 0014 decision 3, first tranche; single-user lab)
 Dependencies: OSE-208 (terminal descriptors), OSE-209 (foreground pipelines), OSE-210 (full-screen terminal): all MERGED; ADR 0012, 0013, 0014, 0015 (Accepted)
 Owner: coordinator
