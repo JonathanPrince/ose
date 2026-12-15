@@ -1,5 +1,5 @@
 # OSE-211 — First stream-only utilities (ADR 0014 tranche 1)
-Status: REVIEW (phase 2 changes requested in independent high review r5; phase 1 VERIFIED in review r4 `4ab739f`; the human approved U1–U5, U2b yes with the authorized-code change, and U4b on 2026-12-15)
+Status: REVIEW (phase 2 rework r5, 2026-12-15: R211-10 addressed; awaiting independent high review r6; phase 1 VERIFIED in review r4 `4ab739f`; the human approved U1–U5, U2b yes with the authorized-code change, and U4b on 2026-12-15)
 Milestone: post-M2 functionality track (ADR 0014 decision 3, first tranche; single-user lab)
 Dependencies: OSE-208 (terminal descriptors), OSE-209 (foreground pipelines), OSE-210 (full-screen terminal): all MERGED; ADR 0012, 0013, 0014, 0015 (Accepted)
 Owner: coordinator
@@ -238,6 +238,23 @@ The human accepted every recommendation of the phase-1 design note ("Accept all 
 - **Docs:** `docs/compatibility.md` (built-in `cat` row with the changed meaning of `cat -`; external `cat`, `wc`, `head` rows; common utility contract; U3b and pipeline rows).
 - **Not done / limits:** no file operands (M-5); one instance per module (`cat | cat` refused); `head -c` and the z/OS extra options not provided; the s3270 watchdog is in the utils driver only, other drivers can still block on a silent s3270.
 - **Next action:** independent high review including the privileged-code review of `a79e159` (U2b and the routing into the SVC 244 window). Human owns merge.
+
+### Rework r5 — 2026-12-15 (coordinator; review `review/OSE-211-r5`, `95287c2`)
+- **R211-10 (P2), closed:**
+  - `src/omvs/omvs.c` `run_line`: the routing copy of a `cat` simple command is split as `run_job` splits it, `cv[PR_ARGS_MAX + 3]` and `sh_split(cp, cv, PR_ARGS_MAX + 2)`, not with the built-in's `SH_ARGS_MAX` (32). A stream-only `cat` of 33..51 words now goes to the process path, which runs up to 49 words after `argv[0]` and refuses more with E2BIG. Over 51 words the split says TOOMANY and the command stays the built-in, which refuses it: unchanged, fail closed.
+  - Nothing else in the authorized surface changes: the copy is still split before `run_builtin`, and the built-in path still splits `stage[0]` with `SH_ARGS_MAX`.
+- **Tests:**
+  - `tests/host/c-omvs/test_omvsenv.c` `test_catext_bounds`: 33 words external (and TOOMANY under the old 32-word split); the largest accepted form `cat -x` plus 48 `-` (50 words, PARM 98 characters) external; 51 words external (E2BIG in the process path); 52 words TOOMANY.
+  - `tests/host/test_omvscmd.py` CatRouting: `run_line` splits the copy with `PR_ARGS_MAX + 2` into `PR_ARGS_MAX + 3` slots, not `SH_ARGS_MAX`; `run_job` uses the same; `PR_ARGS_MAX` is 49.
+  - `tests/guest/utils/utils_guest.py` new required check `ub_argmax`: `cat -x` with 33 and 50 words runs `/bin/cat` (its usage error, status 2, no "more than 32 words"); 51 words gives `omvs: cat: not started: more than 49 words or 100 characters`, status 126.
+- **Docs:** `docs/compatibility.md` external `cat` row: the argument limit and that the shell routes by it.
+- **Commands and results:**
+  - `python -m unittest discover -s tests/host`: RC 0, 514 tests OK, 13 skipped.
+  - `sh tests/guest/omvs/build.sh` (by the runner): RC 0; OMVS `a1c67424…`, OMVST `1e52cdc3…`, `OSELOAD.xmit` `09b49fe6…`; CAT, WC, HEAD and `OSEUTIL.xmit` unchanged.
+  - Utilities, run `20261215T121007Z-60170` on `ose-g211-a` (OSE-211 lease, baseline `h009-base-20261127t165549z-1614`): driver rc 0, 28/28 required checks, 723 s; `ub_argmax` 33 → 2, 50 → 2, 51 → 126.
+  - OSE-101 omvs, run `20261215T122434Z-60658` on the same volume: driver rc 0, all 61 checks true, 663 s (built-in `cat` steps included). The other regression suites were not rerun: the change is confined to the simple-command `cat` routing split.
+  - Each run took and released its own lease; no lease remains.
+- **Next action:** independent high review r6 of the rework (the changed routing split is on the authorized-surface list). Human owns merge.
 
 ## Independent review and gate result
 

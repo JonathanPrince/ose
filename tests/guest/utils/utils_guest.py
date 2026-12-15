@@ -94,6 +94,7 @@ REQUIRED = {
     "ub_dash": "U-B: cat - reads the terminal (U2: '-' is standard input)",
     "ub_dotdash": "U-B: cat ./- opens the file named '-' (built-in)",
     "ub_operand": "U-B: /bin/cat x: 'cat: x: file operands are not supported yet', status 1",
+    "ub_argmax": "U-B (R211-10): stream-only cat of 33 and 50 words runs /bin/cat (usage error, 2); 51 words refused by the process path (126)",
     "ub_refused": ("U-B: cat FILE | wc refused (2); cat | cat refused (126); head -n 0 and wc -q usage "
                    "errors (2), each with its message"),
     "um_missing": "U-M: member HEAD deleted: head refused before LOAD, the shell goes on",
@@ -348,6 +349,21 @@ def case_ub(s, base):
         refused.append({"line": line, "rc": r, "ok": r == want and any(l.startswith(msg[:60]) for l in lines_of(t))})
     d["refused"] = refused
     CHECKS["ub_refused"] = all(x["ok"] for x in refused)
+    # R211-10: a stream-only cat routes by the process limit (49 words after
+    # argv[0]), not the built-in's 32. "-x" first: /bin/cat stops with its
+    # usage error before any read; the built-in would say "more than 32
+    # words" (33 words) or "invalid option", status 1.
+    argmax = []
+    for words, msg, want in (
+            (33, "cat: invalid option -- 'x'", 2),
+            (50, "cat: invalid option -- 'x'", 2),
+            (51, "omvs: cat: not started: more than 49 words or 100 characters", 126)):
+        line = "cat -x" + " -" * (words - 2)
+        t, r = out_rc(s, line, f"ub_arg{words}", re.escape(msg))
+        argmax.append({"words": words, "rc": r, "ok": r == want and msg in lines_of(t)
+                       and not any("more than 32 words" in l for l in lines_of(t))})
+    d["argmax"] = argmax
+    CHECKS["ub_argmax"] = all(x["ok"] for x in argmax)
     ig.run(s, "cd /", "ub-cd", r"[\s\S]", 60)
     d["cd_back"] = rc(s, "ub-cd-rc")
     return after_case(s, "ub", base)

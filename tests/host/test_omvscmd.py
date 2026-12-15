@@ -167,6 +167,13 @@ class CatRouting(unittest.TestCase):
         pos = [body.index(o) for o in order]
         self.assertEqual(pos, sorted(pos))
         self.assertIn("strncpy(cp, stage[0], OMVS_LINE_MAX);", body)   # the predicate splits a copy
+        # R211-10: the copy is split as run_job splits (the process limit),
+        # not with the built-in's SH_ARGS_MAX
+        self.assertIn("*cv[PR_ARGS_MAX + 3];", body)
+        self.assertIn("cc = sh_split(cp, cv, PR_ARGS_MAX + 2);", body)
+        self.assertNotIn("sh_split(cp, cv, SH_ARGS_MAX)", body)
+        self.assertIn("c = sh_split(stage[k], av[k], PR_ARGS_MAX + 2);", shell)
+        self.assertRegex(_code("src/process/process.h"), r"#define PR_ARGS_MAX\s+49\b")
 
     def test_pipeline_refuses_builtin_cat_before_any_check_or_spawn(self):
         shell = _code("src/omvs/omvs.c")

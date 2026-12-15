@@ -203,6 +203,60 @@ static void catext_is(const char *line, int want)
     CHECK(argc > 0 && sh_catext(argc, argv) == want, "sh_catext [%s] want %d", line, want);
 }
 
+/* R211-10: run_line splits the routing copy as run_job does, with
+** PR_ARGS_MAX + 2 = 51 words (src/process/process.h: 49 after argv[0]),
+** not with the built-in's SH_ARGS_MAX (32). (words) is the count of
+** "cat", then (opts), then "-" operands up to (words). */
+#define ROUTE_MAX 51
+static void route_line(int words, const char *opts, char *line)
+{
+    int i, n = 1;
+
+    strcpy(line, "cat");
+    if (opts) {
+        strcat(line, " ");
+        strcat(line, opts);
+        n++;
+    }
+    for (i = n; i < words; i++)
+        strcat(line, " -");
+}
+
+/* sh_split cuts its input, so each split gets a fresh copy of (line) */
+static int split_copy(const char *line, char *buf, char **argv, int max)
+{
+    strcpy(buf, line);
+    return sh_split(buf, argv, max);
+}
+
+static void test_catext_bounds(void)
+{
+    char line[400], buf[400], *argv[ROUTE_MAX + 1];
+    int c;
+
+    CHECK(SH_ARGS_MAX == 32, "SH_ARGS_MAX %d", SH_ARGS_MAX);
+    /* cat and 32 "-": 33 words; the old split (SH_ARGS_MAX) said TOOMANY,
+    ** so the command stayed the built-in */
+    route_line(33, 0, line);
+    c = split_copy(line, buf, argv, ROUTE_MAX);
+    CHECK(c == 33 && sh_catext(c, argv) == 1, "33 words: %d, external", c);
+    CHECK(split_copy(line, buf, argv, SH_ARGS_MAX) == SH_SPLIT_TOOMANY, "33 words over SH_ARGS_MAX");
+    /* the largest accepted form: cat -x and 48 "-": 49 words after argv[0],
+    ** PARM text (after "cat ") at most 100 characters */
+    route_line(50, "-x", line);
+    c = split_copy(line, buf, argv, ROUTE_MAX);
+    CHECK(c == 50 && sh_catext(c, argv) == 1, "50 words: %d, external", c);
+    CHECK(strlen(line) - 4 <= 100, "50 words: PARM %d characters", (int)strlen(line) - 4);
+    /* the first process-limit violation: 50 after argv[0], still routed to
+    ** the process path, which refuses it with E2BIG */
+    route_line(51, "-x", line);
+    c = split_copy(line, buf, argv, ROUTE_MAX);
+    CHECK(c == 51 && sh_catext(c, argv) == 1, "51 words: %d, external (E2BIG there)", c);
+    /* beyond the routing split: TOOMANY, the built-in refuses it */
+    route_line(52, 0, line);
+    CHECK(split_copy(line, buf, argv, ROUTE_MAX) == SH_SPLIT_TOOMANY, "52 words");
+}
+
 static void test_catext(void)
 {
     catext_is("cat", 1);                /* reads fd 0 */
@@ -227,6 +281,7 @@ static void test_catext(void)
     catext_is("cat \"-\"", 1);         /* quotes are removed before the test */
     catext_is("cat 'x y'", 0);
     catext_is("cat \"\"", 0);           /* an empty operand is a file name */
+    test_catext_bounds();
 }
 
 static void test_jobchk(void)

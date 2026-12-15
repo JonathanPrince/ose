@@ -2170,13 +2170,18 @@ static void run_line(const char *line)
     if (b && strcmp(word, "cat") == 0) {
         /* OSE-211 U2 (§3.2): "cat" with no operand or only "-" operands runs
         ** /bin/cat; with a file operand it stays the built-in. Split a copy:
-        ** sh_split cuts its input, and run_job splits stage[0] again. */
-        char cp[OMVS_LINE_MAX + 1], *cv[SH_ARGS_MAX + 1];
+        ** sh_split cuts its input, and run_job splits stage[0] again. The
+        ** copy is split as run_job splits (PR_ARGS_MAX + 2 words), not with
+        ** the built-in's SH_ARGS_MAX: a stream-only cat of 33..51 words goes
+        ** to the process path, which accepts 49 words after argv[0] and
+        ** refuses more with E2BIG (R211-10). More than PR_ARGS_MAX + 2
+        ** words: TOOMANY, the built-in, which refuses it (fail closed). */
+        char cp[OMVS_LINE_MAX + 1], *cv[PR_ARGS_MAX + 3];
         int cc;
 
         strncpy(cp, stage[0], OMVS_LINE_MAX);
         cp[OMVS_LINE_MAX] = '\0';
-        cc = sh_split(cp, cv, SH_ARGS_MAX);
+        cc = sh_split(cp, cv, PR_ARGS_MAX + 2);
         if (cc > 0 && sh_catext(cc, cv))
             b = 0;                      /* quote errors stay the built-in's report */
     }
