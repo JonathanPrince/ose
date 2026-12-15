@@ -22,6 +22,11 @@
 #            names (filter stages of a 5-stage foreground job)
 #   FSPROBE  OSE-210 probe G-CP and the first full-screen hypotheses (test
 #            library only), linked with the screen model and omvsfs.c
+#   CAT, WC, HEAD  OSE-211 package OSEUTIL (src/utils/oseutil.ini): the
+#            stream utilities /bin/cat, /bin/wc, /bin/head, linked with the
+#            OSE file layer and musl getopt.c from the pinned cache (never
+#            downloaded here: scripts/upstream/fetch.py --verify musl). Also
+#            packed alone into OSEUTIL.xmit, described by OSEUTIL.manifest.json.
 # OMVS and OMVST include the OSE-102 file layer (src/libose) and libufs
 # from the pinned UFSD source (OSE-104 built-ins). The OSE sources are
 # compiled once more with -Wall alone; any warning fails the build.
@@ -52,12 +57,28 @@ git -C "$SRC" -c core.autocrlf=false checkout -q "$UFSD_COMMIT" || die "checkout
 [ "$(git -C "$SRC" rev-parse HEAD)" = "$UFSD_COMMIT" ] || die "ufsd is not at the pin $UFSD_COMMIT"
 [ -z "$(git -C "$SRC" status --porcelain)" ] || die "ufsd working tree is not clean"
 docker image inspect "$IMAGE_TAG" >/dev/null 2>&1 || die "no image $IMAGE_TAG: run 'sh scripts/build.sh toolchain' first"
+# OSE-211: musl getopt.c from the cache, re-checked against ose.lock.json (ADR 0004)
+"$PY" -I "$ROOT/scripts/upstream/fetch.py" --verify musl >/dev/null \
+    || die "musl getopt.c is missing or differs from ose.lock.json: run 'python -I scripts/upstream/fetch.py musl'"
+MUSL="artifacts/cache/musl/$("$PY" -I -c 'import json,sys
+d=json.load(open(sys.argv[1],encoding="utf-8"))
+print(next(c["version"] for c in d["components"] if c["name"]=="musl"))' "$ROOT/ose.lock.json")"
+# OSE-211: the OSEUTIL members from src/utils/oseutil.ini ("CAT=cat/cat.c ...")
+UTIL_MEMBERS=$("$PY" -I -c 'import configparser,sys
+p=configparser.ConfigParser(interpolation=None); p.optionxform=str
+p.read(sys.argv[1],encoding="utf-8")
+print(" ".join(k+"="+v for k,v in p["members"].items()))' "$ROOT/src/utils/oseutil.ini") || die "src/utils/oseutil.ini unreadable"
+UTIL_SHARED=$("$PY" -I -c 'import configparser,sys
+p=configparser.ConfigParser(interpolation=None); p.optionxform=str
+p.read(sys.argv[1],encoding="utf-8")
+print(" ".join("src/utils/"+f for f in p["shared"]["sources"].split()))' "$ROOT/src/utils/oseutil.ini") || die "src/utils/oseutil.ini unreadable"
 hostpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 
 rm -rf "$OUT"; mkdir -p "$OUT"
 MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
     -e ASMDATE=10/21/26 -e ASMTIME=13.55 -e LDDATE=26294 -e LDTIME=135500 \
     -e PATH=/ose/artifacts/toolchain/bin:/usr/local/bin:/usr/bin:/bin \
+    -e MUSL="$MUSL" -e UTIL_MEMBERS="$UTIL_MEMBERS" -e UTIL_SHARED="$UTIL_SHARED" \
     -v "$(hostpath "$ROOT"):/ose" -w /ose "$IMAGE_TAG" sh -euc '
         o=artifacts/evidence/ose-101/build
         s=src/omvs
@@ -88,6 +109,14 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
             cc370 -O1 -Wall $d $inc -c -o /tmp/w.o $s/omvsfs.c >> $o/wall.log 2>&1
         done
         cc370 -O1 -Wall -I $s -c -o /tmp/w.o tests/guest/tty/fsprobe.c >> $o/wall.log 2>&1
+        # OSE-211: the utilities, their library and the unchanged musl getopt.c
+        uinc="$inc -I src/utils/lib -I src/utils/lib/musl"
+        for f in $UTIL_SHARED $MUSL/src/misc/getopt.c; do
+            cc370 -O1 -Wall $uinc -c -o /tmp/w.o $f >> $o/wall.log 2>&1
+        done
+        for mf in $UTIL_MEMBERS; do
+            cc370 -O1 -Wall $uinc -c -o /tmp/w.o src/utils/${mf#*=} >> $o/wall.log 2>&1
+        done
         for f in tests/guest/omvs/omvsth.c tests/guest/omvs/envt.c src/cmds/oseenv.c src/cmds/oseenvw.c \
                  tests/guest/process/proct.c tests/guest/process/ldrct.c tests/guest/process/ctfgn.c \
                  tests/guest/ipc/pipet.c tests/guest/tty/ttyt.c; do
@@ -125,13 +154,24 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         # OSE-210: probe G-CP and the full-screen calls (test library only)
         cc370 -O1 -I $s -o $o/FSPROBE tests/guest/tty/fsprobe.c $s/omvsscr.c $s/omvsfs.c $s/omvsterm.c \
             -flinker-output=iebcopy > $o/fsprobe.log 2>&1
+        # OSE-211: the OSEUTIL members (unauthorized; the OSE file layer as PIPEC1,
+        # without its test seams), then OSEUTIL.xmit of only these members
+        util=""
+        for mf in $UTIL_MEMBERS; do
+            m=${mf%%=*}
+            cc370 -O1 $uinc -o $o/$m src/utils/${mf#*=} $UTIL_SHARED $MUSL/src/misc/getopt.c \
+                $fs $ipc $s/omvsterm.c $u/client/libufs.c -flinker-output=iebcopy > $o/util-$m.log 2>&1
+            util="$util $o/$m.iebcopy"
+        done
+        ld370 --pack $util -o $o/OSEUTIL -xmit > $o/pack-oseutil.log 2>&1
         cc370 -O1 -c -o /tmp/ctfgn.o tests/guest/process/ctfgn.c > $o/ctfgn.log 2>&1
         ld370 -o $o/CTHREAD --name CTHREAD --entry CTHREAD -L artifacts/toolchain/cc370/lib -l c \
             /tmp/ctfgn.o -iebcopy --map $o/cthread.map >> $o/ctfgn.log 2>&1
         ld370 --pack $o/OMVS.iebcopy $o/OMVST.iebcopy $o/OSEJSCB.iebcopy $o/HELLO.iebcopy \
             $o/ABENDT.iebcopy $o/ENVT.iebcopy $o/PROCT.iebcopy $o/PROCU.iebcopy $o/LDRCT.iebcopy \
             $o/CTHREAD.iebcopy $o/PIPEW.iebcopy $o/PIPER.iebcopy $o/TTYT.iebcopy $o/TTYR.iebcopy \
-            $o/PIPEC1.iebcopy $o/PIPEC2.iebcopy $o/PIPEC3.iebcopy $o/FSPROBE.iebcopy -o $o/OSELOAD -xmit > $o/pack.log 2>&1
+            $o/PIPEC1.iebcopy $o/PIPEC2.iebcopy $o/PIPEC3.iebcopy $o/FSPROBE.iebcopy $util \
+            -o $o/OSELOAD -xmit > $o/pack.log 2>&1
         # assembler listing of the terminal adapter, for review of the SVC 93/96 code
         cc370 -O1 -S -o $o/omvsterm.s $s/omvsterm.c
         as370 -a=$o/omvsterm.lst -o $o/omvsterm.o $o/omvsterm.s > $o/as370.log 2>&1
@@ -139,11 +179,16 @@ MSYS_NO_PATHCONV=1 docker run --rm --user 1000:1000 \
         cc370 -O1 -S -o $o/omvsfs.s $s/omvsfs.c
         as370 -a=$o/omvsfs.lst -o $o/omvsfs.o $o/omvsfs.s >> $o/as370.log 2>&1
         sha256sum $o/OMVS $o/OMVST $o/OSEJSCB $o/HELLO $o/ABENDT $o/ENVT $o/PROCT $o/PROCU $o/LDRCT \
-            $o/CTHREAD $o/PIPEW $o/PIPER $o/TTYT $o/TTYR $o/PIPEC1 $o/PIPEC2 $o/PIPEC3 $o/FSPROBE $o/OSELOAD.xmit > $o/sha256.txt
-        for m in OMVS OMVST OSEJSCB HELLO ABENDT ENVT PROCT PROCU LDRCT CTHREAD PIPEW PIPER TTYT TTYR PIPEC1 PIPEC2 PIPEC3 FSPROBE; do
+            $o/CTHREAD $o/PIPEW $o/PIPER $o/TTYT $o/TTYR $o/PIPEC1 $o/PIPEC2 $o/PIPEC3 $o/FSPROBE \
+            $(for f in $util; do echo ${f%.iebcopy}; done) $o/OSELOAD.xmit $o/OSEUTIL.xmit > $o/sha256.txt
+        for m in OMVS OMVST OSEJSCB HELLO ABENDT ENVT PROCT PROCU LDRCT CTHREAD PIPEW PIPER TTYT TTYR PIPEC1 PIPEC2 PIPEC3 FSPROBE \
+                 $(for mf in $UTIL_MEMBERS; do echo ${mf%%=*}; done); do
             file370 -v $o/$m > $o/file370-$m.txt
         done
     ' || { cat "$OUT"/*.log >&2 2>/dev/null; die "build failed (see $OUT/*.log)"; }
 if [ -s "$OUT/wall.log" ]; then cat "$OUT/wall.log" >&2; die "warnings in the OSE sources (see $OUT/wall.log)"; fi
 echo "ufsd $UFSD_COMMIT" >> "$OUT/sha256.txt"
+# OSE-211: the OSEUTIL manifest (members, hashes, source commit, notices)
+"$PY" -I "$ROOT/tests/guest/omvs/oseutil_manifest.py" "$OUT" > "$OUT/OSEUTIL.manifest.json" \
+    || die "OSEUTIL manifest failed"
 cat "$OUT/sha256.txt"

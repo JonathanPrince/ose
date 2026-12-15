@@ -200,6 +200,36 @@ The human accepted every recommendation of the phase-1 design note ("Accept all 
 - **U5:** `OSEUTIL` is a separate small package deployed in `<hlq>.OSE.LOAD`. The MVP install route is a later gating card.
 - **Still open, as a phase-2 precondition:** musl authenticity. The human accepted the recommendation, which is to verify the signature or record the human's acceptance of the hash and commit agreement. Phase 2 attempts the signature verification first.
 
+### Phase 2 progress — 2026-12-15 (coordinator; in progress, not IMPLEMENTED)
+- **Precondition closed:** musl authenticity.
+  - `musl-1.2.5.tar.gz.asc` verifies: `gpg --verify` gives "Good signature from musl libc <musl@libc.org>", RC 0.
+  - Key fingerprint `836489290BB6B70F99FFDA0556BCDB593020450F`.
+  - The key from `musl.libc.org/musl.pub` is byte-identical to Debian musl 1.2.5-3 `debian/upstream/signing-key.asc` (sha256 `bf6baaa6…57be`), and the signature also verifies with the Debian copy.
+  - Recorded in `ose.lock.json` `signature` and `upstream/musl/MANIFEST.md`.
+- **Step 1, `f48f889`:**
+  - `ose.lock.json` musl entry;
+  - `scripts/upstream/fetch.py`;
+  - `check_repo.py` checks for the `files` key and the no-vendored-copy rule;
+  - `upstream/musl/{MANIFEST.md,COPYRIGHT}`, `THIRD-PARTY.md`.
+  - **Deviation from note §4.5.1:** `upstream/README.md` is a vendored platform file (ADR 0008), so the new lock keys are documented in the musl manifest instead.
+  - Real `fetch.py musl` RC 0 and `--verify` RC 0.
+- **Step 2, `9a51728`:**
+  - `src/utils/{lib,cat,wc,head}`, the musl stub headers, `oseutil.ini`, the registry rows;
+  - host harness `tests/host/c-utils` (79 checks) and `test_utils.py`.
+- **Step 3, `a79e159`:** shell U2, U2b and U3b.
+  - **Privileged-code review required:** the `b_cat` option set, `sh_catext`, the routing in `run_line`/`run_job`.
+  - **Deviation from note §3.5:** the predicate is `sh_catext` in `omvsargs.c`, because `omvscmd.c` is not host-compilable.
+  - **Not covered by the design:** `cat &` stays refused as a built-in.
+- **Step 4 (this commit):**
+  - `tests/guest/omvs/build.sh` reads `oseutil.ini`; links `CAT`, `WC` and `HEAD` with the cached `getopt.c`; packs `OSEUTIL.xmit`; adds the members to `OSELOAD`.
+  - `tests/guest/omvs/oseutil_manifest.py` writes `OSEUTIL.manifest.json`, with host tests.
+  - **Not yet run.**
+- **Host suite:** RC 0, 511 tests OK, 13 skipped (after step 3).
+- **Blocker: the cc370 build in this worktree.**
+  - The worktree's `artifacts/toolchain` was copied from the main checkout with Git Bash `cp -r`, which turned the 11 `bin/` and `libexec/` symlinks into files. `as370` then cannot find its macros (`COPY member PDPTOP not found`, even for unchanged `omvsline.c`); the OSE-210 worktree's toolchain, which keeps the symlinks, compiles the same file RC 0.
+  - The replacement command was stopped by a safety check, so the copied directory must be removed by the human before a correct, symlink-preserving copy is made.
+  - Not yet done: the cc370 `-Wall` and link of the members, the link-map check of the external names (§4.5), the reproducibility check, the guest suite under a lease, and the `docs/compatibility.md` rows.
+
 ## Independent review and gate result
 
 ### Review r1 — 2026-12-14 (`review/OSE-211-r1`)

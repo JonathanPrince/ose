@@ -219,3 +219,38 @@ class Package(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Manifest(unittest.TestCase):
+    """tests/guest/omvs/oseutil_manifest.py on a fake build directory."""
+
+    def _run(self, d):
+        return subprocess.run([os.environ.get("PYTHON", "python"), "-I",
+                               str(ROOT / "tests/guest/omvs/oseutil_manifest.py"), str(d)],
+                              capture_output=True, text=True, timeout=60)
+
+    def test_manifest_records_members_xmit_pin_and_notice(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            for m in ("CAT", "WC", "HEAD"):
+                (d / m).write_bytes(m.encode() * 10)
+            (d / "OSEUTIL.xmit").write_bytes(b"xmit")
+            r = self._run(d)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            m = json.loads(r.stdout)
+            self.assertEqual((m["name"], m["version"]), ("OSEUTIL", "0.1.0"))
+            self.assertEqual([x["member"] for x in m["members"]], ["CAT", "WC", "HEAD"])
+            import hashlib
+            self.assertEqual(m["members"][0]["sha256"], hashlib.sha256(b"CAT" * 10).hexdigest())
+            self.assertEqual(m["xmit"]["sha256"], hashlib.sha256(b"xmit").hexdigest())
+            self.assertEqual(m["upstream"][0]["commit"], "0784374d561435f7c787a555aeab8ede699ed298")
+            self.assertEqual(m["upstream"][0]["file"], "src/misc/getopt.c")
+            self.assertIn("standard MIT license", m["notices"][0]["text"])
+            self.assertRegex(m["source_commit"], r"^[0-9a-f]{40}$")
+
+    def test_missing_member_fails(self):
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / "OSEUTIL.xmit").write_bytes(b"x")
+            r = self._run(Path(t))
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("member CAT not built", r.stderr)
