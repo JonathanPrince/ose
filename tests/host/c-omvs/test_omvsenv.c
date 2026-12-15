@@ -192,6 +192,43 @@ static const char *t_resolve(const char *w)
     return 0;
 }
 
+/* OSE-211 U2: sh_catext over every form of design note §3.2 and §8.1 */
+static void catext_is(const char *line, int want)
+{
+    char buf[200], *argv[40];
+    int argc;
+
+    strcpy(buf, line);
+    argc = sh_split(buf, argv, 39);
+    CHECK(argc > 0 && sh_catext(argc, argv) == want, "sh_catext [%s] want %d", line, want);
+}
+
+static void test_catext(void)
+{
+    catext_is("cat", 1);                /* reads fd 0 */
+    catext_is("cat -u", 1);
+    catext_is("cat -", 1);              /* meaning changes: standard input */
+    catext_is("cat -- -", 1);
+    catext_is("cat -- --", 0);          /* operand "--" is a file */
+    catext_is("cat ./-", 0);            /* the way to name the file "-" */
+    catext_is("cat FILE", 0);
+    catext_is("cat -- FILE", 0);
+    catext_is("cat -x", 1);             /* external usage error, status 2 */
+    catext_is("cat -x FILE", 0);
+    catext_is("cat -u FILE", 0);        /* built-in (U2b: -u accepted) */
+    catext_is("cat -u -", 1);
+    catext_is("cat -uu", 1);
+    catext_is("cat - -", 1);
+    catext_is("cat -- -- -", 0);
+    catext_is("cat - FILE", 0);
+    catext_is("cat FILE -", 0);
+    catext_is("cat --", 1);
+    catext_is("cat -u -- -", 1);
+    catext_is("cat \"-\"", 1);         /* quotes are removed before the test */
+    catext_is("cat 'x y'", 0);
+    catext_is("cat \"\"", 0);           /* an empty operand is a file name */
+}
+
 static void test_jobchk(void)
 {
     char *w2[] = {"pipew", "piper"};
@@ -362,6 +399,7 @@ int main(void)
     test_env();
     test_stages();
     test_jobchk();
+    test_catext();
     test_line();
     printf("SUMMARY %d %d\n", g_ok, g_fail);
     return g_fail ? 1 : 0;

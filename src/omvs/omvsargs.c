@@ -162,3 +162,29 @@ int sh_jobchk(int n, char *const word[], int (*builtin)(const char *),
         return SH_JOB_ROOM;
     return SH_JOB_OK;
 }
+
+/* OSE-211 decision U2 (design note 2026-12-14 §3.2): whether a command whose
+** first word is "cat" runs the external /bin/cat (1) or the built-in (0).
+** Words from argv[1] are options while they begin with "-" and are not
+** exactly "-"; "--" ends them and is consumed; option letters are not
+** judged (either cat reports them). External if every remaining word is
+** exactly "-", or there is none. SECURITY: the answer decides whether the
+** command opens the shell's SVC 244 window (built-in) or starts an
+** unauthorized child, so it is pure and host-tested over every form. */
+int sh_catext(int argc, char *const argv[])
+{
+    int i;
+
+    for (i = 1; i < argc; i++) {
+        if (argv[i][0] != '-' || argv[i][1] == '\0')
+            break;                          /* an operand, "-" included */
+        if (argv[i][1] == '-' && argv[i][2] == '\0') {
+            i++;                            /* "--" ends the options */
+            break;
+        }
+    }
+    for (; i < argc; i++)
+        if (strcmp(argv[i], "-") != 0)
+            return 0;
+    return 1;
+}

@@ -1858,12 +1858,16 @@ static void fs_tick(void)
         fs_draw();
 }
 
-/* OSE-209 §4 check 2: a stage that names a built-in, `wait` or `exit`. */
+/* OSE-209 §4 check 2: a stage that names a built-in, `wait` or `exit`.
+** OSE-211 U2: a "cat" stage is not judged here; run_job has already
+** refused every cat stage that needs the built-in (sh_catext). */
 static int job_builtin(const char *w)
 {
     const char *e = "exit";
     int i;
 
+    if (strcmp(w, "cat") == 0)
+        return 0;
     if (cmd_find(w) || strcmp(w, "wait") == 0)
         return 1;
     for (i = 0; i < 4 && w[i] && tolower((unsigned char)w[i]) == e[i]; i++)
@@ -1877,8 +1881,10 @@ static const char *job_resolve(const char *w)
 }
 
 /* How a reaped stage ended: M1's message (nothing for status 0) and its
-** exit status (OSE-209 §5). */
-static int stage_end(const char *word, const PR_EXIT *e)
+** exit status (OSE-209 §5). OSE-211 U3b: quiet (a stage that is not the
+** last) omits "exit status 141", a stage ended by EPIPE, as POSIX shells
+** print nothing for SIGPIPE. */
+static int stage_end(const char *word, const PR_EXIT *e, int quiet)
 {
     char msg[OMVS_LINE_MAX + 60];
 
@@ -1897,7 +1903,7 @@ static int stage_end(const char *word, const PR_EXIT *e)
         say(msg);
         return PR_NOTRUN;
     }
-    if (e->rc & 0xFF) {
+    if ((e->rc & 0xFF) && !(quiet && (e->rc & 0xFF) == 141)) {
         sprintf(msg, "omvs: %.200s: exit status %d", word, e->rc & 0xFF);
         say(msg);
     }
@@ -1944,6 +1950,13 @@ static void run_job(char **stage, int n)
         }
         word[k] = av[k][0];
         done[k] = 0;
+        /* OSE-211 U2: a cat stage with a file operand needs the built-in,
+        ** which cannot run in a pipeline (nor run as a process). */
+        if (strcmp(word[k], "cat") == 0 && !sh_catext(c, av[k])) {
+            say("omvs: cat: a file operand needs the built-in cat, which cannot run in a pipeline");
+            g_status = g_job.status = 2;
+            return;
+        }
     }
     ose_proc_status(&p);
     switch (sh_jobchk(n, word, job_builtin, job_resolve, PR_SLOTS - p.children,
@@ -2082,7 +2095,7 @@ static void run_job(char **stage, int n)
     st = 0;
     for (k = 0; k < n; k++)
         if (done[k] == 1)
-            st = stage_end(word[k], &ends[k]);
+            st = stage_end(word[k], &ends[k], k < n - 1);
     if (refused >= 0)
         g_status = (g_job.ended > 0 || !done[n - 1]) ? (rc == ENOENT ? 127 : 126) : st;
     else if (g_job.ended > 0)
@@ -2145,6 +2158,19 @@ static void run_line(const char *line)
         }
     }
     b = cmd_find(word);
+    if (b && strcmp(word, "cat") == 0) {
+        /* OSE-211 U2 (§3.2): "cat" with no operand or only "-" operands runs
+        ** /bin/cat; with a file operand it stays the built-in. Split a copy:
+        ** sh_split cuts its input, and run_job splits stage[0] again. */
+        char cp[OMVS_LINE_MAX + 1], *cv[SH_ARGS_MAX + 1];
+        int cc;
+
+        strncpy(cp, stage[0], OMVS_LINE_MAX);
+        cp[OMVS_LINE_MAX] = '\0';
+        cc = sh_split(cp, cv, SH_ARGS_MAX);
+        if (cc > 0 && sh_catext(cc, cv))
+            b = 0;                      /* quote errors stay the built-in's report */
+    }
     if (!b) {
         run_job(stage, 1);
         return;

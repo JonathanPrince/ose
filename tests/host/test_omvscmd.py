@@ -144,6 +144,57 @@ def _code(path):
     return re.sub(r"/\*.*?\*/", "", (ROOT / path).read_text(encoding="utf-8"), flags=re.S)
 
 
+class CatRouting(unittest.TestCase):
+    """OSE-211 U2, U2b and U3b (design note 2026-12-14 §3.2-§3.6). The routing
+    decides whether a cat command opens the SVC 244 window, so its order is
+    checked here; sh_catext itself is host-run in c-omvs/test_omvsenv.c."""
+
+    def test_builtin_cat_accepts_only_u_and_other_option_sets_unchanged(self):
+        src = _code("src/omvs/omvscmd.c")
+        heads = [(m.start(), m.group(1)) for m in re.finditer(r"static int (\w+)\(", src)]
+        sets = {}
+        for m in re.finditer(r'options\(argc, argv, "([^"]*)"', src):
+            fn = [n for at, n in heads if at < m.start()][-1]
+            sets[fn] = m.group(1)
+        self.assertEqual(sets, {"b_ls": "a", "b_cat": "u", "b_cp": "", "b_mkdir": "", "b_rm": ""})
+
+    def test_simple_cat_routes_by_operands_before_the_window(self):
+        shell = _code("src/omvs/omvs.c")
+        body = shell[shell.index("static void run_line(const char *line)\n{"):]
+        body = body[:body.index("g_status = run_builtin(b, argc, argv);")]
+        order = ["b = cmd_find(word);", 'strcmp(word, "cat") == 0', "sh_catext(cc, cv)", "b = 0;",
+                 "if (!b) {", "run_job(stage, 1);"]
+        pos = [body.index(o) for o in order]
+        self.assertEqual(pos, sorted(pos))
+        self.assertIn("strncpy(cp, stage[0], OMVS_LINE_MAX);", body)   # the predicate splits a copy
+
+    def test_pipeline_refuses_builtin_cat_before_any_check_or_spawn(self):
+        shell = _code("src/omvs/omvs.c")
+        job = shell[shell.index("static void run_job(char **stage, int n)"):]
+        job = job[:job.index("hold = k > 0 ? wr : -1;")]
+        order = ['strcmp(word[k], "cat") == 0 && !sh_catext(c, av[k])',
+                 "omvs: cat: a file operand needs the built-in cat, which cannot run in a pipeline",
+                 "g_status = g_job.status = 2;", "sh_jobchk(", "auth_end()", "ose_spawn("]
+        pos, at = [], 0
+        for o in order:                       # each after the previous one
+            at = job.index(o, at)
+            pos.append(at)
+        self.assertEqual(pos, sorted(pos))
+        jb = shell[shell.index("static int job_builtin(const char *w)"):shell.index("static const char *job_resolve(")]
+        self.assertLess(jb.index('strcmp(w, "cat") == 0'), jb.index("cmd_find(w)"))
+
+    def test_u3b_hides_only_141_of_a_stage_that_is_not_last(self):
+        shell = _code("src/omvs/omvs.c")
+        self.assertIn("!(quiet && (e->rc & 0xFF) == 141)", shell)
+        self.assertEqual(re.findall(r"stage_end\(word\[k\], &ends\[k\], ([^)]*)\)", shell), ["k < n - 1"])
+
+    def test_background_cat_unchanged(self):
+        shell = _code("src/omvs/omvs.c")
+        bg = shell[shell.index("static void run_background(const char *line)"):]
+        bg = bg[:bg.index("ose_spawn(")]
+        self.assertNotIn("sh_catext", bg)
+
+
 class SourceRules(unittest.TestCase):
     def test_file_builtins_in_the_window(self):
         src = _code("src/omvs/omvscmd.c")
