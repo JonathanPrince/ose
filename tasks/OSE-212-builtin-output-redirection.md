@@ -1,5 +1,5 @@
 # OSE-212 — Output redirection `>` and `>>` for shell built-ins
-Status: IMPLEMENTED (phase 1 design note, 2026-12-15; awaiting independent high review; released and claimed 2026-12-15 on the human's instruction "carry on with the next priority"; scope "built-ins now" chosen by the human)
+Status: REVIEW (phase 1 design note, 2026-12-15; awaiting independent high review r1; the human accepted recommendations A (A1), G, W, O and S, including the authorized-code change, on 2026-12-15, effective for phase 2 once phase 1 is VERIFIED; released and claimed 2026-12-15 on the human's instruction "carry on with the next priority"; scope "built-ins now" chosen by the human)
 Milestone: post-M2 functionality track (ADR 0014 decision 1: "descriptor mappings, redirection and foreground pipelines"; single-user lab)
 Dependencies: OSE-101/102/104 (shell, file layer, built-ins), OSE-209 (pipelines), OSE-211 (built-in/external `cat` routing): all MERGED; ADR 0009, 0012, 0013, 0014, 0015 (Accepted). Full redirection for external commands waits for M-5 (OSE-017) and is not this card.
 Owner: coordinator
@@ -77,5 +77,8 @@ Full evaluation (ADR 0012 item 1: a shell parser change and authorized code), in
 - **Decisions for the human (note §10):** A (`>>` on a file system without append), G (grammar and refusals), W (where accepted), O (output split, `cat` byte copy), S (the authorized-code change).
 - **Next action:** independent high review of phase 1; then the human's decisions A, G, W, O, S; phase 2 only after both.
 - **Usage/cost:** see `tasks/usage.jsonl`.
+
+### Decisions — 2026-12-15 (human)
+"I accept the recommendations for A, G, W, O and S": A = A1 (backup rewrite for `>>`); G = grammar as proposed (one redirection; `<`, `2>`, `>|`, `>&` refused); W = built-ins and the empty command only, everything else refused until M-5; O = output/diagnostic split, `cat` byte copy when redirected, `cat f >> f` refused; S = the authorized-code change of note §7 approved. Phase 2 starts only after phase 1 is VERIFIED; a review finding that changes one of these goes back to the human.
 
 ## Independent review and gate result
