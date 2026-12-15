@@ -1,5 +1,5 @@
 # OSE-211 — First stream-only utilities (ADR 0014 tranche 1)
-Status: CLAIMED (phase 2, 2026-12-15; phase 1 VERIFIED in review r4 `4ab739f`; the human approved U1–U5, U2b yes with the authorized-code change, and U4b on 2026-12-15)
+Status: IMPLEMENTED (phase 2, 2026-12-15, `2d290e2` and this handoff; phase 1 VERIFIED in review r4 `4ab739f`; the human approved U1–U5, U2b yes with the authorized-code change, and U4b on 2026-12-15). Independent high review including the privileged-code review of `a79e159` requested
 Milestone: post-M2 functionality track (ADR 0014 decision 3, first tranche; single-user lab)
 Dependencies: OSE-208 (terminal descriptors), OSE-209 (foreground pipelines), OSE-210 (full-screen terminal): all MERGED; ADR 0012, 0013, 0014, 0015 (Accepted)
 Owner: coordinator
@@ -200,35 +200,44 @@ The human accepted every recommendation of the phase-1 design note ("Accept all 
 - **U5:** `OSEUTIL` is a separate small package deployed in `<hlq>.OSE.LOAD`. The MVP install route is a later gating card.
 - **Still open, as a phase-2 precondition:** musl authenticity. The human accepted the recommendation, which is to verify the signature or record the human's acceptance of the hash and commit agreement. Phase 2 attempts the signature verification first.
 
-### Phase 2 progress — 2026-12-15 (coordinator; in progress, not IMPLEMENTED)
-- **Precondition closed:** musl authenticity.
+### Phase 2 — 2026-12-15 (coordinator)
+- **Precondition closed: musl authenticity.**
   - `musl-1.2.5.tar.gz.asc` verifies: `gpg --verify` gives "Good signature from musl libc <musl@libc.org>", RC 0.
   - Key fingerprint `836489290BB6B70F99FFDA0556BCDB593020450F`.
-  - The key from `musl.libc.org/musl.pub` is byte-identical to Debian musl 1.2.5-3 `debian/upstream/signing-key.asc` (sha256 `bf6baaa6…57be`), and the signature also verifies with the Debian copy.
+  - The key from `musl.libc.org/musl.pub` is byte-identical to Debian musl 1.2.5-3 `debian/upstream/signing-key.asc` (sha256 `bf6baaa6…57be`); the signature also verifies with the Debian copy.
   - Recorded in `ose.lock.json` `signature` and `upstream/musl/MANIFEST.md`.
-- **Step 1, `f48f889`:**
-  - `ose.lock.json` musl entry;
-  - `scripts/upstream/fetch.py`;
-  - `check_repo.py` checks for the `files` key and the no-vendored-copy rule;
-  - `upstream/musl/{MANIFEST.md,COPYRIGHT}`, `THIRD-PARTY.md`.
-  - **Deviation from note §4.5.1:** `upstream/README.md` is a vendored platform file (ADR 0008), so the new lock keys are documented in the musl manifest instead.
-  - Real `fetch.py musl` RC 0 and `--verify` RC 0.
-- **Step 2, `9a51728`:**
-  - `src/utils/{lib,cat,wc,head}`, the musl stub headers, `oseutil.ini`, the registry rows;
-  - host harness `tests/host/c-utils` (79 checks) and `test_utils.py`.
-- **Step 3, `a79e159`:** shell U2, U2b and U3b.
-  - **Privileged-code review required:** the `b_cat` option set, `sh_catext`, the routing in `run_line`/`run_job`.
-  - **Deviation from note §3.5:** the predicate is `sh_catext` in `omvsargs.c`, because `omvscmd.c` is not host-compilable.
-  - **Not covered by the design:** `cat &` stays refused as a built-in.
-- **Step 4 (this commit):**
-  - `tests/guest/omvs/build.sh` reads `oseutil.ini`; links `CAT`, `WC` and `HEAD` with the cached `getopt.c`; packs `OSEUTIL.xmit`; adds the members to `OSELOAD`.
-  - `tests/guest/omvs/oseutil_manifest.py` writes `OSEUTIL.manifest.json`, with host tests.
-  - **Not yet run.**
-- **Host suite:** RC 0, 511 tests OK, 13 skipped (after step 3).
-- **Blocker: the cc370 build in this worktree.**
-  - The worktree's `artifacts/toolchain` was copied from the main checkout with Git Bash `cp -r`, which turned the 11 `bin/` and `libexec/` symlinks into files. `as370` then cannot find its macros (`COPY member PDPTOP not found`, even for unchanged `omvsline.c`); the OSE-210 worktree's toolchain, which keeps the symlinks, compiles the same file RC 0.
-  - The replacement command was stopped by a safety check, so the copied directory must be removed by the human before a correct, symlink-preserving copy is made.
-  - Not yet done: the cc370 `-Wall` and link of the members, the link-map check of the external names (§4.5), the reproducibility check, the guest suite under a lease, and the `docs/compatibility.md` rows.
+- **Commits:**
+  - `f48f889` step 1: `ose.lock.json` musl entry; `scripts/upstream/fetch.py`; `check_repo.py` checks for the lock `files` key and the no-vendored-copy rule; `upstream/musl/{MANIFEST.md,COPYRIGHT}`; `THIRD-PARTY.md`.
+  - `9a51728` step 2: `src/utils/{lib,cat,wc,head}`, the musl stub headers, `src/utils/oseutil.ini`, the registry rows `/bin/cat`, `/bin/wc`, `/bin/head`; host harness `tests/host/c-utils` (79 checks) and `tests/host/test_utils.py`.
+  - `a79e159` step 3: shell U2 (`sh_catext` in `omvsargs.c`; routing in `run_line`/`run_job`), U2b (`b_cat` option set `"u"` in `omvscmd.c`), U3b (`stage_end` quiet for a non-last stage).
+  - `cc14364` step 4: `tests/guest/omvs/build.sh` reads `oseutil.ini`, links `CAT`, `WC`, `HEAD` with the cached `getopt.c`, packs `OSEUTIL.xmit`, adds the members to `OSELOAD`; `tests/guest/omvs/oseutil_manifest.py` writes `OSEUTIL.manifest.json`.
+  - `f872151` step 5: LinkMap host test over the file370 CESD listings (musl names present, unique, in one section; entry names present; no test seams linked).
+  - `0289eed` step 6: `OMVST JOBRC` hook line (per-stage statuses; the `JOB` line unchanged, so existing oracles keep working); `tests/guest/utils/{utils_guest.py,run.sh}`; OSE-101 built-in `cat` steps updated for U2/U2b.
+  - `2d290e2` step 7: `tests/guest/omvs/deploy.jcl` staging space; UFSD start/stop and an s3270 watchdog in the utils driver; `docs/compatibility.md` rows.
+- **Deviations from the design note:**
+  - §4.5.1: `upstream/README.md` is a vendored platform file (ADR 0008), so the new lock keys are documented in `upstream/musl/MANIFEST.md`.
+  - §3.5: the predicate is `sh_catext` in `omvsargs.c`, not `cmd_cat_external` in `omvscmd.c`, because `omvscmd.c` is not host-compilable.
+  - Not covered by the design: `cat &` stays refused (background built-in rule unchanged).
+  - `tests/guest/omvs/deploy.jcl` (shared by every OSE guest suite): STAGE space `(TRK,(20,10))` to `(TRK,(150,50))`. With OSEUTIL, `OSELOAD.xmit` is 2 775 520 bytes and STAGE ended SB37 (run `20261215T071424Z-51791`).
+- **Authorized surface (design §3.6), for the privileged-code review:**
+  - Runs inside the SVC 244 window: `src/omvs/omvscmd.c` `b_cat` option set `"u"` (U2b; human approval 2026-12-15).
+  - Decides entry to the window: `sh_catext` (`omvsargs.c`), `run_line` (a `cat` simple command goes to `run_job` when `sh_catext` is true) and `run_job` (a `cat` stage with a file operand is refused before `sh_jobchk`), `job_builtin` (`cat` not a pipeline built-in).
+  - The utilities run unauthorized: no SVC 244, no APF, no files (the link-map test checks that no test seam names, such as `OPFD@SEA`, are linked).
+- **Host:**
+  - `python -m unittest discover -s tests/host`: RC 0, 514 tests OK, 13 skipped (after step 6; baseline 481/16).
+  - `tests/host/c-utils/test_utils.c`: 79 checks, 0 failures. `getopt.c` is compiled separately with `-w`: host gcc warns on an unused value in that unchanged upstream file.
+  - cc370 `-Wall` of `utlib.c`, `cat.c`, `wc.c`, `head.c`, `getopt.c`: RC 0, no diagnostics.
+- **Build:** `sh tests/guest/omvs/build.sh` RC 0, twice with identical `sha256.txt` (reproducible). CAT `a866f793…` (158 261 bytes), WC `f238bdcf…` (158 889), HEAD `fd3e4008…` (158 825), `OSEUTIL.xmit` `8be90b59…` (484 560), `OSELOAD.xmit` `0ba7d3e9…` (2 775 520).
+- **Guest, under the OSE-211 lease on disposable `ose-g211-a`, baseline `h009-base-20261127t165549z-1614`, snapshots from the main checkout (`OSE_SNAPSHOT_DIR`):**
+  - Command: `DASD_VOLUME=ose-g211-a OSE_TASK=OSE-211 OSE_SNAPSHOT_DIR=…/artifacts/guest/snapshots sh tests/guest/<suite>/run.sh`.
+  - Utilities, run `20261215T092623Z-52695`: driver rc 0, 27/27 required checks, 685 s. U-1 (`cat`, `wc`, `head` on typed input, line mode and full screen); U-2 (`pipew | wc -c` 65536, `wc -l`, `pipew | cat | piper` sha256 equal); U-5 (five stages, wait 99 400 µs); U-P (`pipew | cat | head -n 1 | piper`: statuses `[2, 141, 0, 0]`, no `cat:` line, no `exit status 141` line); U-I (PA1: 130 on a read, and in full screen on a write held by MORE..., statuses `[0, 130]`); U-B (built-in `cat f1` and `cat -u f1`, `cat -` reads the terminal, `cat ./-` the file, `/bin/cat x` status 1, refusals 2/126/2/2); U-M (HEAD deleted: `not started: module not in the OSE library`, 126); after every case no child or pipe and storage lost 0/0 KiB; RPA 0; JSCBAUTH clear; clean shutdown.
+  - Earlier utilities runs, no result: `20261215T071424Z-51791` (deploy SB37, fixed above); `20261215T071744Z-51971` (driver blocked 1 h 40 min in s3270 `Ascii()` on a screen of PIPEW's binary bytes; container stopped by the coordinator; the case now uses printable `ttyt flood` and every s3270 action has a 180 s watchdog); `20261215T091359Z-52224` (21/26: UFSD not started, so U-B's `/tmp` setup failed; the driver now starts and stops UFSD as OSE-101 does). A first attempt found no snapshot in the worktree and stopped before restore.
+  - Regressions (acceptance 4), all driver rc 0 with every check true: OSE-101 omvs `20261215T093950Z-53178` (61 checks, 662 s); OSE-203 process `20261215T095235Z-53493` (34, 671 s); OSE-204 ipc `20261215T100545Z-53806` (31, 761 s); OSE-208 tty `20261215T102034Z-54079` (23, 456 s); OSE-209 pipe `20261215T103038Z-54295` (27, 842 s; forced-end residue 488/264 KiB, as in OSE-210); OSE-210 full screen `20261215T104636Z-54550` (22, 1099 s); M1 `20261215T110631Z-54828` (phase 1 rc 0, 375 s; phase 2 rc 0, 179 s; 26 checks).
+  - Each run took and released its own lease; no lease remains.
+- **IBM pages rechecked 2026-12-15** (design §8.3) before the compatibility rows: `cat` (3.1), `wc`, `head` (2.5) formats, exit values, `wc` option order and `head -n` text unchanged from U-Z1..U-Z5; no revision date shown.
+- **Docs:** `docs/compatibility.md` (built-in `cat` row with the changed meaning of `cat -`; external `cat`, `wc`, `head` rows; common utility contract; U3b and pipeline rows).
+- **Not done / limits:** no file operands (M-5); one instance per module (`cat | cat` refused); `head -c` and the z/OS extra options not provided; the s3270 watchdog is in the utils driver only, other drivers can still block on a silent s3270.
+- **Next action:** independent high review including the privileged-code review of `a79e159` (U2b and the routing into the SVC 244 window). Human owns merge.
 
 ## Independent review and gate result
 
