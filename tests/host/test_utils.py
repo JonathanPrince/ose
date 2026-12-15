@@ -254,3 +254,32 @@ class Manifest(unittest.TestCase):
             r = self._run(Path(t))
             self.assertEqual(r.returncode, 1)
             self.assertIn("member CAT not built", r.stderr)
+
+
+BUILD = ROOT / "artifacts" / "evidence" / "ose-101" / "build"
+
+
+@unittest.skipUnless((BUILD / "file370-CAT.txt").is_file(), "no build: sh tests/guest/omvs/build.sh")
+class LinkMap(unittest.TestCase):
+    """The members' composite ESD (file370 -v listings of the last build),
+    design note §4.5: musl's names are present, distinct and in one section;
+    no libose test seam is linked into a production member."""
+
+    def _cesd(self, m):
+        t = (BUILD / f"file370-{m}.txt").read_text(encoding="utf-8", errors="replace")
+        return re.findall(r"CESD\s+\d+\s+(\S+)\s+(\w+)\s+addr=([0-9A-F]+)\s+owner=(\d+)", t)
+
+    def test_members(self):
+        for m in ("CAT", "WC", "HEAD"):
+            rows = self._cesd(m)
+            self.assertGreater(len(rows), 100, m)
+            names = [r[0] for r in rows if r[1] == "LR"]
+            self.assertEqual(len(names), len(set(names)), f"{m}: a label is defined twice")
+            got = {r[0]: r for r in rows}
+            musl = ["GETOPT", "OPTARG", "OPTIND", "OPTERR", "OPTOPT", "@@OPTPOS", "@@OPTRES", "@@GETOPT"]
+            for n in musl:
+                self.assertIn(n, got, f"{m}: {n}")
+            self.assertEqual(len({got[n][3] for n in musl}), 1, f"{m}: musl names in one section")
+            self.assertIn({"CAT": "UT@CTMAI", "WC": "UT@WCMAI", "HEAD": "UT@HDMAI"}[m], got)
+            for seam in ("OPFD@SEA", "OTFD@TRO", "OTFD@NTR", "TH@SHA"):
+                self.assertNotIn(seam, got, f"{m}: test-only name {seam} linked")
