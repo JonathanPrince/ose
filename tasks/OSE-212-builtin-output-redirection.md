@@ -1,5 +1,5 @@
 # OSE-212 — Output redirection `>` and `>>` for shell built-ins
-Status: IMPLEMENTED (phases 1 and 2, 2026-12-15; awaiting one combined independent high review r1 of `7469064..HEAD`, including privileged-code review; phase 2 was implemented before the phase 1 review at the human's instruction (reviewer allowance used up); the human accepted A (A1), G, W, O and S, including the authorized-code change; scope "built-ins now")
+Status: REVIEW (independent high review r1 changes requested: R212-1..2; includes privileged-code review; phases 1 and 2 implemented 2026-12-15; phase 2 was implemented before the phase 1 review at the human's instruction; the human accepted A (A1), G, W, O and S, including the authorized-code change; scope "built-ins now")
 Milestone: post-M2 functionality track (ADR 0014 decision 1: "descriptor mappings, redirection and foreground pipelines"; single-user lab)
 Dependencies: OSE-101/102/104 (shell, file layer, built-ins), OSE-209 (pipelines), OSE-211 (built-in/external `cat` routing): all MERGED; ADR 0009, 0012, 0013, 0014, 0015 (Accepted). Full redirection for external commands waits for M-5 (OSE-017) and is not this card.
 Owner: coordinator
@@ -101,3 +101,71 @@ Full evaluation (ADR 0012 item 1: a shell parser change and authorized code), in
 - **Usage/cost:** see `tasks/usage.jsonl`.
 
 ## Independent review and gate result
+
+### Review r1 — 2026-12-15
+
+Combined independent high-tier design, code and privileged-code review of
+`7469064..5c00dbf` on `review/OSE-212-r1`: **changes requested; OSE-212 is not
+VERIFIED.** The range includes the already merged and independently reviewed
+OSE-211 dependency; the OSE-212 commits are `d0a12ae..5c00dbf` (phase-2 code
+`9ef2933..4cd6292`). The accepted A1 normal and returned-error paths preserve
+the previous content in the target or named backup. `run_builtin` has the
+required normal-path order: child check, `auth_begin`, target open/built-in/
+close in `try`, ABEND cleanup attempt, then `auth_end`. Grammar, M-5 and
+pipeline/background refusals in `run_line` precede a process start or window.
+Two mismatches with accepted decisions S and W remain:
+
+1. **R212-1 (P2, privileged), `src/omvs/omvscmd.c:724-770`,
+   `src/omvs/omvsredir.c:45-138`, `src/omvs/omvs.c:489-550`; design note
+   §7 steps 3-6 — an ABEND during `rd_open` can leak every descriptor it has
+   already opened, and the post-ABEND cleanup cannot detect that state.**
+   `rd_open` keeps the backup, input and target descriptors in its local
+   variables. `cmd_rdbegin` assigns the returned target to global `g_sink`
+   only after `rd_open` returns. If any file-layer call ABENDs after an open
+   has succeeded, `try(do_builtin)` catches it, but `cmd_rdactive()` is false,
+   so `do_redir_abort` is skipped; backup/input descriptors and, after the
+   truncate at `omvsredir.c:108`, the target descriptor can remain open until
+   the whole UFSD session is closed. The card records this as a known limit,
+   but accepted decision S says an ABEND inside the target open is followed by
+   a second `try()` that closes a still-open target before `auth_end`. Make the
+   A1 operation's acquired resources visible to cleanup as soon as each open
+   returns, verify the cleanup result/state before continuing, and add an
+   ABEND-seam test distinct from the returned-error fault table. If immediate
+   cleanup cannot be guaranteed, revise decision S through the human rather
+   than treating the implementation limit as the approved design.
+
+2. **R212-2 (P2), `src/omvs/omvs.c:2394-2424`,
+   `src/omvs/omvsline.c:24-53`, design note §4/§11 — `exit > f` and test-hook
+   shell words bypass the accepted W refusal.** The shell calls
+   `line_classify` before `run_line`; `exit > f` therefore becomes
+   `LINE_BADEXIT` and prints the old numeric-operand diagnostic instead of the
+   M-5 refusal/status 2. In the test build, `_job > f` and other hooks are sent
+   to `run_hook` and become unknown-hook diagnostics rather than the same
+   refusal. `docs/compatibility.md:142` documents the `exit` behavior as an
+   implementation fact, but the human-approved W table explicitly requires
+   `exit`, `_job` and the other pre-table shell words to be refused, and the
+   phase-2 guest plan explicitly names `exit > f`. Route redirection through
+   the refusal before these handlers (without changing ordinary `exit`/hook
+   behavior), restore the approved compatibility statement, and add the
+   omitted host and guest cases.
+
+Evidence inspection: retained run `20261215T181144Z-1301` has driver RC 0,
+24/24 true checks, clean shutdown, zero per-case storage deltas, no child or
+pipe left and JSCBAUTH clear. The eight retained regressions named in the
+phase-2 handoff all have driver RC 0: OSE-101 `20261215T183058Z-1477`, OSE-203
+`20261215T184403Z-1636`, OSE-204 `20261215T185707Z-1790`, OSE-208
+`20261215T191116Z-1949`, OSE-209 `20261215T192011Z-2103`, OSE-210
+`20261215T193616Z-2260`, OSE-211 `20261215T195545Z-2414`, and M1
+`20261215T200919Z-2571` (both phases RC 0). No fresh guest or authorized
+execution was performed.
+
+Reviewer commands/results: `python scripts/check_repo.py` RC 0;
+`git diff --check 7469064..5c00dbf` RC 0; targeted OSE-212 host command
+`python -m unittest test_omvscmd.PureParts.test_split_env_block
+test_omvscmd.RedirTarget test_omvscmd.Redirection` RC 0, 7 tests, when rerun
+outside the sandbox after the sandboxed C compiler failed with Windows error
+623. A full `python -m unittest discover -s tests/host` attempt returned RC 1
+for environment/baseline failures (Windows error 623 launching compiled test
+programs, denied junction creation and sandbox-local clone paths); it is not
+claimed as a product failure or a pass. No source, guest volume, merge or push
+was changed by the reviewer.
