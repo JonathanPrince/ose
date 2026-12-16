@@ -123,11 +123,10 @@ int cmd_put(const char *text)
 }
 
 static RD_STATE g_rd;                   /* R212-1: what rd_open holds, for cmd_rdabort */
-static int g_rdab;                      /* cmd_rdabort has not finished with nothing open */
 
 int cmd_rdactive(void)
 {
-    return g_sink >= 0 || rd_held(&g_rd) || g_rdab;
+    return rd_active(&g_rd);            /* R212-1, R212-3: from rd_open's first call to the end */
 }
 
 /* the file layer under rd_open (omvsredir.c); negative errno on failure */
@@ -178,11 +177,17 @@ static int op_unlink(const char *path)
     return unlink(path) != 0 ? -errno : 0;
 }
 
+/* R212-5: from libose's own descriptor table, without fstat's path lookup
+** (which fails for a live descriptor whose path was removed): isatty gives
+** ENOTTY for a UFS file it holds, EBADF for a descriptor it does not hold.
+** Anything else is unknown (-1), which the shell treats as held. */
 static int op_isopen(int fd)
 {
-    struct stat st;
+    int t;
 
-    return fstat(fd, &st) == 0;
+    errno = 0;
+    t = isatty(fd);
+    return rd_tty_held(t, errno);
 }
 
 static const RD_OPS g_rdops = {op_kind, op_open, op_read, op_write, op_close, op_unlink, op_isopen};
@@ -234,6 +239,7 @@ static int b_echo(int argc, char **argv)
     if (rc && g_sink < 0) {                 /* a target's error: cmd_rdend */
         sprintf(g_msg, "echo: write error (TPUT rc=%d)", rc);
         cmd_out(g_msg);
+        rd_init(&g_rd);                 /* nothing held: reported */
         return 1;
     }
     return 0;
@@ -754,7 +760,7 @@ int cmd_rdbegin(const void *b, int argc, char **argv, const char *path, int appe
     strncpy(g_sinkpath, path, sizeof g_sinkpath - 1);
     g_sinkpath[sizeof g_sinkpath - 1] = '\0';
     rd_init(&g_rd);
-    r = rd_open(&g_rdops, &g_rd, path, append, &e);
+    r = rd_open(&g_rdops, &g_rd, path, append, &e);     /* active from its first call */
     switch (r) {
     case RD_OK:
         break;
@@ -765,10 +771,12 @@ int cmd_rdbegin(const void *b, int argc, char **argv, const char *path, int appe
     case RD_EBACKUP:
         sprintf(g_msg, "omvs: %.200s: cannot append, no backup copy: %s; the file is unchanged", path, why(e));
         cmd_out(g_msg);
+        rd_init(&g_rd);                 /* nothing held: reported */
         return 1;
     case RD_EREWRITE:
         sprintf(g_msg, "omvs: %.120s: append failed: %s; the previous content is in %.120s", path, why(e), g_rd.bk);
         cmd_out(g_msg);
+        rd_init(&g_rd);                 /* nothing held: reported */
         return 1;
     default:
         sprintf(g_msg, "omvs: %.200s: %s", path, why(e));
@@ -776,8 +784,7 @@ int cmd_rdbegin(const void *b, int argc, char **argv, const char *path, int appe
         return 1;
     }
     g_sinkerr = 0;
-    g_sink = g_rd.fd;                   /* the target moves to g_sink ... */
-    g_rd.fd = -1;                       /* ... and only then leaves g_rd */
+    g_sink = g_rd.fd;                   /* written through g_sink, recorded in g_rd until rd_end */
     return 0;
 }
 
@@ -797,55 +804,49 @@ static void rdabort_say(int left, int closed)
     }
 }
 
-/* R212-1 (design note §7 step 6): after an ABEND in the target's open, in
-** the built-in or in the close. Closes the target and every descriptor
-** rd_open holds, each recorded before its close, closes again any that
-** fstat shows still open (a close that ABENDed), and checks with fstat
-** that the layer holds none of them. Run in its own try(); while it has not
-** finished with nothing open, cmd_rdactive stays 1 and the caller runs it
-** again, a bounded number of times, then cmd_rdforget. 0, or the number of
-** descriptors still open. */
+/* R212-1, R212-3, R212-4 (design note §7 step 6): after an ABEND while
+** the redirection is active (in the target's open, in the built-in or in
+** the target's close). Closes the target and every descriptor rd_open
+** holds, closes again any that the layer's table does not show closed (a
+** close that ABENDed), and checks each in that table. Run in its own try();
+** only when every descriptor is proven closed does the redirection end
+** (cmd_rdactive 0) and the report where the old content is appear. The
+** caller runs it a bounded number of times and otherwise ends the shell
+** with the state kept. 0, or the number not proven closed. */
 int cmd_rdabort(void)
 {
     int closed, left;
 
-    g_rdab = 1;                         /* until a pass ends with nothing open */
-    if (g_sink >= 0) {
-        g_rd.fd = g_sink;               /* recorded before g_sink is cleared */
-        g_sink = -1;
-        g_sinkerr = 0;
-    }
+    g_sink = -1;                        /* the target stays recorded in g_rd */
+    g_sinkerr = 0;
     left = rd_abort(&g_rdops, &g_rd, &closed);
     if (left == 0) {
         rdabort_say(0, closed);
         rd_init(&g_rd);
-        g_rdab = 0;
     }
     return left;
 }
 
-/* the caller gave up on cmd_rdabort: report and forget (no file layer call) */
-void cmd_rdforget(void)
+/* the caller ends the shell: say what is still held (no file layer call) */
+void cmd_rdfail(void)
 {
-    /* not checked again: each recorded descriptor may still be open */
-    rdabort_say(g_rd.nchk, g_rd.nchk);
-    rd_init(&g_rd);
-    g_sink = -1;
-    g_rdab = 0;
+    rdabort_say(g_rd.nchk ? g_rd.nchk : 1, g_rd.nchk);
 }
 
 /* Close the target. 1 after a write or close error (message unless quiet,
 ** after an ABEND the shell reports the ABEND instead). */
 int cmd_rdend(int quiet)
 {
-    int fd = g_sink, e = g_sinkerr;
+    int r, e = g_sinkerr;
 
-    if (fd < 0)
+    if (!rd_active(&g_rd))
         return 0;
-    g_sink = -1;
+    g_sink = -1;                        /* R212-3: g_rd.fd stays recorded until the close returned */
     g_sinkerr = 0;
-    if (close(fd) != 0 && !e)
-        e = errno;
+    r = rd_end(&g_rdops, &g_rd);
+    rd_init(&g_rd);
+    if (r < 0 && !e)
+        e = -r;
     if (!e)
         return 0;
     if (!quiet) {

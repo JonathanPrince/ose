@@ -266,24 +266,49 @@ class Redirection(unittest.TestCase):
         self.assertEqual(self.cmd.count("rd_open("), 1)
 
     def test_abend_cleanup(self):
-        """R212-1: after an ABEND, cmd_rdabort runs in its own try() until
-        nothing is open (bounded), inside the window, then gives up loudly."""
+        """R212-1, R212-3, R212-4: after an ABEND, cmd_rdabort runs in its own
+        try() while the redirection is active (bounded), inside the window;
+        if it cannot prove everything closed, the shell ends fatally with
+        the state kept instead of going on."""
         rb = self.body(self.shell, "static int run_builtin(")
         loop = rb.index("for (tries = 0; cmd_rdactive() && tries < 4; tries++)")
-        self.assertLess(loop, rb.index("try(do_redir_abort, &left)"))
-        forget = rb.index("cmd_rdforget();")
-        self.assertLess(rb.index("try(do_redir_abort, &left)"), forget)
-        self.assertLess(forget, rb.index("auth_end()", forget))
-        ab = self.body(self.cmd, "int cmd_rdabort(void)")
-        self.assertIn("g_rdab = 1;", ab)
-        self.assertLess(ab.index("g_rd.fd = g_sink;"), ab.index("g_sink = -1;"))
-        self.assertLess(ab.index("rd_abort(&g_rdops, &g_rd, &closed)"), ab.index("g_rdab = 0;"))
-        self.assertIn("|| g_rdab;", self.body(self.cmd, "int cmd_rdactive(void)"))
-        # the descriptors rd_open uses are recorded in the state, not locals
+        tried = rb.index("try(do_redir_abort, &left)")
+        fail = rb.index("cmd_rdfail();")
+        fatal = rb.index("proc_fatal(", fail)
+        self.assertLess(rb.index("try(do_builtin, &r)"), loop)
+        self.assertLess(loop, tried)
+        self.assertLess(tried, fail)
+        self.assertLess(fatal, rb.index("if (files && auth_end())"))
+        self.assertNotIn("cmd_rdforget", self.shell + self.cmd)
+        # the shell's test is the state's own flag, set before rd_open's first call
+        self.assertIn("return rd_active(&g_rd);", self.body(self.cmd, "int cmd_rdactive(void)"))
         rd = _code("src/omvs/omvsredir.c")
         op = self.body(rd, "int rd_open(")
+        self.assertLess(op.index("st->active = 1;"), op.index("o->kind("))
         self.assertNotRegex(op, r"=\s*o->open\(")
         self.assertEqual(rd.count("o->open("), 1)                   # only in rd_openslot
+        # R212-3: the target is closed by rd_end, recorded until the close returned
+        end = self.body(self.cmd, "int cmd_rdend(int quiet)")
+        self.assertIn("rd_end(&g_rdops, &g_rd)", end)
+        self.assertNotIn("close(", end.replace("rd_end(", ""))
+        self.assertIn("r = rd_close(o, &st->fd);", self.body(rd, "int rd_end("))
+        ab = self.body(self.cmd, "int cmd_rdabort(void)")
+        self.assertLess(ab.index("rd_abort(&g_rdops, &g_rd, &closed)"), ab.index("rd_init(&g_rd);"))
+        self.assertIn("if (left == 0) {", ab)
+
+    def test_isopen_without_path_lookup(self):
+        """R212-5: whether the layer still holds a descriptor comes from
+        libose's own table (isatty), not from fstat's path lookup."""
+        op = self.body(self.cmd, "static int op_isopen(int fd)")
+        self.assertIn("isatty(fd)", op)
+        self.assertIn("rd_tty_held(t, errno)", op)
+        self.assertNotIn("stat(", op)
+        fs = _code("src/libose/osefs.c")
+        tty = self.body(fs, "int isatty(int fd)")
+        self.assertIn("!ofile(fd)", tty)
+        self.assertIn("errno = EBADF;", tty)
+        self.assertIn("errno = ENOTTY;", tty)
+        self.assertNotIn("lookup(", tty)
 
     def test_shell_refuses_exit_and_hooks_before_their_handlers(self):
         """R212-2: exit and test hooks that are not built-ins get decision W's

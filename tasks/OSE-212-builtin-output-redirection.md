@@ -1,5 +1,5 @@
 # OSE-212 — Output redirection `>` and `>>` for shell built-ins
-Status: REVIEW (independent high review r2 changes requested, including privileged-code review; R212-2 closed, R212-1 remains open, R212-3..5 raised; the human accepted A (A1), G, W, O and S, including the authorized-code change; scope "built-ins now")
+Status: REVIEW (rework r2 for R212-1, R212-3..5 done 2026-12-16; awaiting independent high review r3, privileged-code review required; r2 changes requested R212-1, R212-3..5; R212-2 closed in r2; phases 1 and 2 implemented 2026-12-15; phase 2 was implemented before the phase 1 review at the human's instruction; the human accepted A (A1), G, W, O and S, including the authorized-code change; scope "built-ins now")
 Milestone: post-M2 functionality track (ADR 0014 decision 1: "descriptor mappings, redirection and foreground pipelines"; single-user lab)
 Dependencies: OSE-101/102/104 (shell, file layer, built-ins), OSE-209 (pipelines), OSE-211 (built-in/external `cat` routing): all MERGED; ADR 0009, 0012, 0013, 0014, 0015 (Accepted). Full redirection for external commands waits for M-5 (OSE-017) and is not this card.
 Owner: coordinator
@@ -310,3 +310,65 @@ scripts/check_repo.py`, RC 0; `git diff --check 7fcba39..2644f97`, RC 0.
 The focused host command ran outside the sandbox because the prior r1
 sandbox run could not start the Windows C compiler (error 623). No source,
 guest volume, merge or push was changed by the reviewer.
+
+### Rework r2 — 2026-12-16 (coordinator)
+Review `review/OSE-212-r2` (`192bfbd`) fast-forwarded into the task branch. All four findings are fixed within decision S as accepted; no decision was revised.
+- **R212-1 (an ABEND with no descriptor held skipped the cleanup):**
+  - `RD_STATE.active` (`src/omvs/omvsredir.{c,h}`) is set by `rd_open` before its first file call. It is cleared only by a close of the target that returned (`rd_end`, new) or by an `rd_abort` that proved every listed descriptor closed.
+  - `cmd_rdactive` now returns exactly `rd_active(&g_rd)`, so the shell's test is the state's own flag.
+  - An ABEND in the backup's exclusive open, or in the target's truncate-open (stage `REWRITE`), now triggers the cleanup and the report.
+  - `rd_abort` keeps a backup name in stage `NONE` or `UNLINK` only if the file exists. After a returned failure, `cmd_rdbegin` reports and calls `rd_init`.
+- **R212-3 (the target's close lost its descriptor on an ABEND):** `g_rd.fd` stays recorded while the built-in writes (`g_sink` is only its alias). `cmd_rdend` closes through `rd_end`, which clears the slot only after the close has returned.
+- **R212-4 (forgetting a descriptor and going on):**
+  - `cmd_rdforget` is removed.
+  - After 4 passes with the redirection still active, `run_builtin` calls `cmd_rdfail` (reports what is held, no file call) and then `proc_fatal("omvs: the redirection target could not be released; the shell ends.")`.
+  - This is the existing fatal path for a child the shell cannot end: authorization cleared by `auth_end` (no child exists: the child check came first), `g_proc_fatal`, so `fs_close`'s window never opens, then "LOGOFF now".
+  - The state is kept, not forgotten.
+- **R212-5 (an `fstat` failure counted as closed):**
+  - `op_isopen` uses `isatty(fd)`. libose answers it from its own table (`ofile(fd)`) without the path lookup that `fstat` makes.
+  - The answer is classified by `rd_tty_held` (new, pure): `ENOTTY` held (1), `EBADF` not held (0), anything else unknown (-1).
+  - `rd_abort` closes again and counts as not closed any descriptor that is not proven closed, so an unknown answer keeps the redirection active and ends in R212-4's fatal path.
+- **Host tests:**
+  - `test_omvsredir.c` `test_abend` runs the shell's whole redirection (`rd_open`, three writes, `rd_end`) for `>>` and `>`:
+    - with an ABEND at every file call, before the call's effect and after it (an open that created or truncated a file but returned and allocated no descriptor; a write that wrote; a close that closed; an unlink that removed);
+    - with and without a second ABEND in the cleanup's first close;
+    - checking the shell's test `rd_active`, that nothing is open afterwards, and where the old content is.
+  - It also covers the reviewer's two named cases: the backup's open creates `/f.ose0` and does not return (reported, target unchanged); the truncate-open truncates and does not return (stage `REWRITE`, old content in the reported backup).
+  - `test_unknown`: an unknown `isopen` keeps the redirection active through 4 passes, and it ends once the answer is known.
+  - `rd_tty_held` cases.
+  - Mutation checks, made and reverted:
+    - `active` not set in `rd_open`: SUMMARY 263 287;
+    - `rd_end` forgetting the target before its close: SUMMARY 714 4.
+  - `test_omvscmd.py`: `test_abend_cleanup` rewritten (gate, `rd_end`, fatal end before `auth_end`, no `cmd_rdforget`); new `test_isopen_without_path_lookup`, which also checks that libose's `isatty` makes no `lookup(` call.
+- **Docs:** design note §7 step 6; the `docs/compatibility.md` "After an ABEND" row (now including the fatal end).
+- **Commands run and results:**
+  - `python -m unittest discover -s tests/host`: RC 0, 523 tests OK, 13 skipped. `test_omvsredir` SUMMARY 730 0; `test_omvsenv` 531 0.
+  - `sh tests/guest/omvs/build.sh`: RC 0, `wall.log` empty. OMVS `8bfed6c0…`, OMVST `d4153f6f…`, OSELOAD.xmit `5e992344…`; CAT and OSEUTIL.xmit unchanged.
+  - Guest (volume `ose-g212-a`, OSE-212 lease, baseline `h009-base-20261127t165549z-1614`, run one after another): redir `20261216T053542Z-11898` **driver rc 0, 24/24**, 1033 s.
+  - Regressions:
+
+    | Suite | Run | Result |
+    |---|---|---|
+    | OSE-101 omvs | `20261216T055505Z-12050` | rc 0 |
+    | OSE-203 process | `20261216T060748Z-12204` | rc 0 |
+    | OSE-204 ipc | `20261216T062031Z-12358` | rc 1 (see below) |
+    | OSE-204 ipc rerun | `20261216T095156Z-13373` | **rc 0, 31/31, 760 s** |
+    | OSE-208 tty | `20261216T084327Z-12512` | rc 0 |
+    | OSE-209 pipe | `20261216T085227Z-12666` | rc 0 |
+    | OSE-210 full screen | `20261216T090802Z-12820` | rc 0 |
+    | OSE-211 utilities | `20261216T092721Z-12989` | rc 0 |
+    | M1 | `20261216T094100Z-13143` | rc 0 (both phases) |
+
+  - The first IPC run: session A lost its `[_echo C018]` marker (45 s timeout) after five passing cases, and its later cases were MISSING; session H passed. The run took 8576 s against about 850 s normally. Windows logged Modern Standby events (Kernel-Power 506/507) at 07:39 and 09:24 local (06:39 and 08:24 UTC), inside the run; the human reported being offline then. Likely cause: the host sleeping (inferred, not proven). Not counted as a pass.
+  - `python scripts/check_repo.py` OK; `git diff --check` clean.
+- **Authorized surface changed (for the privileged-code review):**
+  - `rd_end` replaces `cmd_rdend`'s direct `close`.
+  - `op_isopen` now calls `isatty` (local table, no UFSD call).
+  - The fatal end after 4 passes (`cmd_rdfail`, `proc_fatal`) replaces `cmd_rdforget`.
+  - No new SVC, no APF change.
+- **Tests not run and why:** no guest test can ABEND inside the UFSD client mid-redirection; the ABEND paths and the fatal end are covered by the host seam and source tests only.
+- **Known limits:**
+  - An ABEND inside libose's `open` after it has filled its table entry but before it returns leaves a descriptor the shell never learned. It is closed when the UFSD session ends; the window has no other opener.
+  - An ABEND in the backup's open may leave an empty `f.oseN`; it is reported, not removed.
+- **Next action:** independent high review r3 of `192bfbd..HEAD` (privileged code). The human owns the merge.
+- **Usage/cost:** see `tasks/usage.jsonl`.

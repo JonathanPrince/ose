@@ -29,9 +29,24 @@ static char g_buf[4096];
 void rd_init(RD_STATE *st)
 {
     st->fd = st->b = st->in = -1;
+    st->active = 0;
     st->stage = RD_ST_NONE;
     st->bk[0] = '\0';
     st->nchk = 0;
+}
+
+int rd_active(const RD_STATE *st)
+{
+    return st->active;
+}
+
+int rd_tty_held(int tty, int err)
+{
+    if (tty)
+        return -1;                          /* a terminal is never a redirection target */
+    if (err == EBADF)
+        return 0;
+    return err == ENOTTY ? 1 : -1;
 }
 
 int rd_held(const RD_STATE *st)
@@ -84,6 +99,7 @@ int rd_open(const RD_OPS *o, RD_STATE *st, const char *path, int append, int *e)
     int k, i, r, c;
 
     *e = 0;
+    st->active = 1;                         /* before the first file call */
     k = o->kind(path, &size);
     if (k < 0) {
         *e = -k;
@@ -164,6 +180,16 @@ int rd_open(const RD_OPS *o, RD_STATE *st, const char *path, int append, int *e)
     return RD_OK;
 }
 
+int rd_end(const RD_OPS *o, RD_STATE *st)
+{
+    int r = 0;
+
+    if (st->fd >= 0)
+        r = rd_close(o, &st->fd);           /* recorded until the close returned */
+    st->active = 0;
+    return r;
+}
+
 int rd_abort(const RD_OPS *o, RD_STATE *st, int *closed)
 {
     int *slot[3], i, x, left = 0;
@@ -184,22 +210,26 @@ int rd_abort(const RD_OPS *o, RD_STATE *st, int *closed)
     /* a close that ABENDed (in an earlier call) left its descriptor open:
     ** close it again. The shell runs rd_abort a bounded number of times. */
     for (i = 0; i < st->nchk; i++)
-        if (o->isopen(st->chk[i]))
+        if (o->isopen(st->chk[i]) != 0)     /* held, or not known to be closed */
             o->close(st->chk[i]);
     if (st->stage == RD_ST_BACKUP) {        /* the target is untouched: the backup is not needed */
         st->stage = RD_ST_UNLINK;
         if (o->unlink(st->bk) == 0)
             st->bk[0] = '\0';
     }
-    /* an ABEND in the open of a backup name: the name is reported only if
-    ** the file exists (it may be an empty file the open created); it is not
-    ** removed, as nothing shows it is ours */
-    if (st->stage == RD_ST_NONE && st->bk[0] && o->kind(st->bk, &size) == RD_KIND_NONE)
+    /* an ABEND in the open of a backup name (stage NONE): the name is
+    ** reported only if the file exists (it may be an empty file the open
+    ** created); it is not removed, as nothing shows it is ours. Stage
+    ** UNLINK: the target is complete; a backup still there is reported. */
+    if ((st->stage == RD_ST_NONE || st->stage == RD_ST_UNLINK) && st->bk[0]
+        && o->kind(st->bk, &size) == RD_KIND_NONE)
         st->bk[0] = '\0';
     /* st->stage is left for the report: REWRITE, the old content is in
     ** st->bk; otherwise a non-empty st->bk is a backup left over */
     for (i = 0; i < st->nchk; i++)
-        left += o->isopen(st->chk[i]) ? 1 : 0;
+        left += o->isopen(st->chk[i]) != 0 ? 1 : 0;
     *closed = st->nchk;
+    if (left == 0)
+        st->active = 0;                     /* proven: the layer holds none of them */
     return left;
 }

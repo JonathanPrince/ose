@@ -535,16 +535,19 @@ static int run_builtin(const void *b, int argc, char **argv, const char *rfile, 
     r.rapp = rapp;
     r.rc = 1;
     code = try(do_builtin, &r);
-    /* R212-1: only after an ABEND (in the target's open, the built-in or
-    ** the close) is anything still held. Each pass closes what is recorded
-    ** and closes again what fstat shows still open; it ends the redirection
-    ** only when nothing is open. A close that ABENDs again each time ends
-    ** the loop after 4 passes: report and forget. */
+    /* R212-1, R212-3, R212-4: only after an ABEND (in the target's open,
+    ** the built-in or the target's close) is the redirection still active.
+    ** Each pass closes what is recorded, closes again what the layer's
+    ** table does not show closed, and ends the redirection only when every
+    ** descriptor is proven closed. If 4 passes do not get there, the shell
+    ** does not go on with a descriptor it cannot account for: the state is
+    ** kept, reported, and the shell ends fatally (authorization cleared,
+    ** no further file call), as for a child it cannot end. */
     for (tries = 0; cmd_rdactive() && tries < 4; tries++)
         try(do_redir_abort, &left);
     if (cmd_rdactive()) {
-        say("omvs: the redirection target could not be released");
-        cmd_rdforget();
+        cmd_rdfail();
+        proc_fatal("omvs: the redirection target could not be released; the shell ends.");
     }
     if (files && auth_end())
         fatal_end(1, attn_off());

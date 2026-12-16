@@ -155,9 +155,9 @@ int  cmd_put(const char *text);
 const void *cmd_null(void);                 /* the empty command (`> f`)   */
 int  cmd_rdbegin(const void *b, int argc, char **argv, const char *path, int append);
 int  cmd_rdend(int quiet);
-int  cmd_rdactive(void);                    /* the target or an rd_open descriptor is held */
+int  cmd_rdactive(void);                    /* a redirection is between its open's first call and its end */
 int  cmd_rdabort(void);                     /* R212-1: close all after an ABEND; 0 or the number still open */
-void cmd_rdforget(void);                    /* R212-1: give up after cmd_rdabort: report, forget */
+void cmd_rdfail(void);                      /* R212-4: before the shell ends: what is still held */
 #ifdef OMVS_TEST_HOOKS
 void cmd_test_putfail(void);                /* _putfail: the next cmd_out fails */
 int  th_mkfile(int argc, char **argv);      /* tests/guest/omvs/omvsth.c   */

@@ -139,6 +139,10 @@ static int f_close(int fd)
 {
     int d = fd - 3;
 
+    if (fd < 3 || fd >= 11 || !g_d[d].used) {
+        ++g_calls;
+        return -EBADF;                  /* as libose for a descriptor it does not hold */
+    }
     g_d[d].used = 0;                    /* closed even when it reports an error */
     g_open_fds--;
     if (fail_now())
@@ -159,26 +163,48 @@ static int f_unlink(const char *p)
     return 0;
 }
 
+static int g_unknown;                    /* R212-5: the layer cannot say */
+
 static int f_isopen(int fd)
 {
+    if (g_unknown)
+        return -1;
     return fd >= 3 && fd < 11 && g_d[fd - 3].used;
 }
 
-/* ---- R212-1: an ABEND seam. g_abendat: the call that "ABENDs" (a
-** longjmp out of the layer, as the shell's try() would catch it) instead of
-** returning; the descriptor table is left as the real layer would leave it
-** at that point (an open that ABENDs has not allocated one). */
+/* ---- R212-1, R212-3: an ABEND seam. g_abendat: the call that "ABENDs"
+** (a longjmp out of the layer, as the shell's try() would catch it).
+** g_after 0: before the call has any effect. g_after 1: after its effect:
+** an open has created or truncated the file but returned and allocated no
+** descriptor (the ABEND inside UFSD before libose records one); a write
+** has written; a close has closed; an unlink has removed. */
 static jmp_buf g_jb;
-static int g_abendat;
+static int g_abendat, g_after;
 
-#define ABEND_POINT() do { if (g_calls + 1 == g_abendat) { g_calls++; longjmp(g_jb, 1); } } while (0)
+#define ABEND_POINT() do { if (!g_after && g_calls + 1 == g_abendat) { g_calls++; longjmp(g_jb, 1); } } while (0)
+#define ABEND_AFTER() do { if (g_after && g_calls == g_abendat) longjmp(g_jb, 1); } while (0)
 
-static int a_kind(const char *p, long *size) { ABEND_POINT(); return f_kind(p, size); }
-static int a_open(const char *p, int mode) { ABEND_POINT(); return f_open(p, mode); }
-static int a_read(int fd, char *buf, int n) { ABEND_POINT(); return f_read(fd, buf, n); }
-static int a_write(int fd, const char *buf, int n) { ABEND_POINT(); return f_write(fd, buf, n); }
-static int a_close(int fd) { ABEND_POINT(); return f_close(fd); }
-static int a_unlink(const char *p) { ABEND_POINT(); return f_unlink(p); }
+static int a_kind(const char *p, long *size) { int r; ABEND_POINT(); r = f_kind(p, size); ABEND_AFTER(); return r; }
+static int a_read(int fd, char *buf, int n) { int r; ABEND_POINT(); r = f_read(fd, buf, n); ABEND_AFTER(); return r; }
+static int a_write(int fd, const char *buf, int n) { int r; ABEND_POINT(); r = f_write(fd, buf, n); ABEND_AFTER(); return r; }
+static int a_close(int fd) { int r; ABEND_POINT(); r = f_close(fd); ABEND_AFTER(); return r; }
+static int a_unlink(const char *p) { int r; ABEND_POINT(); r = f_unlink(p); ABEND_AFTER(); return r; }
+
+static int a_open(const char *p, int mode)
+{
+    int r;
+
+    ABEND_POINT();
+    r = f_open(p, mode);
+    if (g_after && g_calls == g_abendat) {
+        if (r >= 0) {                   /* the file's effect stays, the descriptor never existed */
+            g_d[r - 3].used = 0;
+            g_open_fds--;
+        }
+        longjmp(g_jb, 1);
+    }
+    return r;
+}
 
 static const RD_OPS g_ops = {f_kind, f_open, f_read, f_write, f_close, f_unlink, f_isopen};
 static const RD_OPS g_aops = {a_kind, a_open, a_read, a_write, a_close, a_unlink, f_isopen};
@@ -203,7 +229,7 @@ static void reset(void)
     memset(g_f, 0, sizeof g_f);
     memset(g_d, 0, sizeof g_d);
     g_calls = g_failat = g_shortat = g_open_fds = 0;
-    g_abendat = 0;
+    g_abendat = g_after = g_unknown = 0;
     g_failerr = EIO;
     g_readmax = 4096;
 }
@@ -385,80 +411,152 @@ static void test_append_every_failure(void)
         }
 }
 
-/* R212-1: an ABEND at every call of a >> (and of a >), then rd_abort, as
-** cmd_rdabort runs it in its own try(). Afterwards: no descriptor held by
-** the layer, rd_abort's own check agrees, and the old content is in the
-** target, or (stage REWRITE) in the backup st.bk names; a backup left in
-** any other stage is reported in st.bk and the target is complete. */
-static void abend_case(int append, int n, int abend_in_abort)
+/* R212-1, R212-3, R212-4: the shell's whole redirection as omvscmd.c runs
+** it (rd_open, writes through the target, rd_end) with an ABEND at call n,
+** before or after its effect. The shell's test (rd_active, which
+** cmd_rdactive returns) must ask for the cleanup whatever call ABENDed;
+** then rd_abort runs as run_builtin runs it (at most 4 passes, the first
+** with its own ABEND if abort_abend). Afterwards nothing is open, the
+** redirection has ended, and the old content is in the target or (stage
+** REWRITE) in the named backup. Returns 1 if an ABEND happened. */
+#define NWRITES 3
+static int life(int append, int n, int after, int abort_abend)
 {
-    int e, r, closed, left, i;
-    volatile int got = 0;
+    int e, r, i, closed, tries;
+    volatile int got = 0, left = -1;
 
     reset();
     mkfile("/f", g_old, g_oldlen, 0);
     rd_init(&g_st);
     g_abendat = n;
-    if (setjmp(g_jb) == 0)
+    g_after = after;
+    if (setjmp(g_jb) == 0) {
         r = rd_open(&g_aops, &g_st, "/f", append, &e);
-    else
+        if (r == RD_OK || r == RD_EUNLINK) {
+            for (i = 0; i < NWRITES; i++)
+                a_write(g_st.fd, "zz\n", 3);
+            rd_end(&g_aops, &g_st);
+        } else
+            rd_init(&g_st);
+    } else
         got = 1;
-    if (!got) {                         /* past the end: no ABEND happened */
-        if (g_st.fd >= 0)
-            f_close(g_st.fd);
-        return;
+    if (!got) {
+        CHECK(!rd_active(&g_st) && g_open_fds == 0, "%s no ABEND (n %d): active %d, %d open",
+              append ? ">>" : ">", n, rd_active(&g_st), g_open_fds);
+        g_abendat = 0;
+        return 0;
     }
-    (void)r;
-    left = -1;
-    if (abend_in_abort) {
-        /* the first close inside rd_abort ABENDs too; the shell runs it again */
-        g_abendat = g_calls + 1;
+    CHECK(rd_active(&g_st), "%s ABEND at call %d (%s its effect): the shell's test does not ask for cleanup",
+          append ? ">>" : ">", n, after ? "after" : "before");
+    g_after = 0;
+    g_abendat = abort_abend ? g_calls + 1 : 0;      /* the first close in rd_abort */
+    for (tries = 0; rd_active(&g_st) && tries < 4; tries++) {
         if (setjmp(g_jb) == 0)
-            left = rd_abort(&g_aops, &g_st, &closed);
+            left = rd_abort(tries == 0 ? &g_aops : &g_ops, &g_st, &closed);
         g_abendat = 0;
     }
-    g_abendat = 0;
-    if (left < 0 || rd_held(&g_st))
-        left = rd_abort(&g_ops, &g_st, &closed);
-    CHECK(!rd_held(&g_st) && left == 0 && g_open_fds == 0,
-          "%s ABEND at call %d%s: %d descriptors open, rd_abort says %d", append ? ">>" : ">", n,
-          abend_in_abort ? " (and in rd_abort)" : "", g_open_fds, left);
+    CHECK(!rd_active(&g_st) && left == 0 && g_open_fds == 0,
+          "%s ABEND at call %d (%s%s): active %d, %d open, rd_abort %d", append ? ">>" : ">", n,
+          after ? "after" : "before", abort_abend ? ", and in rd_abort" : "", rd_active(&g_st), g_open_fds, left);
     for (i = 0; i < g_st.nchk; i++)
-        CHECK(!f_isopen(g_st.chk[i]), "ABEND at call %d: checked descriptor %d still open", n, g_st.chk[i]);
-    if (!append) {
-        CHECK(has("/f", g_old, g_oldlen) || has("/f", "", 0), "> ABEND at call %d: target neither old nor empty", n);
-        return;
-    }
+        CHECK(!f_isopen(g_st.chk[i]), "ABEND at call %d: descriptor %d still open", n, g_st.chk[i]);
+    if (!append)
+        return 1;
     if (g_st.stage == RD_ST_REWRITE) {
         CHECK(g_st.bk[0] && has(g_st.bk, g_old, g_oldlen),
-              ">> ABEND at call %d: REWRITE but the backup [%s] does not hold the old content", n, g_st.bk);
+              ">> ABEND at call %d (%s): REWRITE but the backup [%s] is not the old content", n,
+              after ? "after" : "before", g_st.bk);
     } else {
-        CHECK(has("/f", g_old, g_oldlen), ">> ABEND at call %d (stage %d): target changed", n, g_st.stage);
+        i = find("/f");
+        CHECK(i >= 0 && g_f[i].len >= g_oldlen && memcmp(g_f[i].data, g_old, g_oldlen) == 0,
+              ">> ABEND at call %d (%s, stage %d): the target does not start with the old content", n,
+              after ? "after" : "before", g_st.stage);
         if (g_st.bk[0])
             CHECK((has(g_st.bk, g_old, g_oldlen) || has(g_st.bk, "", 0)) && nfiles() == 2,
-                  ">> ABEND at call %d: left-over backup [%s] wrong", n, g_st.bk);
+                  ">> ABEND at call %d: the reported backup [%s] is wrong", n, g_st.bk);
         else
-            CHECK(nfiles() == 1, ">> ABEND at call %d: %d files, want the target only", n, nfiles());
+            CHECK(nfiles() == 1, ">> ABEND at call %d (%s): %d files, a backup is left unreported", n,
+                  after ? "after" : "before", nfiles());
     }
+    return 1;
 }
 
 static void test_abend(void)
 {
-    int n, total, e, r;
+    int n, after, ab, k, e;
+
+    fill_old(9000);
+    for (after = 0; after <= 1; after++)
+        for (ab = 0; ab <= 1; ab++) {
+            for (n = 1; life(1, n, after, ab); n++)
+                ;
+            CHECK(n > 20, ">> lifecycle: only %d calls", n);
+            for (n = 1; life(0, n, after, ab); n++)
+                ;
+            CHECK(n > 3, "> lifecycle: only %d calls", n);
+        }
+
+    /* the reviewer's two cases by name: the backup's exclusive open creates
+    ** .ose0 and ABENDs before it returns; the target's truncate-open (stage
+    ** REWRITE) truncates and ABENDs before it returns */
+    reset();
+    mkfile("/f", g_old, g_oldlen, 0);
+    rd_init(&g_st);
+    g_after = 1;
+    g_abendat = 2;                      /* kind, then the backup's open */
+    if (setjmp(g_jb) == 0)
+        rd_open(&g_aops, &g_st, "/f", 1, &k);
+    g_after = g_abendat = 0;
+    CHECK(rd_active(&g_st) && g_st.stage == RD_ST_NONE && find("/f.ose0") >= 0,
+          "backup open ABEND: active %d stage %d", rd_active(&g_st), g_st.stage);
+    CHECK(rd_abort(&g_ops, &g_st, &k) == 0 && !rd_active(&g_st) && strcmp(g_st.bk, "/f.ose0") == 0
+          && has("/f", g_old, g_oldlen), "backup open ABEND: the created /f.ose0 is not reported [%s]", g_st.bk);
+
+    reset();
+    mkfile("/f", g_old, g_oldlen, 0);
+    rd_init(&g_st);
+    rd_open(&g_ops, &g_st, "/f", 1, &k);
+    k = g_calls;                        /* the calls of a whole >> */
+    f_close(g_st.fd);
+    for (n = 1; n <= k; n++) {
+        reset();
+        mkfile("/f", g_old, g_oldlen, 0);
+        rd_init(&g_st);
+        g_after = 1;
+        g_abendat = n;
+        if (setjmp(g_jb) == 0)
+            rd_open(&g_aops, &g_st, "/f", 1, &e);
+        g_after = g_abendat = 0;
+        if (g_st.stage == RD_ST_REWRITE && g_st.fd < 0 && find("/f") >= 0 && g_f[find("/f")].len == 0)
+            break;                      /* the truncate-open's ABEND */
+        rd_abort(&g_ops, &g_st, &e);
+    }
+    CHECK(n <= k && rd_active(&g_st), "truncate-open ABEND not reached (n %d) or not active", n);
+    CHECK(rd_abort(&g_ops, &g_st, &e) == 0 && g_st.stage == RD_ST_REWRITE && has(g_st.bk, g_old, g_oldlen),
+          "truncate-open ABEND: the old content is not reported in the backup [%s]", g_st.bk);
+}
+
+/* R212-4, R212-5: a descriptor the layer cannot account for keeps the
+** redirection active through every pass; once known closed, it ends */
+static void test_unknown(void)
+{
+    int closed, tries, left = 0;
 
     fill_old(9000);
     reset();
     mkfile("/f", g_old, g_oldlen, 0);
     rd_init(&g_st);
-    r = rd_open(&g_ops, &g_st, "/f", 1, &e);
-    total = g_calls;
-    CHECK(r == RD_OK, ">> baseline for ABENDs: r %d", r);
-    for (n = 1; n <= total + 1; n++) {
-        abend_case(1, n, 0);
-        abend_case(1, n, 1);
-    }
-    for (n = 1; n <= 3; n++)
-        abend_case(0, n, 0);
+    g_abendat = 999;
+    rd_open(&g_ops, &g_st, "/f", 1, &closed);
+    g_abendat = 0;
+    g_unknown = 1;
+    for (tries = 0; rd_active(&g_st) && tries < 4; tries++)
+        left = rd_abort(&g_ops, &g_st, &closed);
+    CHECK(rd_active(&g_st) && left == 1, "unknown state: active %d, %d not proven closed", rd_active(&g_st), left);
+    g_unknown = 0;
+    left = rd_abort(&g_ops, &g_st, &closed);
+    CHECK(!rd_active(&g_st) && left == 0 && g_open_fds == 0, "known again: active %d, left %d, %d open",
+          rd_active(&g_st), left, g_open_fds);
 }
 
 int main(void)
@@ -467,6 +565,14 @@ int main(void)
     test_append_ok();
     test_append_every_failure();
     test_abend();
+    test_unknown();
+    /* R212-5: a live descriptor whose path is gone (rm f > f) or whose
+    ** UFSD lookup fails is still in libose's table: isatty says ENOTTY */
+    CHECK(rd_tty_held(0, ENOTTY) == 1, "ENOTTY: held");
+    CHECK(rd_tty_held(0, EBADF) == 0, "EBADF: not held");
+    CHECK(rd_tty_held(0, 0) == -1 && rd_tty_held(0, EIO) == -1 && rd_tty_held(0, ENOENT) == -1,
+          "anything else: unknown");
+    CHECK(rd_tty_held(1, 0) == -1, "a terminal: unknown");
     printf("SUMMARY %d %d\n", g_ok, g_fail);
     return g_fail ? 1 : 0;
 }
