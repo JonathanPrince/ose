@@ -1,5 +1,5 @@
 # OSE-212 — Output redirection `>` and `>>` for shell built-ins
-Status: REVIEW (rework r1 for R212-1..2 done 2026-12-16; awaiting independent high review r2, privileged-code review required; r1 changes requested R212-1..2; phases 1 and 2 implemented 2026-12-15; phase 2 was implemented before the phase 1 review at the human's instruction; the human accepted A (A1), G, W, O and S, including the authorized-code change; scope "built-ins now")
+Status: REVIEW (independent high review r2 changes requested, including privileged-code review; R212-2 closed, R212-1 remains open, R212-3..5 raised; the human accepted A (A1), G, W, O and S, including the authorized-code change; scope "built-ins now")
 Milestone: post-M2 functionality track (ADR 0014 decision 1: "descriptor mappings, redirection and foreground pipelines"; single-user lab)
 Dependencies: OSE-101/102/104 (shell, file layer, built-ins), OSE-209 (pipelines), OSE-211 (built-in/external `cat` routing): all MERGED; ADR 0009, 0012, 0013, 0014, 0015 (Accepted). Full redirection for external commands waits for M-5 (OSE-017) and is not this card.
 Owner: coordinator
@@ -227,3 +227,86 @@ Review `review/OSE-212-r1` (`7fcba39`) fast-forwarded into the task branch; both
   - An ABEND inside the open of a backup name may leave an empty `f.oseN`. It is reported if it exists and is not removed, because nothing shows that it is ours.
 - **Next action:** independent high review r2 of `7fcba39..HEAD` (privileged code). Human owns merge.
 - **Usage/cost:** see `tasks/usage.jsonl`.
+
+### Review r2 — 2026-12-16
+
+Independent high-tier review, including the privileged SVC 244 window, of
+`7fcba39..2644f97` on `review/OSE-212-r2`: **changes requested; not VERIFIED.**
+R212-2 is closed: `line_redir_pre` runs before `LINE_EXIT`, `LINE_BADEXIT`
+and non-built-in hook handlers, while table hooks still reach `run_line`.
+The host table and retained guest cases cover `exit > r12` and `_job > r13`
+with status 2 and no file. A1's stage labels correctly identify the complete
+backup as holding the old bytes during `REWRITE`. Leaving an uncertain
+`.oseN` alone after an ABEND in its exclusive open is appropriate; the
+promised report is not reached in the case below.
+
+1. **R212-1 remains open (P2, privileged), `src/omvs/omvsredir.c:109-119,
+   137-150`, `src/omvs/omvscmd.c:125-132`, `src/omvs/omvs.c:537-548` —
+   stage-only ABENDs skip cleanup and reporting.** `rd_open` sets `st->bk`
+   before the exclusive backup open. If that open ABENDs after creating an
+   empty `.oseN` but before returning a descriptor, all three state slots
+   remain -1 and `g_rdab` is 0. `cmd_rdactive()` is false, so `rd_abort` never
+   checks whether the name exists and `rdabort_say` never reports it. There
+   is another descriptor-free interval after the complete backup has been
+   closed and `stage` becomes `REWRITE`, while the target's truncate-open is
+   in progress. An ABEND there likewise skips the report that the old bytes
+   are in `.oseN`; the target may already have been truncated. The host
+   `test_abend` calls `rd_abort` directly even in these cases and raises its
+   ABEND before a fake file operation has side effects. It does not prove
+   the shell's `cmd_rdactive` gate or the stated post-side-effect case. Make
+   pending stage/name state trigger cleanup and reporting, then test the
+   actual shell gate and a created backup whose open does not return.
+
+2. **R212-3 (P2, privileged), `src/omvs/omvscmd.c:839-848` — the ordinary
+   target close still loses its descriptor on an ABEND.** `cmd_rdend` sets
+   `g_sink = -1` before calling `close(fd)`, while `g_rd.fd` was cleared when
+   the target moved to `g_sink`. If the close ABENDs while the file-layer
+   descriptor remains live, `try(do_builtin)` returns an ABEND, but
+   `cmd_rdactive()` is false and no cleanup pass runs. Keep the descriptor
+   recorded until close returns and test that seam through `run_builtin`.
+
+3. **R212-4 (P2, privileged), `src/omvs/omvs.c:544-553`,
+   `src/omvs/omvscmd.c:827-835`; accepted decision S §7 step 6 — four
+   attempts are a reasonable bound, but forgetting a still-open descriptor
+   and continuing is not.** If `cmd_rdabort` ABENDs on each pass (or an
+   `isopen` check cannot complete), the loop calls `cmd_rdforget`, clears
+   its only descriptor list, ends authorization and returns to the shell.
+   A later prompt or file command may run with a descriptor still held by
+   the layer. The warning cannot make the lost handle recoverable; decision
+   S explicitly requires the layer not to keep a descriptor the shell no
+   longer knows. After the bound, preserve the known state and fail closed
+   rather than resume normal shell operation.
+
+4. **R212-5 (P2, privileged), `src/omvs/omvscmd.c:178-185`,
+   `src/omvs/omvsredir.c:184-204`, `src/libose/osefs.c:564-597` —
+   `fstat` failure is incorrectly treated as proof that a descriptor was
+   closed.** `op_isopen` returns 0 for every `fstat` failure. Libose's
+   `fstat` first finds the local descriptor, then calls UFSD `lookup` on its
+   saved path; that lookup can fail although the descriptor is still in the
+   local table (for example after `rm f > f` removes the path, or on a UFSD
+   error). `rd_abort` then counts it as closed and `cmd_rdabort` discards
+   its state. Distinguish a definite local `EBADF` from lookup failure, or
+   use a local descriptor-presence check that does not depend on the path;
+   an indeterminate check must keep the shell from normal continuation.
+   Add a host case with a live descriptor whose `fstat` lookup fails.
+
+Evidence checked in the author's worktree: redirection run
+`20261215T211911Z-7918` has 24 true checks, driver RC 0, clean shutdown,
+zero per-case storage loss, no remaining child/pipe and JSCBAUTH clear.
+The eight regression summaries have driver RC 0 and no false/missing check:
+OSE-101 `20261215T213840Z-8077` (61 checks), OSE-203
+`20261215T215125Z-8235` (34), OSE-204 `20261215T220322Z-8389` (31),
+OSE-208 `20261215T221735Z-8543` (23), OSE-209
+`20261215T222633Z-8697` (27), OSE-210 `20261215T224225Z-8851`
+(22), OSE-211 `20261215T230145Z-9005` (28), and M1
+`20261215T231522Z-9159` (both phases RC 0). The earlier
+`20261215T211542Z-7734` setup failure was not counted as a pass. No fresh
+guest or authorized execution was run.
+
+Reviewer commands: `python -m unittest
+test_omvscmd.PureParts.test_split_env_block test_omvscmd.RedirTarget
+test_omvscmd.Redirection` from `tests/host`, RC 0 (9 tests); `python
+scripts/check_repo.py`, RC 0; `git diff --check 7fcba39..2644f97`, RC 0.
+The focused host command ran outside the sandbox because the prior r1
+sandbox run could not start the Windows C compiler (error 623). No source,
+guest volume, merge or push was changed by the reviewer.
