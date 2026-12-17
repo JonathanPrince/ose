@@ -191,6 +191,10 @@ typedef struct {
 static SHJOB g_job;
 
 static void run_line(const char *line);
+/* OSE-212 §4: until M-5 a program cannot open a file, and the shell opens
+** no SVC 244 window while a child runs (ADR 0013 decision 2). */
+#define REDIR_M5 "omvs: output redirection is only for built-ins until M-5"
+static void redir_say(int r, const char *bad);
 static int  end_children(void);
 static void build_env(void);
 /* OSE-210: the full-screen terminal (below tod_us) */
@@ -468,25 +472,49 @@ static int end_children(void)
 
 /* A built-in (OSE-104). Those that use files run inside the SVC 244
 ** window: authorization is set just before and cleared just after, and a
-** clear that fails ends the shell (R101-1). try() catches an ABEND. */
+** clear that fails ends the shell (R101-1). try() catches an ABEND.
+** OSE-212 (design note 2026-12-15 §7): a built-in with an output
+** redirection (rfile) always runs in the window, echo and pwd included:
+** the child check, auth_begin, then inside try() the target's open, the
+** built-in and the close; a target still open after an ABEND is closed by
+** a second try(), before auth_end. */
 typedef struct {
     const void *b;
     int         argc;
     char      **argv;
+    const char *rfile;                  /* OSE-212: the target, or 0   */
+    int         rapp;                   /* 1: >>                       */
     int         rc;
 } BREQ;
 
 static int do_builtin(BREQ *r)
 {
+    int rc;
+
+    if (r->rfile && cmd_rdbegin(r->b, r->argc, r->argv, r->rfile, r->rapp)) {
+        r->rc = 1;                      /* not opened: the built-in does not run */
+        return 0;
+    }
     r->rc = cmd_call(r->b, r->argc, r->argv);
+    if (r->rfile) {
+        rc = cmd_rdend(0);
+        if (rc && r->rc == 0)
+            r->rc = 1;
+    }
     return 0;
 }
 
-static int run_builtin(const void *b, int argc, char **argv)
+static int do_redir_abort(void *left)
+{
+    *(int *)left = cmd_rdabort();
+    return 0;
+}
+
+static int run_builtin(const void *b, int argc, char **argv, const char *rfile, int rapp)
 {
     char msg[120];
     BREQ r;
-    int code, files = cmd_files(b);
+    int code, tries, left = 0, files = cmd_files(b) || rfile;
 
     if (files && ose_children() > 0) {  /* OSE-203: no window while a child exists */
         sprintf(msg, "%s: file access is not available while processes exist (wait for them first)", cmd_name(b));
@@ -503,8 +531,25 @@ static int run_builtin(const void *b, int argc, char **argv)
     r.b = b;
     r.argc = argc;
     r.argv = argv;
+    r.rfile = rfile;
+    r.rapp = rapp;
     r.rc = 1;
     code = try(do_builtin, &r);
+    /* R212-1, R212-3, R212-4, R212-6: only after an ABEND (in the target's open,
+    ** the built-in or the target's close) is the redirection still active.
+    ** Each pass closes what is recorded, closes again what the layer's
+    ** table does not show closed, and ends the redirection only when every
+    ** descriptor is proven closed; never after an open that did not return
+    ** (R212-6: its descriptor is unknown). If 4 passes do not get there, the shell
+    ** does not go on with a descriptor it cannot account for: the state is
+    ** kept, reported, and the shell ends fatally (authorization cleared,
+    ** no further file call), as for a child it cannot end. */
+    for (tries = 0; cmd_rdactive() && tries < 4; tries++)
+        try(do_redir_abort, &left);
+    if (cmd_rdactive()) {
+        cmd_rdfail();
+        proc_fatal("omvs: the redirection target could not be released; the shell ends.");
+    }
     if (files && auth_end())
         fatal_end(1, attn_off());
     if (code) {
@@ -2127,18 +2172,53 @@ static void run_job(char **stage, int n)
         g_after_wait = 1;               /* see run_wait() */
 }
 
+/* OSE-212: the refusal for a redirection sh_redir found: its grammar
+** message (r < 0), or REDIR_M5 for one where it is not available. */
+static void redir_say(int r, const char *bad)
+{
+    char msg[80];
+
+    if (r == SH_REDIR_NOTSUP)
+        sprintf(msg, "omvs: redirection '%.8s' is not supported", bad);
+    else
+        strcpy(msg, r == SH_REDIR_QUOTE ? "omvs: a quote is not closed"
+               : r == SH_REDIR_TWO ? "omvs: only one output redirection is supported"
+               : r == SH_REDIR_LONG ? "omvs: the file name after '>' is too long"
+               : r == SH_REDIR_NOFILE ? "omvs: syntax error: no file name after '>'"
+               : REDIR_M5);
+    say(msg);
+}
+
 /* A command line (OSE-209 §2): cut into stages first; one stage is a
 ** built-in, `wait`, or a one-stage job (decision P1 (a)); a trailing `&` on
 ** one stage is a background command (OSE-203). */
 static void run_line(const char *line)
 {
     char word[OMVS_LINE_MAX + 1], buf[OMVS_LINE_MAX + 1], msg[120];
+    char rfile[OMVS_LINE_MAX + 1];
     char *argv[SH_ARGS_MAX + 1], *stage[SH_STAGES_MAX];
+    const char *bad, *p;
     const void *b;
-    int argc, n, bg;
+    int argc, n, bg, redir;
 
     strncpy(buf, line, OMVS_LINE_MAX);
     buf[OMVS_LINE_MAX] = '\0';
+    /* OSE-212 (§3, §4): one output redirection, found and taken out of the
+    ** line first; every refusal comes before any process or window. */
+    redir = sh_redir(buf, rfile, sizeof rfile, &bad);
+    if (redir < 0) {
+        redir_say(redir, bad);
+        g_status = 2;
+        return;
+    }
+    if (redir) {
+        for (p = buf; *p == ' ' || *p == '\t'; p++)
+            ;
+        if (*p == '\0') {              /* `> f`, `>> f`: no command word */
+            g_status = run_builtin(cmd_null(), 0, 0, rfile, redir == SH_REDIR_APPEND);
+            return;
+        }
+    }
     n = sh_stages(buf, stage, SH_STAGES_MAX, &bg);
     if (n < 0) {
         say(n == SH_PIPE_QUOTE ? "omvs: a quote is not closed"
@@ -2146,6 +2226,11 @@ static void run_line(const char *line)
             : n == SH_PIPE_TOOMANY ? "omvs: a pipeline has at most 5 commands"
             : n == SH_PIPE_BGPIPE ? "omvs: background pipelines are not supported"
             : "omvs: syntax error: & only at the end of a command (lists are not supported)");
+        g_status = 2;
+        return;
+    }
+    if (redir && (bg || n > 1)) {
+        say(REDIR_M5);
         g_status = 2;
         return;
     }
@@ -2160,6 +2245,11 @@ static void run_line(const char *line)
     {
         const char *rest = reg_split(stage[0], word);
         if (strcmp(word, "wait") == 0) {
+            if (redir) {
+                say(REDIR_M5);
+                g_status = 2;
+                return;
+            }
             strncpy(msg, rest, sizeof msg - 1);
             msg[sizeof msg - 1] = '\0';
             run_wait(msg);
@@ -2186,6 +2276,11 @@ static void run_line(const char *line)
             b = 0;                      /* quote errors stay the built-in's report */
     }
     if (!b) {
+        if (redir) {                    /* an external command or the routed cat */
+            say(REDIR_M5);
+            g_status = 2;
+            return;
+        }
         run_job(stage, 1);
         return;
     }
@@ -2199,7 +2294,7 @@ static void run_line(const char *line)
         g_status = 2;
         return;
     }
-    g_status = run_builtin(b, argc, argv);
+    g_status = run_builtin(b, argc, argv, redir ? rfile : 0, redir == SH_REDIR_APPEND);
 }
 
 /* Close the UFSD session before returning to READY (review R104-1). The
@@ -2274,8 +2369,8 @@ static void fs_fatal(void)
 static int shell(SHELLCTX *ctx)
 {
     char line[OMVS_LINE_MAX + 1];
-    const char *arg;
-    int len, rc, code, errors = 0, warned = 0, kind, fr;
+    const char *arg, *bad;
+    int len, rc, code, errors = 0, warned = 0, kind, fr, rr;
     PR_PSTAT p;
 
     for (;;) {
@@ -2323,6 +2418,14 @@ static int shell(SHELLCTX *ctx)
         }
         if (kind != LINE_EXIT)
             warned = 0;
+        /* OSE-212 R212-2 (decision W): exit and the test-hook words that
+        ** are not built-ins never reach run_line; a redirection on them
+        ** is refused here, before their own handling. */
+        if (fr != FSG_QUIT && (rr = line_redir_pre(kind, line, job_builtin, &bad)) != SH_REDIR_NONE) {
+            redir_say(rr, bad);
+            g_status = 2;
+            continue;
+        }
         switch (kind) {
         case LINE_EMPTY:
             break;

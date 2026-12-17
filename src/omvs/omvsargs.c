@@ -188,3 +188,102 @@ int sh_catext(int argc, char *const argv[])
             return 0;
     return 1;
 }
+
+/* ---- OSE-212: one output redirection (design note 2026-12-15 §3)
+** SECURITY: what this finds decides whether a built-in runs with a file
+** opened in the SVC 244 window, and every refusal must come before any
+** process or window; so it is pure and host-tested over every form.
+** A word is "all digits" while every character of it so far is an
+** unquoted digit: `2>f` is the refused descriptor form, `'2'>f` and `a2>f`
+** are not (POSIX XCU 2.7). The file word ends at an unquoted blank, `|`,
+** `&`, `<` or `>`. */
+static int word_end(char c)
+{
+    return c == '\0' || c == ' ' || c == '\t' || c == '|' || c == '&' || c == '<' || c == '>';
+}
+
+int sh_redir(char *line, char *file, unsigned fsz, const char **bad)
+{
+    char *p, *op, *w, q = 0, qq;
+    int kind = SH_REDIR_NONE, k, inword = 0, alldig = 0;
+    unsigned n;
+
+    *bad = "";
+    file[0] = '\0';
+    for (p = line; *p; p++) {
+        if (q) {
+            if (*p == q)
+                q = 0;
+            continue;
+        }
+        if (*p == '\'' || *p == '"') {
+            q = *p;
+            inword = 1;
+            alldig = 0;
+            continue;
+        }
+        if (*p == ' ' || *p == '\t' || *p == '|' || *p == '&') {
+            inword = 0;
+            continue;
+        }
+        if (*p == '<') {
+            *bad = "<";
+            return SH_REDIR_NOTSUP;
+        }
+        if (*p != '>') {
+            if (!inword) {
+                inword = 1;
+                alldig = 1;
+            }
+            if (*p < '0' || *p > '9')
+                alldig = 0;
+            continue;
+        }
+        if (inword && alldig) {
+            *bad = "n>";
+            return SH_REDIR_NOTSUP;
+        }
+        if (kind != SH_REDIR_NONE)
+            return SH_REDIR_TWO;
+        op = p;
+        k = SH_REDIR_OUT;
+        if (p[1] == '>') {
+            k = SH_REDIR_APPEND;
+            p++;
+        }
+        if (p[1] == '>' || p[1] == '|' || p[1] == '&' || p[1] == '<') {
+            *bad = p[1] == '>' ? ">>>" : p[1] == '|' ? ">|" : p[1] == '&' ? ">&" : "<";
+            return SH_REDIR_NOTSUP;
+        }
+        for (w = p + 1; *w == ' ' || *w == '\t'; w++)
+            ;
+        if (word_end(*w))
+            return SH_REDIR_NOFILE;
+        n = 0;
+        while (!word_end(*w)) {
+            if (*w == '\'' || *w == '"') {
+                qq = *w++;
+                while (*w && *w != qq) {
+                    if (n + 1 >= fsz)
+                        return SH_REDIR_LONG;
+                    file[n++] = *w++;
+                }
+                if (*w != qq)
+                    return SH_REDIR_QUOTE;
+                w++;
+            } else {
+                if (n + 1 >= fsz)
+                    return SH_REDIR_LONG;
+                file[n++] = *w++;
+            }
+        }
+        file[n] = '\0';
+        if (n == 0)
+            return SH_REDIR_NOFILE;         /* '' or "": no name */
+        memset(op, ' ', (size_t)(w - op));  /* the operator and its word */
+        kind = k;
+        p = w - 1;
+        inword = 0;
+    }
+    return kind;
+}

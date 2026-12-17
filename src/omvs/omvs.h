@@ -99,6 +99,23 @@ int  sh_stages(char *line, char **stage, int max, int *bg);
 int  sh_catext(int argc, char *const argv[]);
 int  sh_haspipe(const char *line);          /* 1: an unquoted `|` in line  */
 
+/* OSE-212: one output redirection (design note 2026-12-15 §3), found under
+** sh_split's quote rule in a whole command line. `>` or `>>`, blanks allowed
+** before the file word, the word's quotes removed into file (fsz bytes).
+** On success the operator and its word are blanked out of line. Returns
+** SH_REDIR_NONE, _OUT or _APPEND, or a refusal; for _NOTSUP *bad names the
+** operator ("<", "n>", ">|", ">&", ">>>"). An unclosed quote outside a
+** file word is left to sh_stages. */
+#define SH_REDIR_NONE     0
+#define SH_REDIR_OUT      1                 /* >                           */
+#define SH_REDIR_APPEND   2                 /* >>                          */
+#define SH_REDIR_QUOTE   (-1)               /* the file word's quote is open */
+#define SH_REDIR_NOTSUP  (-2)               /* another redirection operator */
+#define SH_REDIR_TWO     (-3)               /* more than one redirection   */
+#define SH_REDIR_NOFILE  (-4)               /* no file word after it       */
+#define SH_REDIR_LONG    (-5)               /* the file word is too long   */
+int  sh_redir(char *line, char *file, unsigned fsz, const char **bad);
+
 /* OSE-209 §4 checks 2-5, before anything is started (no side effect): n
 ** stages whose command words are word[0..n-1]. builtin(w) is 1 for a
 ** built-in, `wait` or `exit`; resolve(w) the registered module or 0.
@@ -129,6 +146,18 @@ const void *cmd_find(const char *name);     /* the built-in, or 0          */
 int  cmd_files(const void *b);              /* 1: runs in the SVC 244 window */
 const char *cmd_name(const void *b);
 int  cmd_call(const void *b, int argc, char **argv); /* its exit status */
+/* OSE-212: standard output of a built-in. cmd_put writes a line to the
+** terminal, or to the redirection target (the line and X'15'). Inside the
+** SVC 244 window only: cmd_rdbegin opens the target (">>": the backup
+** rewrite, omvsredir.c) and reports its own failure (1); cmd_rdend
+** closes it, 1 after a write error (reported unless quiet). */
+int  cmd_put(const char *text);
+const void *cmd_null(void);                 /* the empty command (`> f`)   */
+int  cmd_rdbegin(const void *b, int argc, char **argv, const char *path, int append);
+int  cmd_rdend(int quiet);
+int  cmd_rdactive(void);                    /* a redirection is between its open's first call and its end */
+int  cmd_rdabort(void);                     /* R212-1: close all after an ABEND; 0 or the number still open */
+void cmd_rdfail(void);                      /* R212-4: before the shell ends: what is still held */
 #ifdef OMVS_TEST_HOOKS
 void cmd_test_putfail(void);                /* _putfail: the next cmd_out fails */
 int  th_mkfile(int argc, char **argv);      /* tests/guest/omvs/omvsth.c   */
@@ -139,5 +168,7 @@ int  th_sha(int argc, char **argv);
 /* ---- omvsline.c (no MVS dependency) */
 enum { LINE_EMPTY, LINE_EXIT, LINE_BADEXIT, LINE_HOOK, LINE_OTHER, LINE_PIPE };
 int  line_classify(const char *line, int *exit_code, const char **arg);
+/* OSE-212 R212-2: a redirection on exit or a non-built-in test hook; SH_REDIR_* */
+int  line_redir_pre(int kind, const char *line, int (*builtin)(const char *), const char **bad);
 
 #endif

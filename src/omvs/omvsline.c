@@ -9,9 +9,13 @@
 **                  (tested before `exit`, so `exit | x` is a pipeline with
 **                  a built-in in it, refused by the shell)
 **   anything else  LINE_OTHER: an external command (omvsreg.c, OSE-103)
+** OSE-212 (R212-2): line_redir_pre finds a redirection on the words the
+** shell handles before run_line (exit, test hooks that are not built-ins),
+** so that they get run_line's refusal instead of their own handling.
 */
 #include <ctype.h>
 #include <stdlib.h>
+#include <string.h>
 #include "omvs.h"
 
 static const char *skip_blanks(const char *p)
@@ -51,4 +55,33 @@ int line_classify(const char *line, int *exit_code, const char **arg)
     if (*p == '_')
         return LINE_HOOK;
     return LINE_OTHER;
+}
+
+/* OSE-212 R212-2 (design note §4, decision W): exit and the test-hook words
+** that are not built-ins are handled before run_line, so a redirection on
+** them must be refused here. kind is line_classify's answer for line.
+** Returns SH_REDIR_NONE (not such a line, or no redirection operator), or
+** what sh_redir found: SH_REDIR_OUT/_APPEND (the caller refuses it as M-5)
+** or a negative SH_REDIR_* (the caller gives its grammar message), with
+** *bad as sh_redir sets it. builtin(word): 1 if word is in the built-in
+** table (the test built-ins _mkfile, _mkbin, _sha reach run_line). */
+int line_redir_pre(int kind, const char *line, int (*builtin)(const char *), const char **bad)
+{
+    char buf[OMVS_LINE_MAX + 1], word[OMVS_LINE_MAX + 1], file[OMVS_LINE_MAX + 1];
+    const char *p = skip_blanks(line);
+    size_t n;
+
+    *bad = "";
+    if (kind != LINE_EXIT && kind != LINE_BADEXIT && kind != LINE_HOOK)
+        return SH_REDIR_NONE;
+    if (kind == LINE_HOOK) {
+        n = strcspn(p, " \t");
+        memcpy(word, p, n);
+        word[n] = '\0';
+        if (builtin(word))
+            return SH_REDIR_NONE;           /* run_line refuses or redirects it */
+    }
+    strncpy(buf, p, OMVS_LINE_MAX);
+    buf[OMVS_LINE_MAX] = '\0';
+    return sh_redir(buf, file, sizeof file, bad);
 }
