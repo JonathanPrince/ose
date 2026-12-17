@@ -1,5 +1,5 @@
 # OSE-017 — M-5 identity SVC: design, interface contract and threat model
-Status: REVIEW (independent high re-review r4 requested changes on 2026-12-17; ADR 0016 Proposed; implementation gate closed; proposed card VERIFIED r2)
+Status: REVIEW (rework r4 for R17-9..R17-13 done 2026-12-17 under the human's direction: polled waits, UFSD windows declared open; awaiting independent high re-review r5; ADR 0016 Proposed; implementation gate closed; proposed card VERIFIED r2)
 Milestone: M3 entry (ADR 0015 decision 5.1, accepted by the human 2026-12-12)
 Dependencies: OSE-007 merged (ed18270, E-5 f2f4a22); OSE-008 merged (1483b0c, EXP-007 96b641b); the interface contract part follows OSE-010 (`docs/interfaces/README.md`: `ose-*` contracts are drafted only after OSE-010) unless the human changes that order
 Owner: coordinator (claimed 2026-12-17)
@@ -100,6 +100,24 @@ All citations added in this rework were rechecked against the pins before use: t
 - **Tests not run and why:** E-1, E-2/NEG-ID-02, E-6a, E-6b, E-7 and every NEG-SVC need human approval and a disposable leased image; none is in this card's scope.
 - **Known defects / blockers:** not ready for implementation (design §12). Open items O-3..O-6 for the human (§11).
 - **Next action:** independent high re-review r4 of `4a7c28c..` this rework, then the human's decisions in design §11.
+
+### Rework r4 — 2026-12-17 (coordinator), answering review r4
+Baseline: review `cbef43d` (fast-forwarded). Documents only. **Human direction, 2026-12-17**, after the r4 escalation: "go with polled waits, declare the UFSD windows open".
+
+| Finding | Change | Where |
+|---|---|---|
+| R17-9 POST and ECB reuse | Removed at the root: OSE uses **no cross-memory POST and no ECB shared between address spaces**. The SVC never waits, because a task has one STIMER interval (GC28-0683-3 p. 66) and the SVC must not take the caller's. `SUBMIT` returns a ticket; the client polls with non-blocking `RESULT` on its own timer; the server polls the pool. So there are no POST quiescence or delivery questions and no RETIRED slots; CSA use is fixed (anchor, generation table, N slots). Clients learn of a dead server themselves: the generation is no longer live. A failed death pass leaves DYING, and the next `REGISTER` completes it | design §1, §2.1, §6.1, §6.3–§6.6; ADR decisions 1, 4, 7, alternatives; contract §1, §4, §7 |
+| R17-10 ownership and quota | Slot doubleword = state + 24-bit slot generation + owner (ASID, 16-bit address-space generation), set by the claiming `CDS` itself, so an unfinished claim always has an owner. A table names the only writer of slot data per state. The resource manager and death pass change only doublewords, and failure results are states, not flags. Quota is computed by counting owned slots after claiming (claim, count, back off), never stored, so nothing is debited or released. Bounds stated for generation wrap. NEG-SVC-08/09/10 rewritten for these boundaries | design §6.2–§6.6; PLAN NEG-SVC-08..10 |
+| R17-11 registration | Claim, then publish: `CDS` NONE→CLAIMING (with ASID) before the record is written; reply copied out; `CDS` CLAIMING→LIVE. Readers use only the doubleword, and the resource manager reads the record only after matching the ASID. A copy-out fault returns to NONE. The ESTAE undoes CLAIMING, memory end clears it, and a task ending after LIVE is the server's end. NEG-SVC-11(e)–(g) check the winner's whole binding and service, the fault, and the early end | design §6.4, §7.3; ADR decision 5; PLAN NEG-SVC-11 |
+| R17-12 UFSD journal | Journal removed. Tokens stay in `OSED`'s private storage and are never replayed. Client-end cleanup works by comparing each session's (ASID, generation) with the generation table on every scan, with no notice slot and one session per (ASID, generation, user, group). **Declared open by the human's direction:** W-1 `OSED` crash with sessions open, W-2 crash inside a UFSD open after UFSD committed it, W-3 no replay (token found by token alone, 16-bit serial), W-4 a UFSD restart (`OSED` ends rather than use an old token). E-7 withdrawn. Acceptance 7: client-end cleanup designed; crash cleanup not claimed | design §8, §10, §11 item 9, §12; ADR decision 6; PLAN NEG-SVC-14 |
+| R17-13 ABI and citations | Presence is established once with local `WHOAMI` (`ENOSYS`); later invalid replies are `EIO` (NEG-SVC-13 consistent). `RESULT` returns `EMSGSIZE`/`EIO`/`ENOSYS` unchanged by the release; an `EFAULT` copy-out may change bytes and leaves the reply collectable. Request and reply ranges can be rejected only after the descriptor is read. RAKF procedure-name selection is `ICHSFR00.hlasm:565-595`. I-1 is marked unproven by p. 100 and is verified by E-6b (control register 1 compared with a helper's, a known-pattern read, `LRA` compared). The E-6a criterion is `LRA` cc 2 on a page already obtained and touched (`control.c:2409-2468`, `dat.c:1041-1046,1698-1702`). C-6 now covers protection that does not depend on the key (`inline.h:734-779`) | design §2.4, §4, §5.2, §6.3, §7.2, §10; contract §2, §3, §6 |
+
+Citations added in this rework were read at the pins before use: GC28-0683-3 Timing services (one active interval per task; the scan's page footer is garbled, located after p. 65); UFSD `ufsd#ssi.c:225-275` (router's timed wait); RAKF `ICHSFR00.hlasm:565-595`; Hercules `control.c:2409-2468`, `dat.c:1036-1050, 1698-1702`; libc370 `errno.h` `EINPROGRESS` 36.
+
+- **Commands run, RC, evidence:** source and manual reading only. `python scripts/check_repo.py` and `git diff --check`: see the commit. No host test, guest run, experiment or authorized code.
+- **Tests not run and why:** E-1, E-2, E-6a, E-6b and every NEG-SVC need human approval and a disposable leased image.
+- **Known defects / blockers:** not ready for implementation (design §12). Open items for the human: O-3, O-4, O-7 and the declared W-1..W-4 (design §11).
+- **Next action:** independent high re-review r5 of `cbef43d..` this rework, then the human's decisions in design §11.
 
 ## Independent review and gate result
 
