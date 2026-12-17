@@ -1,5 +1,5 @@
 # OSE-001 — Initialize repository, docs, task schema, CI skeleton
-Status: REVIEW
+Status: MERGED (in main since the initial commit; closed by the human 2026-12-17)
 Milestone: M0
 Dependencies: none
 Owner: bootstrap coordinator (agent session, 2026-11-26)
@@ -39,4 +39,4 @@ None hit.
 - Next action: human review, initial commit, decisions listed in docs/status.md.
 - Usage/cost if available: not available to the agent (recorded as null in tasks/usage.jsonl).
 ## Independent review and gate result
-Pending.
+No separate independent review was recorded. The human closed the card on 2026-12-17: its output has been in main since the initial commit, and `scripts/check_repo.py` and the host tests it introduced have gated every commit since.

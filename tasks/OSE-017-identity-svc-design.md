@@ -1,8 +1,8 @@
 # OSE-017 — M-5 identity SVC: design, interface contract and threat model
-Status: BACKLOG (proposed 2026-12-01 after the human chose M-5; r1 findings R17-1..3 addressed; scheduling against OSE-010 is a human decision)
-Milestone: M0b/M1 boundary (human to place)
+Status: CLAIMED (scheduled by the human 2026-12-17 after declaring M2; card VERIFIED r2; proposed 2026-12-01 after the human chose M-5)
+Milestone: M3 entry (ADR 0015 decision 5.1, accepted by the human 2026-12-12)
 Dependencies: OSE-007 merged (ed18270, E-5 f2f4a22); OSE-008 merged (1483b0c, EXP-007 96b641b); the interface contract part follows OSE-010 (`docs/interfaces/README.md`: `ose-*` contracts are drafted only after OSE-010) unless the human changes that order
-Owner:
+Owner: coordinator (claimed 2026-12-17)
 Risk: high (privileged code design, security boundary, cross-space ABI)
 Model tier: high
 Reviewer tier: high and human (security-critical; spec §3.2, §3.4)

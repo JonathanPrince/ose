@@ -1,7 +1,7 @@
 # Project status
 
 Updated: 2026-12-01 by the coordinator (OSE-007 IMPLEMENTED: identity audit, threat model draft, negative test plan; review next)
-Milestone: **M1, single-user lab** (M0a accepted 2026-11-28; M0b accepted 2026-12-02 by owner delegation; platform vendored from mvp-dev v1.0.1)
+Milestone: **M2 declared, single-user lab** (declared by the human 2026-12-17; M1 closed 2026-12-05; M0a accepted 2026-11-28; M0b accepted 2026-12-02 by owner delegation; platform vendored from mvp-dev v1.0.1). M3 entry starts with OSE-017 (ADR 0015 decision 5).
 Guest lease: use `make lease-status` / scripts/guest/guest.py; the tool registry is authoritative (OSE-009 merged 2026-11-27; tasks/README.md Guest resources). This line is a pointer, not a lock.
 
 ## Summary
@@ -49,7 +49,7 @@ Merged to main after independent review (2026-11-26):
 
 ## M2 gate (process/IPC feasibility and prototype; single-user lab) → owning tasks
 
-Gate review by OSE-205 (2026-12-11): `docs/research/2026-12-11-m2-comparison-and-storage-budget.md` (every figure with its run id) and ADR 0015 (Accepted 2026-12-12). M2 is declared only by the human, after independent review.
+Gate review by OSE-205 (2026-12-11): `docs/research/2026-12-11-m2-comparison-and-storage-budget.md` (every figure with its run id) and ADR 0015 (Accepted 2026-12-12). M2 is declared only by the human, after independent review. **M2 (single-user lab) DECLARED by the human 2026-12-17**, with EXP-001's and EXP-002's figures labelled invalid-run (no rerun) and the budget note §4 gaps open.
 
 | Spec M2 row part | Tasks | Evidence/state |
 |---|---|---|
@@ -65,7 +65,7 @@ Gate review by OSE-205 (2026-12-11): `docs/research/2026-12-11-m2-comparison-and
 
 | Task | Title | Status | Tier | Owner |
 |---|---|---|---|---|
-| OSE-001 | Repository bootstrap | REVIEW | (coordinator) | coordinator |
+| OSE-001 | Repository bootstrap | MERGED (in main since the initial commit; closed by the human 2026-12-17 without a separate independent review) | (coordinator) | coordinator |
 | OSE-002 | Upstream inventory and pins (records pins; gate amended) | MERGED (VERIFIED) | economy, standard review | coordinator |
 | OSE-003 | Build host doctor and sysgen | MERGED (VERIFIED at 85414c2; ADR-0006 accepted) | standard | coordinator |
 | OSE-004 | CC/370 + MBT hello | MERGED (VERIFIED; host and guest parts) | standard | coordinator |
@@ -80,7 +80,7 @@ Gate review by OSE-205 (2026-12-11): `docs/research/2026-12-11-m2-comparison-and
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
-| OSE-017 | M-5 identity SVC design (no code) | BACKLOG (proposed; r1 R17-1..3 addressed; re-review next; human to schedule against OSE-010) | high and human | — |
+| OSE-017 | M-5 identity SVC design (no code) | CLAIMED (scheduled by the human 2026-12-17 after M2; card VERIFIED r2; OSE-010 merged, so the interface contract part may be drafted; design on `task/OSE-017-identity-svc-design`) | high and human | coordinator |
 | OSE-018 | Strategy for reusing public software (ADR 0012) | MERGED (2026-12-03, `5b396a5`; ADR 0012 accepted; next: a card for controls 7(a), 7(c), 7(e)) | standard → high review | coordinator |
 | OSE-019 | ADR 0012 controls: reuse-check template, check_repo rule, candidate register | MERGED (`cd463d4` 2026-12-04; VERIFIED r1 `0b4cdd7`) | standard, independent review | coordinator |
 | OSE-020 | UFSD integrity: unmount with open handles (G-6), block double allocation after an I/O failure (G-15) | MERGED (`ebd80c5` 2026-12-04; VERIFIED r1 `3f9e006`) | standard → high, independent high review | coordinator |
@@ -115,8 +115,10 @@ Resolved for M2 (2026-12-12, human):
 - **ADR 0015 Accepted** after independent high review r2 VERIFIED (`8dbd46a`): PM-C is the process model for the lab and the M3 base; PM-A rejected; PM-B not the base; the EXP-008 key-switching alternative not pursued; lab limits kept, with the first binding limit open. OSE-205 merge instructed.
 - **OSE-208 released to READY; OSE-209 released**, READY once OSE-208 is VERIFIED or MERGED.
 
-Open for M2:
-- **Declare M2 or keep it open.** Not yet decided: whether M2 closes with EXP-001's and EXP-002's figures labelled invalid-run (no rerun proposed) and with the budget note §4 gaps open.
+Resolved for M2 (2026-12-17, human):
+- **M2 declared.** It closes with EXP-001's and EXP-002's figures labelled invalid-run (no rerun) and with the budget note §4 gaps open (a running child's footprint, spawn latency, more than 2 concurrent children, a TSO logon's CSA/SQA).
+- **OSE-001 closed** (in main since the initial commit; no separate independent review recorded).
+- **OSE-017 scheduled**: claimed by the coordinator for the M-5 design (M3 entry, ADR 0015 decision 5.1).
 
 Resolved 2026-11-26:
 - The OSE-002 gate was amended (recording only; enforcement in OSE-013).
@@ -160,6 +162,7 @@ Resolved 2026-11-26:
    OSE-210 merged 2026-12-14 as `18e1f1e` (phase 2 review r6 VERIFIED).
    OSE-211 merged 2026-12-15 as `56be535` (phase 2 review r6 VERIFIED).
    OSE-212 merged 2026-12-17 as `2d520b1` (review r4 VERIFIED).
+   2026-12-17: the human declared M2, closed OSE-001 and scheduled OSE-017 (M-5 design), the first M3-entry step of ADR 0015.
 4. ADR 0014 accepted 2026-12-11 (OSE-207). After OSE-205, the planned order is: the libose terminal-descriptor card and the production foreground-pipeline card (each its own review), then the first stream-only utility cards under ADR 0012; path-aware utilities wait for M-5 and the unauthorized libose/UFSD client path. The human releases each card to READY.
    2026-12-12: the human set the rule "align with POSIX and z/OS UNIX as closely as possible" and asked for the z/OS OMVS screen (input line at the bottom, PF keys). OSE-210 (BACKLOG) holds it: phase 1 after OSE-208 phase 1 review, because a screen owner changes how children reach the terminal; phase 2 after OSE-208 and OSE-209.
 4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
