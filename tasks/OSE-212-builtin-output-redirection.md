@@ -1,5 +1,5 @@
 # OSE-212 — Output redirection `>` and `>>` for shell built-ins
-Status: VERIFIED (independent high review r4 2026-12-17, including privileged code: R212-6 closed; r2 findings R212-1/3/4/5 closed; R212-2 closed in r2; phases 1 and 2 implemented 2026-12-15; phase 2 was implemented before the phase 1 review at the human's instruction; the human accepted A (A1), G, W, O and S, including the authorized-code change; scope "built-ins now"; human owns merge)
+Status: MERGED (2026-12-17 as `2d520b1`; independent high review r4 2026-12-17, including privileged code: R212-6 closed; r2 findings R212-1/3/4/5 closed; R212-2 closed in r2; phases 1 and 2 implemented 2026-12-15; phase 2 was implemented before the phase 1 review at the human's instruction; the human accepted A (A1), G, W, O and S, including the authorized-code change; scope "built-ins now")
 Milestone: post-M2 functionality track (ADR 0014 decision 1: "descriptor mappings, redirection and foreground pipelines"; single-user lab)
 Dependencies: OSE-101/102/104 (shell, file layer, built-ins), OSE-209 (pipelines), OSE-211 (built-in/external `cat` routing): all MERGED; ADR 0009, 0012, 0013, 0014, 0015 (Accepted). Full redirection for external commands waits for M-5 (OSE-017) and is not this card.
 Owner: coordinator

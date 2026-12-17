@@ -101,7 +101,7 @@ Gate review by OSE-205 (2026-12-11): `docs/research/2026-12-11-m2-comparison-and
 | OSE-209 | Production foreground pipelines in the native shell (ADR 0014 enabling card 2; after OSE-208) | MERGED (2026-12-13 as `400d229`; phase 1 VERIFIED r3 `e8af96b`, phase 2 VERIFIED r7 `c03196c`; guest run `20261213T185026Z-46648` 27/27; forced-end largest-block residue revised to 480 KiB) | high, high review | coordinator |
 | OSE-210 | OMVS-style full-screen terminal: output area, input line at the bottom, PF keys (z/OS OMVS alignment; the terminal part of M4, early) | MERGED (2026-12-14 as `18e1f1e`; phase 1 VERIFIED r3 `d2fa9a7`, phase 2 VERIFIED r6 `0324445`; guest run `20261214T175644Z-25602` 21/21 plus required H-S6; known limitation H-S13 with recovery write, accepted by the human; OSE-209 forced-end bound 488 KiB) | high, high review | coordinator |
 | OSE-211 | First stream-only utilities (ADR 0014 tranche 1: stdin/stdout filters such as `cat`, `wc`, `head`, `tail`, `tr`; no paths) | MERGED (2026-12-15 as `56be535`; phase 1 VERIFIED r4 `4ab739f`, phase 2 VERIFIED r6 `606f292`; guest utilities `20261215T121007Z-60170` 28/28, OSE-101 `20261215T122434Z-60658` 61/61; U2b authorized `cat -u` approved by the human) | high, high review | coordinator |
-| OSE-212 | Output redirection `>` and `>>` for shell built-ins (ADR 0014 decision 1; externals wait for M-5) | VERIFIED by independent high review r4 2026-12-17 (`review/OSE-212-r4`, privileged): R212-6 closed; interrupted open keeps cleanup active through fatal end. Conservative fatal end for an open with no effect accepted under S. Author host 524 OK; guest redir `20261217T143907Z-18171` 24/24; eight regressions rc 0. Human owns merge. | high, high review | coordinator |
+| OSE-212 | Output redirection `>` and `>>` for shell built-ins (ADR 0014 decision 1; externals wait for M-5) | MERGED (2026-12-17 as `2d520b1`; VERIFIED by independent high review r4 `45989eb`, privileged; R212-1..6 closed; guest redir `20261217T143907Z-18171` 24/24, eight regressions rc 0) | high, high review | coordinator |
 
 ## Decisions needed from the human
 Resolved for delivery policy (2026-12-11, human):
@@ -159,6 +159,7 @@ Resolved 2026-11-26:
    OSE-209 merged 2026-12-13 as `400d229` (phase 2 review r7 VERIFIED); OSE-210 phase 2 released by the human the same day.
    OSE-210 merged 2026-12-14 as `18e1f1e` (phase 2 review r6 VERIFIED).
    OSE-211 merged 2026-12-15 as `56be535` (phase 2 review r6 VERIFIED).
+   OSE-212 merged 2026-12-17 as `2d520b1` (review r4 VERIFIED).
 4. ADR 0014 accepted 2026-12-11 (OSE-207). After OSE-205, the planned order is: the libose terminal-descriptor card and the production foreground-pipeline card (each its own review), then the first stream-only utility cards under ADR 0012; path-aware utilities wait for M-5 and the unauthorized libose/UFSD client path. The human releases each card to READY.
    2026-12-12: the human set the rule "align with POSIX and z/OS UNIX as closely as possible" and asked for the z/OS OMVS screen (input line at the bottom, PF keys). OSE-210 (BACKLOG) holds it: phase 1 after OSE-208 phase 1 review, because a screen owner changes how children reach the terminal; phase 2 after OSE-208 and OSE-209.
 4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
