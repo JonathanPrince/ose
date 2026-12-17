@@ -4,7 +4,7 @@ These are versioned contracts (ABI, encoding, process, security). An Accepted in
 
 | Contract | Version | Status |
 |---|---|---|
-| (none yet) | | |
+| [ose-identity-svc.md](ose-identity-svc.md) | ABI 1 (draft 0.1) | Draft, OSE-017; not accepted |
 
 Observed upstream interfaces:
 

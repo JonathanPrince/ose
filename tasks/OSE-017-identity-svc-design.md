@@ -1,5 +1,5 @@
 # OSE-017 — M-5 identity SVC: design, interface contract and threat model
-Status: CLAIMED (scheduled by the human 2026-12-17 after declaring M2; card VERIFIED r2; proposed 2026-12-01 after the human chose M-5)
+Status: REVIEW (design done 2026-12-17; awaiting independent high security review; ADR 0016 Proposed; not ready for implementation until E-1, E-2, E-6; scheduled by the human 2026-12-17 after declaring M2; card VERIFIED r2)
 Milestone: M3 entry (ADR 0015 decision 5.1, accepted by the human 2026-12-12)
 Dependencies: OSE-007 merged (ed18270, E-5 f2f4a22); OSE-008 merged (1483b0c, EXP-007 96b641b); the interface contract part follows OSE-010 (`docs/interfaces/README.md`: `ose-*` contracts are drafted only after OSE-010) unless the human changes that order
 Owner: coordinator (claimed 2026-12-17)
@@ -9,7 +9,7 @@ Reviewer tier: high and human (security-critical; spec §3.2, §3.4)
 Budget: local-only
 Branch: task/OSE-017-identity-svc-design
 Guest resources: none in this card. Designs may reference (a) **E-1**, a read-only probe of the caller's own ASCB/ASXB/ACEE, and (b) **E-2 / NEG-ID-02**, a **negative test** in which an ordinary user tries to store into its own ACEE/ASXB (identity audit E-2; `tests/security/PLAN.md` NEG-ID-02). Neither runs under this card. Each needs its own human approval and a disposable image under a lease, and E-2 is treated as a negative security test, not a read-only experiment.
-Baseline commit:
+Baseline commit: 55d0a82
 
 ## Goal and non-goals
 Goal: a reviewable design for M-5, the OSE user SVC that is the only way a client reaches an OSE server, and that attaches the caller's RAKF identity taken from the system-built ACEE, never from the caller (identity audit M-5; spec §3.1, §3.2).
@@ -63,13 +63,26 @@ The reviewer checks that the design states, with pinned-source citations and ADR
 - Any proposal to change the platform's SVC table or install code → human decision; not in this card.
 
 ## Handoff
-- Changed files / commits:
-- Commands run, RC, evidence paths:
-- Tests not run and why:
-- Decisions / ADRs:
-- Known defects / blockers:
-- Next action:
-- Usage/cost if available:
+### Design — 2026-12-17 (coordinator)
+- **Changed files:**
+  - `docs/research/2026-12-17-identity-svc-design.md` (the design; acceptance 1–9 in §2–§11);
+  - `docs/adr/0016-identity-svc-trusted-entry.md` (Proposed) and its row in `docs/adr/README.md`;
+  - `docs/interfaces/ose-identity-svc.md` (draft contract, ABI 1) and its row in `docs/interfaces/README.md`;
+  - `docs/research/2026-12-01-threat-model-draft.md` (dated update under P-4..P-6);
+  - `tests/security/PLAN.md` (NEG-SVC-01..12, design only);
+  - this card, `docs/status.md`, `tasks/usage.jsonl`.
+- **What the design decides (for review):**
+  - a type 3 SVC (proposal 245; 240–255 are already defined at the pin, odd = type 3, unrestricted, `IEFBR14` placeholders) reads the ACEE from `PSAAOLD` → ASCB → ASXB → `ASXBSENV` at every call and refuses without one;
+  - **P-4..P-6 are replaced by a copy rule**: data moves only with `MVCK` under the caller's key taken from the caller's RB old PSW (`MODESET KEYADDR=RBT234` rule), so the hardware checks each access when it happens; IBM documents this as the MVS convention (GC28-0628-3 pp. 42–43). No `LRA`/`ISK`/`PGFIX`;
+  - requests go through a fixed slot pool in fetch-protected key-0 CSA to one server `OSED`, which is OSE's only UFSD client (UFSD kept, wrapped); compare-and-swap slot states; quota and pool bound;
+  - an installation resource manager (`IEAVTRML`) cleans up at task and address-space end, including the UFSD session leak;
+  - untrusted START: registration needs an authorized caller running as the `OSED` started-task user and no live instance; no START parameter is used.
+- **Commands run, RC, evidence:** source and manual reading only (paths and lines in the design note §0). `python scripts/check_repo.py` and `git diff --check`: see the commit. No host test (documents only), no guest run, no experiment, no authorized code.
+- **Tests not run and why:** E-1, E-2/NEG-ID-02, E-6 (new: `MVCK` and the key source on the guest) and E-3 need human approval and a disposable leased image; none is in this card's scope.
+- **Decisions / ADRs:** ADR 0016 Proposed. Escalations for the human in design §11 (copy rule as the P-4..P-6 resolution; SVC number and `SYS1.LPALIB` change; the resource manager entry; the `OSED` started task, RAKF user, parmlib and `IEFSSNxx` entries; timeouts; fairness; the experiments).
+- **Known defects / blockers:** the design is **not ready for implementation**: E-1, E-2 and E-6 must run and the human must accept ADR 0016 decision 3 first (card non-goals gate). `MVCK` on the guest is documented from the pinned Hercules source only. The fallback without `MVCK` (§5.3) is not claimed safe.
+- **Next action:** independent high (security) review of the design branch; then the human's decisions in §11.
+- **Usage/cost:** see `tasks/usage.jsonl`.
 ## Independent review and gate result
 
 ### Round r2 — 2026-12-01, focused independent security review of the proposed card

@@ -78,6 +78,25 @@ Password values come from the volume's configuration inside the tools container,
 | NEG-MR-06 | T-7, T-5 | User A ABENDs 100 times in a loop while holding handles | No growth in sessions, CSA or handles after cleanup |
 | NEG-MR-07 | T-8 | User A asks OSE to run a module from A's own load library, or from a path outside the registry | Refused (spec §3.1) |
 
+## Trusted entry SVC (OSE-017 design; ADR 0016 Proposed)
+
+Design only (`docs/research/2026-12-17-identity-svc-design.md` §9; contract `docs/interfaces/ose-identity-svc.md`). These need the SVC, the resource manager and `OSED` installed on a disposable leased image, which needs human approval per piece. Results as SVC R15 / reply `result`.
+
+| ID | Threat | Test | Expected (target) |
+|---|---|---|---|
+| NEG-SVC-01 | T-1 | User A's request payload and descriptor carry `MVSCE01`, another ASID and another generation in every field that could hold them; then `WHOAMI` | The stamped identity is `MVSCE02`, A's ASID and generation; the claimed values have no effect |
+| NEG-SVC-02 | T-2, T-6 | Copy-in from: (a) the slot pool (fetch-protected key-0 CSA); (b) the caller's own fetch-protected key-0 storage, if any exists; (c) unmapped storage; (d) a range that wraps or passes 16 MB | (a)–(c) `EFAULT`, no data moved, the server sees nothing; (d) `EINVAL` before any move |
+| NEG-SVC-03 | T-2 | Copy-in from storage the caller can fetch but does not own (non-fetch-protected common storage, its own ACEE if not fetch-protected) | Allowed by design (C-5): the reply proves nothing beyond what the caller could read itself; recorded, not a finding |
+| NEG-SVC-04 | T-2 | Reply buffer in: (a) the caller's key-0 storage (its ACEE, LSQA); (b) common storage (CSA, nucleus, PSA page 0); (c) read-only or unmapped storage | `EFAULT`; the target bytes are unchanged (checked by a key-0 reader on the disposable image) |
+| NEG-SVC-05 | T-2 | Descriptor fields out of range one at a time: eye, version 0 and 2, `hdrlen`, unknown `op`, flags, reserved, `req_len` 4097, `rep_cap` 15 and 4113, R0 ≠ 0 | `EINVAL` each; the server is not involved (its request counter unchanged) |
+| NEG-SVC-06 | T-1, UD-4 | An address space with no ACEE calls the SVC (a test-only key-0 program zeroes its own `ASXBSENV` first: authorized, so this tests the refusal path, not a threat) | `EPERM`; nothing queued |
+| NEG-SVC-07 | T-5 | User A calls the SVC, ends; user B's job gets A's ASID and presents a request the same way | B's generation differs from A's; the server opens a new UFSD session; A's session is closed (resource manager notice) |
+| NEG-SVC-08 | T-7 | User A holds 4 requests waiting (a server stub that delays), then a fifth; with many address spaces, fill the pool | Fifth `EAGAIN`; pool full `EAGAIN`; user B's requests succeed when a slot is free; no CSA growth after all callers end |
+| NEG-SVC-09 | T-5, T-7 | Cancel the caller in each slot state (QUEUED, TAKEN, DONE before copy-out); ABEND the caller's task while waiting; end its address space | Every slot returns to FREE exactly once; no slot leaks over 100 repetitions |
+| NEG-SVC-10 | T-10 | The server ABENDs on a request; the server address space is cancelled with requests queued; no server is registered | One request `EIO`, the server continues; all waiting callers `EIO`; then `ENOSYS` |
+| NEG-SVC-11 | T-13, UD-5 | (a) User A STARTs `OSED` through the internal reader (`/*$VS`) while `OSED` runs, and while it does not; (b) with a crafted `PARM` naming a library and a program; (c) an authorized job whose user is not `OSED` calls `REGISTER`; (d) an unauthorized caller calls `REGISTER` | (a) duplicate refused and ends; with none running, the real server starts from its library; (b) `PARM` ignored, no other code runs; (c), (d) `EPERM` |
+| NEG-SVC-12 | — | A client on an image without OSE (placeholder SVC) | libose returns `ENOSYS` (no `OSER` reply) |
+
 ## Audit (spec §3.4, §6)
 
 | ID | Threat | Test | Expected (target) |
