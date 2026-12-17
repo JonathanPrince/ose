@@ -296,6 +296,25 @@ class Redirection(unittest.TestCase):
         self.assertLess(ab.index("rd_abort(&g_rdops, &g_rd, &closed)"), ab.index("rd_init(&g_rd);"))
         self.assertIn("if (left == 0) {", ab)
 
+    def test_interrupted_open_is_fatal(self):
+        """R212-6: an open that did not return leaves a descriptor nobody
+        recorded (libose fills its table entry before it returns); rd_abort
+        never ends such a redirection, so the shell ends fatally, and the
+        report names the interrupted open instead of "1 of 0"."""
+        rd = _code("src/omvs/omvsredir.c")
+        slot = self.body(rd, "static int rd_openslot(")
+        self.assertLess(slot.index("st->opening = 1;"), slot.index("o->open("))
+        self.assertLess(slot.index("o->open("), slot.index("st->opening = 0;"))
+        ab = self.body(rd, "int rd_abort(")
+        self.assertNotIn("st->opening = 0", ab)
+        self.assertLess(ab.index("if (st->opening)"), ab.index("if (left == 0)"))
+        fail = self.body(self.cmd, "static void rdfail_say(void)")
+        self.assertIn("if (g_rd.opening)", fail)
+        self.assertNotIn("g_rd.nchk ? g_rd.nchk : 1", self.cmd)
+        # libose: the entry is filled before open returns (the case itself)
+        op = self.body(_code("src/libose/osefs.c"), "int open(")
+        self.assertLess(op.index("g_files[i].fp = fp;"), op.index("return OSE_FD_FIRST + i;"))
+
     def test_isopen_without_path_lookup(self):
         """R212-5: whether the layer still holds a descriptor comes from
         libose's own table (isatty), not from fstat's path lookup."""

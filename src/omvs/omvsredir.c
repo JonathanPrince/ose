@@ -33,6 +33,8 @@ void rd_init(RD_STATE *st)
     st->stage = RD_ST_NONE;
     st->bk[0] = '\0';
     st->nchk = 0;
+    st->opening = 0;
+    st->nleft = -1;
 }
 
 int rd_active(const RD_STATE *st)
@@ -84,12 +86,16 @@ static int copy(const RD_OPS *o, int in, int out, long *n)
     }
 }
 
-/* open into a recorded slot; the descriptor or a negative errno */
-static int rd_openslot(const RD_OPS *o, int *slot, const char *path, int mode)
+/* open into a recorded slot; the descriptor or a negative errno. R212-6:
+** st->opening stays 1 if the open does not return (an ABEND) */
+static int rd_openslot(const RD_OPS *o, RD_STATE *st, int *slot, const char *path, int mode)
 {
-    int fd = o->open(path, mode);
+    int fd;
 
+    st->opening = 1;
+    fd = o->open(path, mode);
     *slot = fd >= 0 ? fd : -1;
+    st->opening = 0;
     return fd;
 }
 
@@ -110,7 +116,7 @@ int rd_open(const RD_OPS *o, RD_STATE *st, const char *path, int append, int *e)
         return RD_EOPEN;
     }
     if (!append || k == RD_KIND_NONE || size == 0) {
-        r = rd_openslot(o, &st->fd, path, RD_TRUNC);
+        r = rd_openslot(o, st, &st->fd, path, RD_TRUNC);
         if (r < 0) {
             *e = -r;
             return RD_EOPEN;
@@ -125,7 +131,7 @@ int rd_open(const RD_OPS *o, RD_STATE *st, const char *path, int append, int *e)
     r = -EEXIST;
     for (i = 0; i < RD_BACKUPS && r == -EEXIST; i++) {
         sprintf(st->bk, "%s.ose%d", path, i);
-        r = rd_openslot(o, &st->b, st->bk, RD_EXCL);
+        r = rd_openslot(o, st, &st->b, st->bk, RD_EXCL);
     }
     if (r < 0) {
         *e = -r;
@@ -133,7 +139,7 @@ int rd_open(const RD_OPS *o, RD_STATE *st, const char *path, int append, int *e)
         return RD_EBACKUP;
     }
     st->stage = RD_ST_BACKUP;               /* from here rd_abort removes bk */
-    r = rd_openslot(o, &st->in, path, RD_READ);
+    r = rd_openslot(o, st, &st->in, path, RD_READ);
     if (r >= 0) {
         r = copy(o, st->in, st->b, &n);
         rd_close(o, &st->in);
@@ -152,9 +158,9 @@ int rd_open(const RD_OPS *o, RD_STATE *st, const char *path, int append, int *e)
     }
     /* 2: truncate the target and put the old content back */
     st->stage = RD_ST_REWRITE;              /* from here bk is the old content */
-    r = rd_openslot(o, &st->fd, path, RD_TRUNC);
+    r = rd_openslot(o, st, &st->fd, path, RD_TRUNC);
     if (r >= 0) {
-        r = rd_openslot(o, &st->in, st->bk, RD_READ);
+        r = rd_openslot(o, st, &st->in, st->bk, RD_READ);
         if (r >= 0) {
             r = copy(o, st->in, st->fd, &n);
             rd_close(o, &st->in);
@@ -226,9 +232,13 @@ int rd_abort(const RD_OPS *o, RD_STATE *st, int *closed)
         st->bk[0] = '\0';
     /* st->stage is left for the report: REWRITE, the old content is in
     ** st->bk; otherwise a non-empty st->bk is a backup left over */
+    st->nleft = st->nchk;                   /* until each is checked */
     for (i = 0; i < st->nchk; i++)
         left += o->isopen(st->chk[i]) != 0 ? 1 : 0;
+    st->nleft = left;
     *closed = st->nchk;
+    if (st->opening)
+        left++;                             /* R212-6: an interrupted open's descriptor is unknown */
     if (left == 0)
         st->active = 0;                     /* proven: the layer holds none of them */
     return left;

@@ -35,7 +35,12 @@ typedef struct {
 ** as soon as its open returns and forgotten only after its close returned.
 ** active is set before rd_open's first file call and cleared only by a
 ** close of the target that returned (rd_end) or by an rd_abort that found
-** nothing open: rd_active is the shell's "clean up" test. */
+** nothing open: rd_active is the shell's "clean up" test.
+** R212-6: opening is 1 while an open call has not returned. An ABEND then
+** may leave a descriptor in the layer's table (libose fills its entry
+** before it returns) or a handle below it that no table shows, so that
+** descriptor cannot be accounted for: rd_abort never ends such a
+** redirection and the shell ends fatally (decision S). */
 #define RD_ST_NONE    0                     /* the target is untouched     */
 #define RD_ST_BACKUP  1                     /* bk exists; the target is untouched */
 #define RD_ST_REWRITE 2                     /* the target may be truncated; the old content is in bk */
@@ -49,6 +54,8 @@ typedef struct {
     char bk[RD_BKMAX];                      /* the backup's name, or ""    */
     int  chk[3];                            /* rd_abort: descriptors it closed, to verify */
     int  nchk;
+    int  opening;                           /* R212-6: an open has not returned */
+    int  nleft;                             /* rd_abort: listed ones not proven closed, -1 not checked */
 } RD_STATE;
 
 void rd_init(RD_STATE *st);
@@ -83,9 +90,11 @@ int rd_end(const RD_OPS *o, RD_STATE *st);
 ** close every recorded descriptor (moved to a check list first), close
 ** again any listed one that isopen does not show closed, remove a backup
 ** made while the target was untouched, drop a backup name whose file does
-** not exist. Then check each listed descriptor with isopen. Returns the
-** number not proven closed (held or unknown); 0 also ends the redirection
-** (st->active 0; stage and bk stay for the report until rd_init).
+** not exist. Then check each listed descriptor with isopen (st->nleft: those
+** not proven closed, held or unknown). Returns st->nleft, plus 1 if an open
+** was interrupted (st->opening, R212-6: its descriptor is unknown and stays
+** so); 0 also ends the redirection (st->active 0; stage and bk stay for the
+** report until rd_init).
 ** Afterwards: st->stage RD_ST_REWRITE means the old content is in st->bk
 ** (the target may be truncated); any other stage with a non-empty st->bk
 ** means that backup is left over and the target is complete. Called

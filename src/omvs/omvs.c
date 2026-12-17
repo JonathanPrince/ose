@@ -535,11 +535,12 @@ static int run_builtin(const void *b, int argc, char **argv, const char *rfile, 
     r.rapp = rapp;
     r.rc = 1;
     code = try(do_builtin, &r);
-    /* R212-1, R212-3, R212-4: only after an ABEND (in the target's open,
+    /* R212-1, R212-3, R212-4, R212-6: only after an ABEND (in the target's open,
     ** the built-in or the target's close) is the redirection still active.
     ** Each pass closes what is recorded, closes again what the layer's
     ** table does not show closed, and ends the redirection only when every
-    ** descriptor is proven closed. If 4 passes do not get there, the shell
+    ** descriptor is proven closed; never after an open that did not return
+    ** (R212-6: its descriptor is unknown). If 4 passes do not get there, the shell
     ** does not go on with a descriptor it cannot account for: the state is
     ** kept, reported, and the shell ends fatally (authorization cleared,
     ** no further file call), as for a child it cannot end. */

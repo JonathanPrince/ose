@@ -1,5 +1,5 @@
 # OSE-212 — Output redirection `>` and `>>` for shell built-ins
-Status: REVIEW (independent high review r3 changes requested 2026-12-17: R212-6, untracked descriptor after ABEND inside libose open; r2 findings R212-1/3/4/5 closed; R212-2 closed in r2; phases 1 and 2 implemented 2026-12-15; phase 2 was implemented before the phase 1 review at the human's instruction; the human accepted A (A1), G, W, O and S, including the authorized-code change; scope "built-ins now")
+Status: REVIEW (rework r3 for R212-6 done 2026-12-17; awaiting independent high review r4, privileged-code review required; r3 found R212-6, untracked descriptor after an ABEND inside libose open; r2 findings R212-1/3/4/5 closed; R212-2 closed in r2; phases 1 and 2 implemented 2026-12-15; phase 2 was implemented before the phase 1 review at the human's instruction; the human accepted A (A1), G, W, O and S, including the authorized-code change; scope "built-ins now")
 Milestone: post-M2 functionality track (ADR 0014 decision 1: "descriptor mappings, redirection and foreground pipelines"; single-user lab)
 Dependencies: OSE-101/102/104 (shell, file layer, built-ins), OSE-209 (pipelines), OSE-211 (built-in/external `cat` routing): all MERGED; ADR 0009, 0012, 0013, 0014, 0015 (Accepted). Full redirection for external commands waits for M-5 (OSE-017) and is not this card.
 Owner: coordinator
@@ -382,3 +382,41 @@ Range `192bfbd..9bb7cca` on `review/OSE-212-r3`; independent high-tier design, c
 The other requested checks pass by source inspection: `rd_active` is set before the first file call and remains set through `rd_end`'s close; `cmd_rdactive` returns it unchanged. The four-pass cleanup is bounded and `proc_fatal` precedes ordinary `auth_end`, retaining state when a recorded descriptor is not proven closed. `isatty` consults libose's local table without a path lookup; `ENOTTY` means held, `EBADF` closed, and all other answers keep cleanup active. Stage `REWRITE` reports the backup as the old content; stage `BACKUP` leaves the target untouched and removes its owned backup; stage `NONE` after an interrupted backup open reports an existing name without deleting it. Four passes followed by fatal end are acceptable under S once the unlearned descriptor is also handled. The message in the no-recorded-descriptor fatal case currently says `1 of 0 descriptors`; that wording can be corrected with R212-6.
 
 Evidence inspected in the author worktree: redirection `20261216T053542Z-11898` driver RC 0, 24/24; OSE-101/203/208/209/210/211 and M1 summaries driver RC 0; OSE-204 first run `20261216T062031Z-12358` driver RC 1, 12/31, followed by rerun `20261216T095156Z-13373` driver RC 0, 31/31. Host standby is a plausible explanation for the first IPC run, not proven and not counted as a pass. Reviewer's `python -m unittest tests.host.test_omvscmd`: RC 0, 25 tests, 1 skipped (outside sandbox; sandbox attempt RC 1 from WinError 623). `python scripts/check_repo.py`: RC 0. `git diff --check 192bfbd..9bb7cca`: RC 0. A reviewer full-host attempt was interrupted after prolonged progress, RC 1; no full-host pass is claimed. No fresh guest run, lease, source edit, merge or push.
+
+### Rework r3 — 2026-12-17 (coordinator)
+Review `review/OSE-212-r3` (`401f7b3`) fast-forwarded into the task branch. R212-6 is fixed within decision S as accepted; no decision was revised.
+- **R212-6 (an open that did not return left a descriptor nobody recorded, and the cleanup could end the redirection):**
+  - `RD_STATE.opening` (`src/omvs/omvsredir.{c,h}`) is set by `rd_openslot` before `o->open` and cleared only after the open has returned and its result is in the slot. Every open of `rd_open` goes through `rd_openslot`.
+  - While `opening` is set, `rd_abort` still closes and checks every recorded descriptor and handles the backup by stage, but it counts the interrupted open as one descriptor not proven closed and never clears `opening`. So the redirection stays active through the 4 passes and `run_builtin` ends the shell through `cmd_rdfail` and `proc_fatal`, as for any descriptor it cannot account for.
+  - No table scan replaces the unknown descriptor: an ABEND inside `ufs_fopen` may leave a UFSD handle that no table shows, so only the shell's end (which ends the UFSD session) releases it. This makes every ABEND inside an open fatal, also one before the open had any effect; the shell cannot tell those apart.
+  - The backup open's possibly empty `f.oseN` is still reported and not removed (stage `NONE`); stage `REWRITE` still reports the old content in the backup.
+  - Report wording: `rd_abort` keeps `nleft` (recorded descriptors not proven closed at the last check, -1 if never checked). `cmd_rdfail` reports `n of m descriptors are still open` only for recorded ones, and `omvs: f: an open was interrupted by the ABEND; its descriptor is not known` for the interrupted open, or `the cleanup after the ABEND did not complete` if neither applies. The `1 of 0 descriptors` wording is gone.
+- **Host tests:**
+  - `test_omvsredir.c`: the fake's open now ABENDs in three ways: before its effect; after it with the descriptor in the table and not returned (the reviewer's case, as libose `open` fills `g_files[i]` before it returns); after it with no descriptor (an ABEND inside UFSD). The lifecycle (`life`) runs all three with and without a second ABEND in the cleanup. After an ABEND in an open it requires the redirection to stay active through 4 passes, every recorded descriptor closed, only the unlearned one left in the table (or none), and the old content's place reported; after any other ABEND, as before, the redirection ends with nothing open.
+  - Named cases: the backup open (`/f.ose0` reported and kept, shell must end); the truncate-open (stage `REWRITE`, old content in the reported backup, shell must end); the target's `>` open with its descriptor in the table and nothing recorded (`nchk` 0): `rd_abort` returns 1 on every pass. An open that fails and returns is not marked interrupted.
+  - Mutation checks, made and reverted (restoration verified with `cmp`): no extra count for `opening` in `rd_abort`: SUMMARY 1016 33; `opening` never set: SUMMARY 1016 33.
+  - `test_omvscmd.py`: new `test_interrupted_open_is_fatal` (order of `opening` around `o->open`, `rd_abort` never clears it and counts it before ending, the new report, no `nchk ? nchk : 1`, and libose `open` filling its entry before it returns).
+- **Docs:** design note §7 step 6; the `docs/compatibility.md` "After an ABEND" row.
+- **Commands run and results:**
+  - `python -m unittest discover -s tests/host`: RC 0, 524 tests OK, 13 skipped. `test_omvsredir` SUMMARY 1049 0; `tests.host.test_omvscmd` 26 OK.
+  - `sh tests/guest/omvs/build.sh`: RC 0, `wall.log` empty. OMVS `08d8ee35…`, OMVST `a41b19f2…`, OSELOAD.xmit `e9891861…`; CAT `a866f793…` and OSEUTIL.xmit `8be90b59…` unchanged.
+  - Guest (volume `ose-g212-a`, OSE-212 lease, baseline `h009-base-20261127t165549z-1614`, run one after another), all driver rc 0 with no false or missing check:
+
+    | Suite | Run | Result |
+    |---|---|---|
+    | OSE-212 redir | `20261217T143907Z-18171` | **rc 0, 24/24**, 1172 s |
+    | OSE-101 omvs | `20261217T145840Z-18527` | rc 0 |
+    | OSE-203 process | `20261217T151202Z-18822` | rc 0 |
+    | OSE-204 ipc | `20261217T152514Z-19082` | rc 0, 851 s |
+    | OSE-208 tty | `20261217T153925Z-19350` | rc 0 |
+    | OSE-209 pipe | `20261217T154827Z-19579` | rc 0 |
+    | OSE-210 full screen | `20261217T160359Z-19859` | rc 0 |
+    | OSE-211 utilities | `20261217T162320Z-20172` | rc 0 |
+    | M1 | `20261217T163702Z-20436` | rc 0 (both phases) |
+
+  - `python scripts/check_repo.py` OK; `git diff --check` clean.
+- **Authorized surface changed (for the privileged-code review):** `rd_openslot` marks the open in progress; `rd_abort` keeps such a redirection active, which leads to the existing fatal end; `cmd_rdfail`'s report (no file call). No new SVC, no APF change, libose and UFSD unchanged.
+- **Tests not run and why:** no guest test can ABEND inside libose's `open` mid-redirection; the paths are covered by the host seam and source tests only.
+- **Known limits:** every ABEND inside an open now ends the shell, also one that had no effect; an empty `f.oseN` left by an interrupted backup open is reported, not removed.
+- **Next action:** independent high review r4 of `401f7b3..HEAD` (privileged code). The human owns the merge.
+- **Usage/cost:** see `tasks/usage.jsonl`.

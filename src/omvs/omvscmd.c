@@ -804,6 +804,19 @@ static void rdabort_say(int left, int closed)
     }
 }
 
+/* R212-6: what is not accounted for when the shell must end; no file call */
+static void rdfail_say(void)
+{
+    rdabort_say(g_rd.nleft > 0 ? g_rd.nleft : 0, g_rd.nchk);
+    if (g_rd.opening) {
+        sprintf(g_msg, "omvs: %.200s: an open was interrupted by the ABEND; its descriptor is not known", g_sinkpath);
+        cmd_out(g_msg);
+    } else if (g_rd.nleft <= 0) {
+        sprintf(g_msg, "omvs: %.200s: the cleanup after the ABEND did not complete", g_sinkpath);
+        cmd_out(g_msg);
+    }
+}
+
 /* R212-1, R212-3, R212-4 (design note §7 step 6): after an ABEND while
 ** the redirection is active (in the target's open, in the built-in or in
 ** the target's close). Closes the target and every descriptor rd_open
@@ -830,7 +843,7 @@ int cmd_rdabort(void)
 /* the caller ends the shell: say what is still held (no file layer call) */
 void cmd_rdfail(void)
 {
-    rdabort_say(g_rd.nchk ? g_rd.nchk : 1, g_rd.nchk);
+    rdfail_say();
 }
 
 /* Close the target. 1 after a write or close error (message unless quiet,
