@@ -1,5 +1,5 @@
 # OSE-017 — M-5 identity SVC: design, interface contract and threat model
-Status: BLOCKED (design capped by the human 2026-12-19 after review r6, changes requested; next action: the human's merge decision): design delivered with open limits L-1..L-6 (design §13); no further rework rounds; ADR 0016 Proposed; implementation gate closed; awaiting the human's merge decision; proposed card VERIFIED r2
+Status: MERGED (2026-12-19 as `096f401`; design capped by the human after review r6 with open limits L-1..L-6, design §13; not VERIFIED; ADR 0016 Proposed; implementation gate closed; proposed card VERIFIED r2)
 Milestone: M3 entry (ADR 0015 decision 5.1, accepted by the human 2026-12-12)
 Dependencies: OSE-007 merged (ed18270, E-5 f2f4a22); OSE-008 merged (1483b0c, EXP-007 96b641b); the interface contract part follows OSE-010 (`docs/interfaces/README.md`: `ose-*` contracts are drafted only after OSE-010) unless the human changes that order
 Owner: coordinator (claimed 2026-12-17)

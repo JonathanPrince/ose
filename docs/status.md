@@ -80,7 +80,7 @@ Gate review by OSE-205 (2026-12-11): `docs/research/2026-12-11-m2-comparison-and
 | OSE-013 | Enforce MVP and RAKF pins | MERGED (VERIFIED; end-to-end OSE-003 test 7 passed and merged) | standard | — |
 | OSE-014 | Reusable MVP platform and M0a export gate | MERGED (VERIFIED; M0a accepted 2026-11-28; mvp-dev v1.0.0 published; K14-IO1 deferred) | high rework + independent/human gate | coordinator |
 | OSE-016 | Platform repository cut-over (ADR-0008 steps 3–6) | MERGED (VERIFIED; mvp-dev v1.0.1 vendored from GitHub) | high independent re-review | coordinator |
-| OSE-017 | M-5 identity SVC design (no code) | BLOCKED on the human's merge decision (design capped by the human 2026-12-19 after review r6: design delivered with open limits L-1..L-6 (design §13); UFSD restart rule S-6; upstream proposal UP-1 documented, not offered; ADR 0016 Proposed; implementation gate closed) | high and human | coordinator |
+| OSE-017 | M-5 identity SVC design (no code) | MERGED (2026-12-19 as `096f401`; design capped by the human after review r6, changes requested; open limits L-1..L-6 in design §13; UFSD restart rule S-6; upstream proposal UP-1 documented, not offered; ADR 0016 Proposed; implementation gate closed) | high and human | coordinator |
 | OSE-018 | Strategy for reusing public software (ADR 0012) | MERGED (2026-12-03, `5b396a5`; ADR 0012 accepted; next: a card for controls 7(a), 7(c), 7(e)) | standard → high review | coordinator |
 | OSE-019 | ADR 0012 controls: reuse-check template, check_repo rule, candidate register | MERGED (`cd463d4` 2026-12-04; VERIFIED r1 `0b4cdd7`) | standard, independent review | coordinator |
 | OSE-020 | UFSD integrity: unmount with open handles (G-6), block double allocation after an I/O failure (G-15) | MERGED (`ebd80c5` 2026-12-04; VERIFIED r1 `3f9e006`) | standard → high, independent high review | coordinator |
@@ -163,6 +163,7 @@ Resolved 2026-11-26:
    OSE-211 merged 2026-12-15 as `56be535` (phase 2 review r6 VERIFIED).
    OSE-212 merged 2026-12-17 as `2d520b1` (review r4 VERIFIED).
    2026-12-17: the human declared M2, closed OSE-001 and scheduled OSE-017 (M-5 design), the first M3-entry step of ADR 0015.
+   OSE-017 merged 2026-12-19 as `096f401`: the design was capped by the human after review r6 with open limits L-1..L-6 (design §13). ADR 0016 is Proposed and the implementation gate is closed.
 4. ADR 0014 accepted 2026-12-11 (OSE-207). After OSE-205, the planned order is: the libose terminal-descriptor card and the production foreground-pipeline card (each its own review), then the first stream-only utility cards under ADR 0012; path-aware utilities wait for M-5 and the unauthorized libose/UFSD client path. The human releases each card to READY.
    2026-12-12: the human set the rule "align with POSIX and z/OS UNIX as closely as possible" and asked for the z/OS OMVS screen (input line at the bottom, PF keys). OSE-210 (BACKLOG) holds it: phase 1 after OSE-208 phase 1 review, because a screen owner changes how children reach the terminal; phase 2 after OSE-208 and OSE-209.
 4. Outside M2: the OSE-020 upstream drafts (G-6, G-15) are the human's to send; G-6 and G-15 must be fixed before any multi-user milestone (M3).
