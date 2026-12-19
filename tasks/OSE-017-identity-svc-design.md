@@ -1,5 +1,5 @@
 # OSE-017 — M-5 identity SVC: design, interface contract and threat model
-Status: REVIEW (independent high re-review r6 requested changes on 2026-12-18; ADR 0016 Proposed; implementation gate closed; proposed card VERIFIED r2)
+Status: BLOCKED (design capped by the human 2026-12-19 after review r6, changes requested; next action: the human's merge decision): design delivered with open limits L-1..L-6 (design §13); no further rework rounds; ADR 0016 Proposed; implementation gate closed; awaiting the human's merge decision; proposed card VERIFIED r2
 Milestone: M3 entry (ADR 0015 decision 5.1, accepted by the human 2026-12-12)
 Dependencies: OSE-007 merged (ed18270, E-5 f2f4a22); OSE-008 merged (1483b0c, EXP-007 96b641b); the interface contract part follows OSE-010 (`docs/interfaces/README.md`: `ose-*` contracts are drafted only after OSE-010) unless the human changes that order
 Owner: coordinator (claimed 2026-12-17)
@@ -135,6 +135,20 @@ Citations added in this rework were read at the pins before use: UFSD `1a63bf52`
 - **Tests not run and why:** E-1, E-2, E-6a, E-6b and every NEG-SVC need human approval and a disposable leased image.
 - **Known defects / blockers:** not ready for implementation (design §12). Open items for the human: O-3, O-4, O-7, W-1..W-4 with S-6, the fail-closed IPL limits (design §11 item 10), and whether to offer UP-1 upstream.
 - **Next action:** independent high re-review r6 of `087a824..` this rework, then the human's decisions in design §11.
+
+### Cap — 2026-12-19 (coordinator), after review r6
+Baseline: review `1328336` (fast-forwarded). Review r6 requested changes (R17-18..R17-21) and escalated the address-space incarnation and reclamation semantics. The coordinator escalated with a rework proposal and noted this was the sixth round on recovery. **Human decision, 2026-12-19:** "Let's cap it here, document the limits and move on."
+
+Done, documents only:
+- Design §13 records **open limits L-1..L-6**. They map to R17-18 (L-1), a coordinator finding that one initiator generation spans users (L-2), R17-19 (L-3), R17-20 (L-4) and R17-21 (L-5, L-6). Each row gives the source, the affected piece and a proposed starting point, none of them adopted. Each limit must be closed, or accepted again by the human, before the implementation card it affects.
+- Evidence read for the cap: GC28-0628-3 pp. 49 (MEMTERM skips task recovery and task resource managers), 64–65 (installation clean-up routines run at the beginning of termination, before the control program's resource managers; no IPL without them).
+- Overclaims qualified: the "(ASID, generation) is the security boundary" wording in design §6.2, contract §1 and ADR decision 4 now points to L-1/L-2. The design header and §12, the contract revision note and ADR consequences record the cap. UP-1 now treats `STCK` as an unproven candidate and makes W-4 closure conditional (L-6).
+- R17-18..R17-21 are **not fixed**; the design mechanism is unchanged from `83d8c4a`.
+
+- **Commands run, RC, evidence:** manual and source reading only. `python scripts/check_repo.py` and `git diff --check`: see the commit. No host test, guest run, experiment, authorized code or upstream contact.
+- **Tests not run and why:** E-1, E-2, E-6a, E-6b and every NEG-SVC need human approval and a disposable leased image.
+- **Known defects / blockers:** L-1..L-6 open; implementation not ready (design §12, §13). Human decisions still open in design §11.
+- **Next action:** the human decides whether to merge this design branch as a capped, Proposed design. No further review round is requested, per the cap. Any implementation card needs its own independent security review.
 
 ## Independent review and gate result
 

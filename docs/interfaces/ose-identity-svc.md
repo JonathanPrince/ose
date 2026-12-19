@@ -1,7 +1,7 @@
 # OSE identity SVC — interface contract (draft)
 
 - Kind: **OSE-owned contract, draft** (`ose-*`, drafted after OSE-010 as `README.md` requires). Not accepted; an accepted contract has ADR authority (spec §8).
-- ABI version: **1**. Contract revision: draft 0.4, 2026-12-18 (OSE-017 rework r5: reply sizes for local calls, `EMSGSIZE` for every reply, saved entry registers, ticket lifetime; draft 0.3 at `c67ba38`, 0.2 at `e7285cf`, 0.1 at `f01203a`).
+- ABI version: **1**. Contract revision: draft 0.4, 2026-12-18; the design was capped by the human on 2026-12-19 with open limits (design §13), and this draft is not to be implemented until they are dealt with (OSE-017 rework r5: reply sizes for local calls, `EMSGSIZE` for every reply, saved entry registers, ticket lifetime; draft 0.3 at `c67ba38`, 0.2 at `e7285cf`, 0.1 at `f01203a`).
 - Design and evidence: [docs/research/2026-12-17-identity-svc-design.md](../research/2026-12-17-identity-svc-design.md); decision: [ADR 0016 (Proposed)](../adr/0016-identity-svc-trusted-entry.md).
 - Encoding: every field fixed width, **big-endian**, no padding; character fields EBCDIC, blank-padded on the right; "A" fields are 4-byte addresses whose high byte must be 0 (24-bit addressing). Reserved fields, flag bits and fields a call does not use must be 0 and are checked.
 
@@ -18,7 +18,7 @@
 | Blocking | **non-blocking**: no call waits for the server and the SVC sets no timer; every call returns after a bounded amount of work. A page fault on the caller's own storage during a copy can suspend the task until the page is in. The client waits between `RESULT` calls on its own task's timer |
 | Caller state | any; unauthorized callers are the intended users. Authorized callers are served and stamped as authorized; no claim is made against them |
 
-**Caller addresses** are exactly three: R1, `req_addr`, `rep_addr`. Each is used only by the SVC, in the caller's address space and under the caller's storage key; none is passed to any other address space. A **ticket** is not an address: byte 0 is a slot index, bytes 1–3 a slot generation. It is valid only in the address space instance that received it (same ASID and OSE address-space generation), only from the task that received it and with its `corr`, and only until the slot is freed. A ticket never names a different request within an IPL (slot generations do not wrap). The address-space check is the security boundary; the task and `corr` checks only keep one address space's tasks from mixing up their requests, because a TCB address can be reused by a later task of the same address space (design §6.2).
+**Caller addresses** are exactly three: R1, `req_addr`, `rep_addr`. Each is used only by the SVC, in the caller's address space and under the caller's storage key; none is passed to any other address space. A **ticket** is not an address: byte 0 is a slot index, bytes 1–3 a slot generation. It is valid only in the address space instance that received it (same ASID and OSE address-space generation), only from the task that received it and with its `corr`, and only until the slot is freed. A ticket never names a different request within an IPL (slot generations do not wrap). The address-space check is the intended security boundary, with open limits L-1 and L-2 (design §13); the task and `corr` checks only keep one address space's tasks from mixing up their requests, because a TCB address can be reused by a later task of the same address space (design §6.2).
 
 ## 2. Request descriptor (48 bytes, read once)
 

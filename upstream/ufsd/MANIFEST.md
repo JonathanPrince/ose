@@ -24,7 +24,7 @@ So every UFSD run issues the same token sequence, and the first session always g
 OSE avoids it by an operating rule (site prerequisite S-6: UFSD is not restarted while `OSED` runs) and detects it before and after each call. That narrows the window; it does not close it. Any other long-lived UFSD client has the same exposure.
 
 **Proposed change.**
-1. **An epoch per UFSD run.** At start, UFSD takes a value that differs between runs within an IPL and across IPLs: the TOD clock (`STCK`), kept as 8 bytes in `UFSD_STC` and copied to the CSA anchor beside `server_ascb`, so clients can read it. The epoch is never 0.
+1. **An epoch per UFSD run.** At start, UFSD takes a value that must differ between runs within an IPL and across IPLs. The candidate is the TOD clock (`STCK`). **Whether it never repeats is not established**: a clock reset, an IPL with a set-back clock, or a restored image could repeat it (OSE-017 design L-6). This has to be settled before the proposal is offered. The value is kept as 8 bytes in `UFSD_STC` and copied to the CSA anchor beside `server_ascb`, so clients can read it. The epoch is never 0.
 2. **The client carries it.** `SESS_OPEN` returns the epoch with the token, and every later request carries the epoch it was opened under. This needs a new field in `UFSREQ` (`include/ufsd.h:404-417`, about 308 bytes), plus `libufs` support. It changes the request layout, so it needs a protocol or version indication that upstream chooses.
 3. **The server checks it.** `ufsd_sess_find` refuses a token whose epoch is not the current run's, with a distinct return code (for example "stale session"), so that a client can tell "server restarted" from "bad token".
 4. **Compatibility.** Requests without an epoch (older clients) are handled as today, unless an option such as `REQUIRE_EPOCH` is set, in which case they are refused. OSE would run with the option set.
@@ -37,6 +37,6 @@ OSE avoids it by an operating rule (site prerequisite S-6: UFSD is not restarted
 - A UFSD release containing the change.
 - An ADR for the deviation, if pinned Sysgen does not install that release (ADR-0004 decision 3).
 - A pin change task with re-verification (decision 7).
-- A change to the design: `OSED` sends the epoch, treats "stale session" as a UFSD restart, and W-4 is closed. The S-6 operating rule can then be relaxed.
+- A change to the design: `OSED` sends the epoch and treats "stale session" as a UFSD restart. W-4 is closed only if the epoch is shown never to repeat and UFSD checks it on every request (`REQUIRE_EPOCH`). Only then can the S-6 operating rule be relaxed.
 
 **Not done.** No patch has been written, no upstream issue or contact has been made, and nothing here changes the pinned UFSD that OSE builds against.
